@@ -229,6 +229,7 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
         if domain not in claimed
     ]
     shape_codes = set(CODES.values())
+    shaped: dict[str, Any] = {}
 
     def check(product) -> tuple[str, list, str]:
         missing = [domain for domain in product.domains if domain not in gold_plans]
@@ -252,6 +253,7 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
             )
         except Exception as exc:  # noqa: BLE001 - an advisory pass must not crash a check
             return (product.name, [], f"not shape-checked: {type(exc).__name__}: {exc}")
+        shaped[product.name] = logical
         location = SourceLocation(path=f"gold product {product.name}")
         diagnostics = []
         for code, message, _resource in getattr(logical, "advisories", ()) or ():
@@ -283,7 +285,64 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
             entry = check(product)
             _log_gold_product_check(entry)
         checked.append(entry)
+    stale = _exclusions_applied_nowhere(gold_plans, products, shaped)
+    if stale:
+        entry = ("hub", stale, "")
+        _log_gold_product_check(entry)
+        checked.append(entry)
     return checked
+
+
+def _exclusions_applied_nowhere(
+    gold_plans: dict[str, Any], products: list, shaped: dict[str, Any]
+) -> list:
+    """Fail a ``goldExcludeRelationship`` that no product reading it applies (#1168).
+
+    A product skips an exclusion with a table outside it, so a domain read by several
+    products can exclude an edge only one of them holds. The price is that no single
+    product can tell a misspelled table from another product's table; across the whole
+    hub it can: a value that every product including its domain skipped names nothing.
+    Judged only when every such product shaped in this run, so a product that failed
+    for another reason never turns into a second, misleading error.
+    """
+    from ..core.compiler.result import (
+        CompileDiagnostic,
+        DiagnosticSeverity,
+        SourceLocation,
+    )
+
+    diagnostics = []
+    for domain, plan in sorted(gold_plans.items()):
+        authored = tuple(
+            getattr(plan.normalized_contract.policy.gold, "excluded_relationships", ()) or ()
+        )
+        if not authored:
+            continue
+        readers = [product.name for product in products if domain in product.domains]
+        if not readers or any(name not in shaped for name in readers):
+            continue
+        applied = {
+            value
+            for name in readers
+            for value in getattr(shaped[name], "excluded_relationships", ()) or ()
+        }
+        for value in authored:
+            if value.strip() in applied:
+                continue
+            diagnostics.append(
+                CompileDiagnostic(
+                    code="gold.unknown-excluded-relationship",
+                    message=(
+                        f"goldExcludeRelationship {value.strip()!r} of domain {domain!r} "
+                        "names no Silver relationship of any Gold product that includes "
+                        f"the domain ({', '.join(sorted(readers))})"
+                    ),
+                    severity=DiagnosticSeverity.ERROR,
+                    location=SourceLocation(path=f"gold domain {domain}"),
+                    rule_id="DD-112-relationship-activation",
+                )
+            )
+    return diagnostics
 
 
 def _log_gold_product_check(entry: tuple[str, list, str]) -> None:
@@ -1230,8 +1289,17 @@ def compile_cmd(
     if mode is CompileMode.EMIT:
         with spans.task_span("stage", "erd"):
             _regenerate_master_silver_erd(hub)
+    product_errors = False
     if check_mode:
-        _report_gold_product_checks(_gold_product_checks(hub, plans), payloads, output_format)
+        checked_products = _gold_product_checks(hub, plans)
+        _report_gold_product_checks(checked_products, payloads, output_format)
+        # #1168: the one product-level finding that fails the run -- an exclusion that
+        # applies in no product is the fail-closed check no single product can make.
+        product_errors = any(
+            getattr(item.severity, "value", item.severity) == "error"
+            for _name, diagnostics, _note in checked_products
+            for item in diagnostics
+        )
 
     if output_format == "json" and payloads:
         # An explicitly named single domain keeps the exact object shape every existing
@@ -1263,7 +1331,7 @@ def compile_cmd(
             click.echo("Diagnostics by task:")
             for line in summary:
                 click.echo(line)
-    if failed:
+    if failed or product_errors:
         raise click.exceptions.Exit(1)
 
 

@@ -5,4 +5,6 @@
   example `fact_charge -> fact_consignment` in a combined operations-and-finance product)
   failed `gold.unknown-excluded-relationship` in the product without `fact_consignment`.
   At product level such a value now does not apply; a value between two tables of the
-  product that names no relationship still fails closed (#1168).
+  product that names no relationship still fails closed. `compile --all --check` keeps the
+  fail-closed guarantee across the hub: a value that applies in no product including its
+  domain (for example a misspelled table name) is an error and fails the run (#1168).
