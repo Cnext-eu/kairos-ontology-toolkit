@@ -192,9 +192,14 @@ class TestStaleValues:
         self._check(("fact_consignment", "party_sk", "dim_party", "party_sk"), deferred=deferred)
         assert deferred == [("goldExcludeRelationship", "as authored")]
 
-    def test_at_product_level_nothing_is_deferred(self):
-        with pytest.raises(GoldContractError):
-            self._check(("fact_consignment", "party_sk", "dim_party", "party_sk"))
+    def test_at_product_level_an_edge_outside_the_product_does_not_apply(self):
+        """#1168: a shared domain's exclusion must not fail a product holding one end."""
+        self._check(("fact_charge", "consignment_sk", "fact_consignment", "consignment_sk"))
+
+    def test_at_product_level_a_stale_edge_inside_the_product_still_fails(self):
+        with pytest.raises(GoldContractError) as excinfo:
+            self._check(("fact_consignment", "nope", "dim_branch", "branch_sk"))
+        assert excinfo.value.code == "gold.unknown-excluded-relationship"
 
     def test_a_calendar_edge_points_at_the_calendar_term(self):
         with pytest.raises(GoldContractError, match="rolePlayingDate"):
@@ -268,3 +273,55 @@ class TestEndToEnd:
         with pytest.raises(GoldContractError) as excinfo:
             _product(hub)
         assert excinfo.value.code == "gold.unknown-excluded-relationship"
+
+
+class TestAppliedNowhere:
+    """#1168: across the hub, an exclusion must apply in at least one product reading it."""
+
+    _VALUE = "fact_charge.consignment_sk -> fact_consignment.consignment_sk"
+
+    @staticmethod
+    def _plan(*values: str) -> SimpleNamespace:
+        gold = SimpleNamespace(excluded_relationships=values)
+        return SimpleNamespace(
+            normalized_contract=SimpleNamespace(policy=SimpleNamespace(gold=gold))
+        )
+
+    @staticmethod
+    def _products() -> list[GoldProductConfig]:
+        return [
+            GoldProductConfig(name="finance", domains=("financial",)),
+            GoldProductConfig(name="combined", domains=("financial", "consignment")),
+        ]
+
+    def _run(self, value: str, applied_in_combined: tuple[str, ...]):
+        from kairos_ontology.cli.compile import _exclusions_applied_nowhere
+
+        shaped = {
+            "finance": SimpleNamespace(excluded_relationships=()),
+            "combined": SimpleNamespace(excluded_relationships=applied_in_combined),
+        }
+        return _exclusions_applied_nowhere(
+            {"financial": self._plan(value)}, self._products(), shaped
+        )
+
+    def test_applied_in_one_product_is_enough(self):
+        assert self._run(self._VALUE, (self._VALUE,)) == []
+
+    def test_a_misspelled_table_applies_nowhere_and_fails(self):
+        typo = "fact_charge.consignment_sk -> fact_consignmnt.consignment_sk"
+        (diagnostic,) = self._run(typo, ())
+        assert diagnostic.code == "gold.unknown-excluded-relationship"
+        assert diagnostic.severity.value == "error"
+        assert "combined, finance" in diagnostic.message
+
+    def test_not_judged_when_a_reading_product_did_not_shape(self):
+        from kairos_ontology.cli.compile import _exclusions_applied_nowhere
+
+        shaped = {"finance": SimpleNamespace(excluded_relationships=())}
+        assert (
+            _exclusions_applied_nowhere(
+                {"financial": self._plan(self._VALUE)}, self._products(), shaped
+            )
+            == []
+        )
