@@ -1728,11 +1728,18 @@ def _check_excluded_relationships(
     is gone, so a stale one -- after a Silver rename, or a typo -- must not read as
     success while the edge is back. An edge to another domain's table is deferred on the
     single-domain compile, like ``goldPrimaryRelationship``.
+
+    At product level an edge with an endpoint table outside the product does not apply
+    (#1168): a shared domain is read by every product that includes it (#829), and an
+    exclusion meant for the product that holds both tables must not fail the products
+    that hold only one. An edge between two tables of the product that names nothing
+    still fails.
     """
     for key in sorted(set(excluded) - matched):
         value, ontology_uri = excluded[key]
-        if deferred is not None and not {key[0], key[2]} <= table_names:
-            deferred.append(("goldExcludeRelationship", value))
+        if not {key[0], key[2]} <= table_names:
+            if deferred is not None:
+                deferred.append(("goldExcludeRelationship", value))
             continue
         hint = (
             "; a calendar role is removed by dropping its kairos-ext:rolePlayingDate"

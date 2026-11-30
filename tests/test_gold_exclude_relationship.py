@@ -192,9 +192,14 @@ class TestStaleValues:
         self._check(("fact_consignment", "party_sk", "dim_party", "party_sk"), deferred=deferred)
         assert deferred == [("goldExcludeRelationship", "as authored")]
 
-    def test_at_product_level_nothing_is_deferred(self):
-        with pytest.raises(GoldContractError):
-            self._check(("fact_consignment", "party_sk", "dim_party", "party_sk"))
+    def test_at_product_level_an_edge_outside_the_product_does_not_apply(self):
+        """#1168: a shared domain's exclusion must not fail a product holding one end."""
+        self._check(("fact_charge", "consignment_sk", "fact_consignment", "consignment_sk"))
+
+    def test_at_product_level_a_stale_edge_inside_the_product_still_fails(self):
+        with pytest.raises(GoldContractError) as excinfo:
+            self._check(("fact_consignment", "nope", "dim_branch", "branch_sk"))
+        assert excinfo.value.code == "gold.unknown-excluded-relationship"
 
     def test_a_calendar_edge_points_at_the_calendar_term(self):
         with pytest.raises(GoldContractError, match="rolePlayingDate"):
