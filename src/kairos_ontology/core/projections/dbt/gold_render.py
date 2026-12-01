@@ -1353,6 +1353,8 @@ def _perspectives_tmdl(spec: DimensionalGoldSpec) -> str:
 #: percentage items carry their own format string; the others keep the measure's.
 _PRIOR_MONTH = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, MONTH))"
 _PRIOR_YEAR = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR))"
+_PRIOR_QUARTER = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, QUARTER))"
+_TWO_YEARS_AGO = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -2, YEAR))"
 _TIME_INTELLIGENCE_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("Current", "SELECTEDMEASURE()", ""),
     ("YTD", "CALCULATE(SELECTEDMEASURE(), DATESYTD('dim_date'[full_date]))", ""),
@@ -1371,6 +1373,23 @@ _TIME_INTELLIGENCE_ITEMS: tuple[tuple[str, str, str], ...] = (
         f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_YEAR} "
         "RETURN DIVIDE(_current - _prior, ABS(_prior))",
         "0.0%",
+    ),
+    # #1110: appended, so the ordinals of the items above never change. Legacy reports
+    # show a three-year trend ("two years ago"), a quarter-on-quarter change and the
+    # absolute year-on-year difference ("KG Difference YoY"); a hub cannot author those
+    # per measure for the same home-table reason as the items above (#1172).
+    ("PY-2", _TWO_YEARS_AGO, ""),
+    (
+        "QoQ %",
+        f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_QUARTER} "
+        "RETURN DIVIDE(_current - _prior, ABS(_prior))",
+        "0.0%",
+    ),
+    (
+        "YoY Δ",
+        f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_YEAR} "
+        "RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)",
+        "",
     ),
 )
 
