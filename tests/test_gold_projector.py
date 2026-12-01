@@ -1258,8 +1258,20 @@ class TestCalculationGroupIsALoadableTomObject:
         group = self._group(invoice_gold)
         items = re.findall(r"^\t\tcalculationItem ('[^']+'|\S+) =", group, re.MULTILINE)
         ordinals = re.findall(r"^\t\t\tordinal: (\d+)$", group, re.MULTILINE)
-        assert items == ["Current", "YTD", "QTD", "MTD", "PM", "PY", "'MoM %'", "'YoY %'"]
-        assert ordinals == [str(index) for index in range(8)]
+        assert items == [
+            "Current",
+            "YTD",
+            "QTD",
+            "MTD",
+            "PM",
+            "PY",
+            "'MoM %'",
+            "'YoY %'",
+            "'PY-2'",
+            "'QoQ %'",
+            "'YoY Δ'",
+        ]
+        assert ordinals == [str(index) for index in range(11)]
 
     def test_the_comparison_items_compare_against_the_prior_period(self, invoice_gold):
         """#1098: every number needs a comparison, and confirmed insights name one."""
@@ -1274,6 +1286,26 @@ class TestCalculationGroupIsALoadableTomObject:
         # The value items keep the measure's own format.
         pm = group.split("calculationItem PM = ")[1].split("\n\t\tcalculationItem")[0]
         assert "formatStringDefinition" not in pm
+
+    def test_the_1110_items_are_appended_and_compare_as_asked(self, invoice_gold):
+        """#1110: two years ago, quarter-on-quarter and the year-on-year difference."""
+        group = self._group(invoice_gold)
+
+        def item(name):
+            return group.split(f"calculationItem {name} = ")[1].split("\n\t\tcalculationItem")[0]
+
+        two_years = item("'PY-2'")
+        assert "DATEADD('dim_date'[full_date], -2, YEAR)" in two_years
+        assert "formatStringDefinition" not in two_years
+        qoq = item("'QoQ %'")
+        assert "DATEADD('dim_date'[full_date], -1, QUARTER)" in qoq
+        assert "DIVIDE(_current - _prior, ABS(_prior))" in qoq
+        assert 'formatStringDefinition = "0.0%"' in qoq
+        delta = item("'YoY Δ'")
+        assert "DATEADD('dim_date'[full_date], -1, YEAR)" in delta
+        assert "_current - _prior" in delta
+        # The difference is in the measure's own unit, so it keeps the measure's format.
+        assert "formatStringDefinition" not in delta
 
     def test_the_group_has_a_partition(self, invoice_gold):
         assert "\tpartition 'Time Intelligence' = calculationGroup" in self._group(invoice_gold)
@@ -1375,7 +1407,9 @@ class TestMeasureRendering:
         text = _gold_text("invoice").replace(
             'kairos-ext:measureDataType "decimal"', f'kairos-ext:measureDataType "{authored}"', 1
         )
-        tmdl = _fact_invoice_tmdl(_generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text)))
+        tmdl = _fact_invoice_tmdl(
+            _generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text))
+        )
         assert f"\t\tdataType: {rendered}" in tmdl
 
     def test_the_display_name_names_the_measure_and_the_id_keeps_the_lineage(self, invoice_gold):
@@ -1394,13 +1428,17 @@ class TestMeasureRendering:
         artifacts = _generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text))
         assert "\tmeasure 'invoice.total-amount' = " in _fact_invoice_tmdl(artifacts)
         measure = next(
-            item for item in _report(artifacts, "invoice")["measures"] if item["id"] == "invoice.total-amount"
+            item
+            for item in _report(artifacts, "invoice")["measures"]
+            if item["id"] == "invoice.total-amount"
         )
         assert "name" not in measure
 
     def test_the_report_carries_the_display_name(self, invoice_gold):
         measure = next(
-            item for item in _report(invoice_gold, "invoice")["measures"] if item["id"] == "invoice.total-amount"
+            item
+            for item in _report(invoice_gold, "invoice")["measures"]
+            if item["id"] == "invoice.total-amount"
         )
         assert measure["name"] == "Total Invoice Amount"
 
@@ -1472,8 +1510,9 @@ acme-inv:DoubledInvoiceAmount a kairos-ext:Measure ;
         artifacts = self._generate_with(
             tmp_path, self._DEPENDENT.format(expression="[Total Invoice Amount] * 2")
         )
-        assert "measure 'invoice.doubled-amount' = [Total Invoice Amount] * 2" in _fact_invoice_tmdl(
-            artifacts
+        assert (
+            "measure 'invoice.doubled-amount' = [Total Invoice Amount] * 2"
+            in _fact_invoice_tmdl(artifacts)
         )
 
     def test_a_reference_by_id_to_a_renamed_measure_fails(self, tmp_path):
