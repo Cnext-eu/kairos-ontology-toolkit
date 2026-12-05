@@ -63,6 +63,8 @@ The same shape covers a one-hop link: customer → account manager in a link tab
   schema).
 - A missing entitlement table takes the whole Direct Lake model down at refresh, so they are
   loaded before the first deploy.
+- Power BI compares text case-insensitively: keys that differ only by case are one key, so a
+  grant for one shows the other. Ask whether that can happen in the client's keys.
 - Keys are **business keys** matching the Gold column's values and type
   (`entitlementKeyType "integer"` for numeric keys). A surrogate target is refused.
 

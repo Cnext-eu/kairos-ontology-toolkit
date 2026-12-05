@@ -191,7 +191,9 @@ declared. The schema name must be **the same in every environment**: deploy para
 rewrites the OneLake URL, not the schema.
 
 Keep each table to the user column, the key column and nothing else; one row per user and key;
-`*` for "all". If a table is missing, the whole Direct Lake model fails to refresh, so load
+`*` for "all". Power BI compares text **case-insensitively**: a grant for `be` also shows `BE`
+rows, and two business keys that differ only by case are one key to the filter. If your keys
+can collide that way, make them unique ignoring case before they reach Gold. If a table is missing, the whole Direct Lake model fails to refresh, so load
 them before the first deploy.
 
 ## 5. Assign members and test
