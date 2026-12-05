@@ -387,6 +387,8 @@ failure there is an error that fails the compile, unlike the advisory shape prac
 | `security.uncovered-table` | a fact or bridge is not reached by every entitlement table, or a protected dimension by none, through active one-to-many relationships |
 | `security.protected-dimension-conflict` | a protected dimension filters a table whose own target ORs several columns |
 | `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |
+| `security.product-undeclared` | the hub enabled security (`gold.security: required` or a `*-security-ext.ttl`) and the product has neither a policy nor a waiver |
+| `security.conflicting-declaration` | a product has a policy and a waiver, or `securityNotRequired` in several of its domains |
 | `security.mixed-rls-ols-roles` (warning) | the policy has several roles and one carries OLS: a member of two roles gets a Power BI error |
 
 ---

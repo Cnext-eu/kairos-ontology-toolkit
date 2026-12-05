@@ -76,7 +76,7 @@ def package_powerbi_release_cmd(
       kairos-ontology package-powerbi-release --confirm-emit --output dist/powerbi.zip
     """
     from ..cli.compile import _hub_domains
-    from ..core.projections.dbt.gold_connection import GoldProductConfig, load_gold_products
+    from ..core.projections.dbt.gold_connection import implicit_gold_product, load_gold_products
     from ..core.projections.dbt.gold_release_package import build_powerbi_release_archive
 
     hub_root = find_hub_root(Path.cwd(), require_model=True)
@@ -104,7 +104,7 @@ def package_powerbi_release_cmd(
     products = [
         *declared,
         *(
-            GoldProductConfig(name=domain, domains=(domain,), declared=False)
+            implicit_gold_product(hub_root, domain)
             for domain in hub_domains
             if domain not in claimed
         ),

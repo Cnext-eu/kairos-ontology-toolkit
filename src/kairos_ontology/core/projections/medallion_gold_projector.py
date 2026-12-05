@@ -21,6 +21,7 @@ from .dbt import (
     render_project,
     shape_project,
 )
+from .dbt.gold_security.security_declared import check_security_declared
 from .dbt.gold_connection import (
     GoldProductConfig,
     load_gold_databricks_connection,
@@ -119,6 +120,18 @@ def plan_gold_from_compile_plans(
     )
     logical = shape_gold_products(members, product_name=product.name, required=True)
     assert logical is not None
+    check_security_declared(
+        product.name,
+        getattr(logical, "security", None),
+        required=product.security_required,
+        config_waiver=product.security_waiver,
+        ttl_waivers=tuple(
+            (member.ontology_name, reason)
+            for member in members
+            if not member.shared
+            for reason in member.policy.gold.security_not_required[:1]
+        ),
+    )
     materialized = compile_plans[0].materialization_plan
     physical = materialize_gold_product(
         logical,

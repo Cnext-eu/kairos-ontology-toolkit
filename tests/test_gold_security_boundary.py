@@ -31,6 +31,8 @@ _ALLOWED_IMPORTERS = {
     "core/projections/dbt/gold_assert.py",
     "core/projections/dbt/render.py",
     "cli/compile.py",
+    # DD-263 stage D: the product-level "declared or waived" check needs the product config.
+    "core/projections/medallion_gold_projector.py",
 }
 
 #: Modules the security package must never import: they call into it.

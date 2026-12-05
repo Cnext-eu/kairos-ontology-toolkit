@@ -109,6 +109,33 @@ The lookup reads a hidden copy of the bridge (`security_lookup_<table>`, same De
 relationships), so the security it computes never filters the lookup itself. The same shape
 covers a one-hop link, such as customer → account manager.
 
+### Secure by design: turn on the requirement
+
+Once one product is secured, the others should not ship open by accident. A hub enables the
+security module with `gold.security: required` in `kairos.yaml`, and the first
+`*-security-ext.ttl` enables it too. From then on every Gold product must either have a
+policy or record why every user may see all of its rows:
+
+```yaml
+gold:
+  security: required
+  products:
+    - name: reference-catalogue
+      domains: [reference-data]
+      security: {required: false, reason: "public reference lists, approved by the data owner"}
+```
+
+For a product you did not declare in `kairos.yaml` (one domain on its own), put the reason on
+that domain's ontology, in its Gold or security extension:
+
+```turtle
+<https://example.test/ontology/reference> kairos-ext:securityNotRequired
+    "public reference lists, approved by the data owner" .
+```
+
+A product with neither fails `compile --check` and `emit-gold` with
+`security.product-undeclared`. A hub that never enables the module is never asked.
+
 ## 3. What the toolkit generates
 
 `emit-gold` writes, in `roles/security.tmdl`, for every role of the policy:

@@ -400,6 +400,7 @@ def bind_policy_facts(
         hidden_columns=product(EXT.goldHideColumn),
         primary_relationships=product(EXT.goldPrimaryRelationship),
         excluded_relationships=product(EXT.goldExcludeRelationship),
+        security_not_required=product(EXT.securityNotRequired),
         bpa_ignore_rules=product(EXT.bpaIgnoreRule),
         practice_exceptions=product(EXT.practiceException),
         relationship_cross_filters=product(EXT.goldRelationshipCrossFilter),

@@ -30,6 +30,17 @@ Configure namespace, catalog, adapter, and selected roots in `kairos.yaml`. Keep
 OWL ontology with labels/comments and explicit imports. Add optional SHACL in `model/shapes/`.
 Validate ontology inputs, then run `compile --check` before emission.
 
+## Row-level security switch (`gold.security`, DD-263)
+
+Row-level security is optional. A hub enables it with `gold.security: required` in
+`kairos.yaml`, or by adding any `model/extensions/*-security-ext.ttl`. From then on every Gold
+product must declare a security policy (authored with `kairos-design-gold`) or record why it
+needs none: `security: {required: false, reason: "..."}` on a product under `gold.products`,
+or `kairos-ext:securityNotRequired "<reason>"` on one domain's ontology for an undeclared
+product. A missing declaration fails `compile --check` and `emit-gold` with
+`security.product-undeclared`. Ask who approved a waiver and put that in the reason; never
+invent one.
+
 ## Target platform (`adapter:`)
 
 This is the single most consequential line in `kairos.yaml`: it decides the SQL dialect the

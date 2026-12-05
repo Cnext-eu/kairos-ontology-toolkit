@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import re
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Mapping
 
@@ -460,6 +460,11 @@ class GoldProductConfig:
     #: dimension is materialized once by the domain that binds it and read by every
     #: product that needs it, so these contribute tables the product does not own.
     shared_domains: tuple[str, ...] = ()
+    #: DD-263: this product must declare a security policy or a reasoned waiver. True
+    #: when the hub enabled the security module, or the product sets ``required: true``.
+    security_required: bool = False
+    #: The ``security: {required: false, reason: ...}`` reason from ``kairos.yaml``.
+    security_waiver: str = ""
 
     def owns(self, domain: str) -> bool:
         """Whether this product's emit is where *domain*'s tables are actually built."""
@@ -499,13 +504,14 @@ def parse_gold_products(config: object) -> tuple[GoldProductConfig, ...]:
         raise _product_invalid("expected a non-empty list of products")
 
     shared_domains = _parse_shared_domains(gold)
+    hub_security = parse_gold_security_mode(config)
     products: list[GoldProductConfig] = []
     seen_names: set[str] = set()
     domain_owner: dict[str, str] = {}
     for entry in raw:
         if not isinstance(entry, dict):
             raise _product_invalid("each product must be a mapping with 'name' and 'domains'")
-        unknown = sorted(set(entry) - {"name", "domains", "display_name"})
+        unknown = sorted(set(entry) - {"name", "domains", "display_name", "security"})
         if unknown:
             raise _product_invalid(f"unknown key(s) {unknown} on a product")
         name = entry.get("name")
@@ -547,12 +553,15 @@ def parse_gold_products(config: object) -> tuple[GoldProductConfig, ...]:
         display_name = entry.get("display_name", "")
         if not isinstance(display_name, str):
             raise _product_invalid(f"product {name!r} has a non-string 'display_name'")
+        required, waiver = _parse_product_security(name, entry.get("security"))
         products.append(
             GoldProductConfig(
                 name=name,
                 domains=tuple(domains),
                 display_name=display_name.strip(),
                 shared_domains=tuple(item for item in domains if item in shared_domains),
+                security_required=required if required is not None else hub_security,
+                security_waiver=waiver,
             )
         )
     conflicting = sorted(shared_domains & seen_names)
@@ -562,6 +571,69 @@ def parse_gold_products(config: object) -> tuple[GoldProductConfig, ...]:
             "tables to products and is not one itself"
         )
     return tuple(products)
+
+
+def parse_gold_security_mode(config: object) -> bool:
+    """``gold.security``: ``required`` enables the security module (DD-263)."""
+    gold = config.get(_GOLD_KEY) if isinstance(config, dict) else None
+    if not isinstance(gold, dict) or gold.get("security") is None:
+        return False
+    value = gold.get("security")
+    if value not in ("required", "optional"):
+        raise _product_invalid(
+            f"gold.security must be 'required' or 'optional', not {value!r}"
+        )
+    return value == "required"
+
+
+def _parse_product_security(name: str, raw: object) -> tuple[bool | None, str]:
+    """A product's ``security: {required: bool, reason: str}``; ``(None, "")`` if absent."""
+    if raw is None:
+        return None, ""
+    if not isinstance(raw, dict) or set(raw) - {"required", "reason"}:
+        raise _product_invalid(
+            f"product {name!r}: 'security' takes only 'required' and 'reason'"
+        )
+    required = raw.get("required")
+    if not isinstance(required, bool):
+        raise _product_invalid(f"product {name!r}: security.required must be true or false")
+    reason = raw.get("reason", "")
+    if not isinstance(reason, str):
+        raise _product_invalid(f"product {name!r}: security.reason must be text")
+    if not required and not reason.strip():
+        raise _product_invalid(
+            f"product {name!r}: security.required false needs a 'reason' -- who decided "
+            "this product's rows may be seen by every user, and why"
+        )
+    # Either way the product is judged: by its policy, or by the recorded waiver.
+    return True, "" if required else reason.strip()
+
+
+def security_module_enabled(hub_root: Path | None) -> bool:
+    """The hub has a ``*-security-ext.ttl`` overlay or sets ``gold.security: required``."""
+    if hub_root is None:
+        return False
+    root = Path(hub_root)
+    if any((root / "model" / "extensions").glob("*-security-ext.ttl")):
+        return True
+    config_path = root / "kairos.yaml"
+    if not config_path.is_file():
+        return False
+    try:
+        config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return False
+    return parse_gold_security_mode(config)
+
+
+def implicit_gold_product(hub_root: Path | None, domain: str) -> GoldProductConfig:
+    """The product a domain no declared product claims forms on its own."""
+    return GoldProductConfig(
+        name=domain,
+        domains=(domain,),
+        declared=False,
+        security_required=security_module_enabled(hub_root),
+    )
 
 
 def _parse_shared_domains(gold: dict) -> frozenset[str]:
@@ -605,7 +677,10 @@ def load_gold_products(hub_root: Path | None) -> tuple[GoldProductConfig, ...]:
         config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise _product_invalid(f"{config_path} could not be read ({exc})") from exc
-    return parse_gold_products(config)
+    products = parse_gold_products(config)
+    if products and security_module_enabled(hub_root):
+        products = tuple(replace(item, security_required=True) for item in products)
+    return products
 
 
 def resolve_gold_product(
@@ -669,7 +744,7 @@ def resolve_gold_product(
             rule_id=GOLD_PRODUCT_RULE_ID,
         )
     if requested in hub_domains:
-        return GoldProductConfig(name=requested, domains=(requested,), declared=False)
+        return implicit_gold_product(hub_root, requested)
     known = sorted({*(product.name for product in products), *hub_domains})
     raise GoldContractError(
         "gold.unknown-product",

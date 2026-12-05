@@ -17,6 +17,12 @@
   `USERELATIONSHIP` is refused, and several roles with OLS warn. `compile --check` now fails
   on a `security.*` error found when the whole product is shaped; other shape findings stay
   advisory.
+- **Secure by design, once enabled (DD-263).** `gold.security: required` in `kairos.yaml`, or
+  any `*-security-ext.ttl`, enables the security module: every Gold product must then declare
+  a policy or a reasoned waiver (`security: {required: false, reason: ...}` on a product, or
+  `kairos-ext:securityNotRequired` on a domain), else `security.product-undeclared` fails
+  `compile --check` and `emit-gold`. Hubs that do not enable it see no change. The compile
+  plan's `gold_status.security` gains `dynamic` and `waived`.
 
 ### Changed
 - **BPA profile version 4.** `CHECK_IF_DYNAMIC_ROW_LEVEL_SECURITY_(RLS)_IS_NECESSARY` is

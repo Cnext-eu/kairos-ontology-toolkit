@@ -3646,6 +3646,11 @@ def _normalize_gold(
             if fact.excluded_relationships is not None
             else ()
         ),
+        security_not_required=(
+            tuple(value.strip() for value in fact.security_not_required.values if value.strip())
+            if fact.security_not_required is not None
+            else ()
+        ),
         relationship_cross_filters=(
             tuple(fact.relationship_cross_filters.values)
             if fact.relationship_cross_filters is not None

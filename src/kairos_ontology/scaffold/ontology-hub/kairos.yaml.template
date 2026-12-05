@@ -95,3 +95,18 @@ adapter: {adapter}
 #       domains: [booking, party, reference-data]
 #     - name: financial-performance
 #       domains: [billing, party, reference-data]
+#
+# Row-level security (DD-263). Optional. Once a hub enables it -- with
+# `gold.security: required`, or by adding any model/extensions/*-security-ext.ttl --
+# every Gold product must declare a security policy or record why it needs none:
+# `security: {required: false, reason: "..."}` on a declared product, or
+# `kairos-ext:securityNotRequired "<reason>"` on one domain's ontology for a product
+# you did not declare. Otherwise compile and emit-gold fail with
+# security.product-undeclared. `security: {required: true}` asks it of one product only.
+# Guide: docs/toolkit/how-to/secure-a-gold-product.md
+# gold:
+#   security: required
+#   products:
+#     - name: reference-catalogue
+#       domains: [reference-data]
+#       security: {required: false, reason: "public reference lists, owner approved"}

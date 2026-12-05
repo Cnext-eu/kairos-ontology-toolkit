@@ -206,7 +206,7 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
         DiagnosticSeverity,
         SourceLocation,
     )
-    from ..core.projections.dbt.gold_connection import GoldProductConfig, load_gold_products
+    from ..core.projections.dbt.gold_connection import implicit_gold_product, load_gold_products
     from ..core.projections.dbt.gold_shape_checks import CODES
     from ..core.projections.dbt.gold_specs import GoldContractError
     from ..core.projections.medallion_gold_projector import plan_gold_from_compile_plans
@@ -227,7 +227,7 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
         return [entry]
     claimed = {domain for product in declared for domain in product.domains}
     products = [product for product in declared if set(product.domains) & set(gold_plans)] + [
-        GoldProductConfig(name=domain, domains=(domain,), declared=False)
+        implicit_gold_product(hub, domain)
         for domain in sorted(gold_plans)
         if domain not in claimed
     ]

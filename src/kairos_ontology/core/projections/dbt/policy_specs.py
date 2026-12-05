@@ -1010,6 +1010,8 @@ class GoldProductFact:
     #: ``kairos-ext:goldExcludeRelationship`` values, each
     #: ``"Table.column -> Table.column"`` (#1012).
     excluded_relationships: AuthoredValuesFact | None = None
+    #: ``kairos-ext:securityNotRequired`` reason(s) (DD-263).
+    security_not_required: AuthoredValuesFact | None = None
     #: ``kairos-ext:bpaIgnoreRule`` values, each
     #: ``"<RULE_ID> on <kind> [<target>]: <reason>"`` (DD-238).
     bpa_ignore_rules: AuthoredValuesFact | None = None
@@ -1266,6 +1268,9 @@ class GoldProductSpec:
     #: ``"Table.column -> Table.column"`` (#1012). Carried verbatim for the same reason as
     #: ``primary_relationships``.
     excluded_relationships: tuple[str, ...] = ()
+    #: ``kairos-ext:securityNotRequired`` reasons (DD-263): this domain's product needs no
+    #: security policy. Judged per product, where only one domain may say it.
+    security_not_required: tuple[str, ...] = ()
     #: ``kairos-ext:bpaIgnoreRule`` and ``kairos-ext:practiceException`` values (DD-238,
     #: DD-240), one list: they are one mechanism under two names. Carried verbatim: the
     #: objects they name only exist once the product has been shaped.
