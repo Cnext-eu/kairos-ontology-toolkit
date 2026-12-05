@@ -938,6 +938,38 @@ class CalendarFact:
 
 
 @dataclass(frozen=True, slots=True)
+class EntitlementTargetFact:
+    """One ``kairos-ext:EntitlementTarget``: where an entitlement table filters (DD-263).
+
+    ``sort_key`` orders targets deterministically: a target is usually a blank node,
+    whose identifier changes on every parse, so it can never be the sort key.
+    """
+
+    resource_uri: str
+    sort_key: str
+    columns: AuthoredValuesFact
+    lookup_table: AuthoredValuesFact
+    lookup_key_column: AuthoredValuesFact
+    lookup_return_column: AuthoredValuesFact
+    lookup_condition_column: AuthoredValuesFact
+    lookup_condition_values: AuthoredValuesFact
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementTableFact:
+    """One ``kairos-ext:EntitlementTable``: a warehouse table of user grants (DD-263)."""
+
+    resource_uri: str
+    sort_key: str
+    schema: AuthoredValuesFact
+    table_name: AuthoredValuesFact
+    user_column: AuthoredValuesFact
+    key_column: AuthoredValuesFact
+    key_type: AuthoredValuesFact
+    targets: tuple[EntitlementTargetFact, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class SecurityFact:
     resource_uri: str
     entitlement_source: AuthoredValuesFact
@@ -949,6 +981,11 @@ class SecurityFact:
     negative_tests: AuthoredValuesFact
     test_evidence: AuthoredValuesFact
     fail_closed: AuthoredValuesFact
+    #: DD-263 dynamic RLS. Defaults keep every pre-DD-263 construction valid.
+    identity_expression: AuthoredValuesFact | None = None
+    wildcard: AuthoredValuesFact | None = None
+    entitlement_tables: tuple[EntitlementTableFact, ...] = ()
+    protected_tables: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1109,6 +1146,57 @@ class CalendarProfileSpec:
         return self.approval_status.value == "approved"
 
 
+class IdentityExpression(str, Enum):
+    """How a dynamic RLS filter identifies the signed-in user (DD-263).
+
+    A closed list, never free DAX: ``USEROBJECTID()`` under an embed token is not yet
+    verified, so the author chooses explicitly whether to rely on it.
+    """
+
+    UPN = "upn"
+    OBJECT_ID = "objectId"
+    UPN_OR_OBJECT_ID = "upnOrObjectId"
+
+
+class EntitlementKeyType(str, Enum):
+    """The data type of an entitlement table's key column (DD-263)."""
+
+    STRING = "string"
+    INTEGER = "integer"
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementLookupSpec:
+    """A filter that reaches the target column through another Gold table (DD-263)."""
+
+    table: str
+    key_column: str
+    return_column: str
+    condition_column: str = ""
+    condition_values: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementTargetSpec:
+    """Where one entitlement table filters: ``"Table.column"`` values, ORed (DD-263)."""
+
+    columns: tuple[str, ...]
+    lookup: EntitlementLookupSpec | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementTableSpec:
+    """A normalized ``kairos-ext:EntitlementTable`` (DD-263)."""
+
+    resource_uri: str
+    schema: str
+    table_name: str
+    user_column: str
+    key_column: str
+    key_type: EntitlementKeyType
+    targets: tuple[EntitlementTargetSpec, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class SecurityPolicySpec:
     resource_uri: str
@@ -1121,6 +1209,11 @@ class SecurityPolicySpec:
     negative_tests: EffectiveValue[tuple[str, ...]]
     test_evidence: EffectiveValue[tuple[str, ...]]
     fail_closed: EffectiveValue[bool]
+    #: DD-263 dynamic RLS. Empty for a pre-DD-263 policy, which renders as before.
+    identity_expression: IdentityExpression | None = None
+    wildcard: str = "*"
+    entitlement_tables: tuple[EntitlementTableSpec, ...] = ()
+    protected_tables: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

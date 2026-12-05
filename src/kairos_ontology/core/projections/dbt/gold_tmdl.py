@@ -49,9 +49,24 @@ def _partition(
     physical: GoldPhysicalPlan,
     connection: GoldDatabricksConnectionSpec | None,
 ) -> list[str]:
+    return _entity_partition(table_name, table_name, schema_name, physical, connection)
+
+
+def _entity_partition(
+    partition_name: str,
+    table_name: str,
+    schema_name: str,
+    physical: GoldPhysicalPlan,
+    connection: GoldDatabricksConnectionSpec | None,
+) -> list[str]:
+    """Render a partition named *partition_name* reading warehouse table *table_name*.
+
+    The two differ only for a model table that reads a table under another name -- an
+    entitlement table or a security lookup copy (DD-263); ``_partition`` passes one name.
+    """
     if physical.semantic_mode == "directLake":
         return [
-            f"\tpartition {table_name} = entity",
+            f"\tpartition {partition_name} = entity",
             "\t\tmode: directLake",
             "\t\tsource",
             f'\t\t\tentityName: "{table_name}"',
@@ -69,7 +84,7 @@ def _partition(
         hostname = connection.default.server_hostname
         http_path = connection.default.http_path
     return [
-        f"\tpartition {table_name} = m",
+        f"\tpartition {partition_name} = m",
         "\t\tmode: directQuery",
         "\t\tsource =",
         "\t\t\tlet",

@@ -698,7 +698,7 @@ def test_complete_security_is_fail_closed_and_perspectives_are_navigation_only(
     assert report["security"]["test_evidence"]
     roles = client_gold["client/Client.SemanticModel/definition/roles/security.tmdl"]
     assert "filterExpression: FALSE()" in roles
-    assert "columnPermission dim_client.email" in roles
+    assert "\t\tcolumnPermission email\n\t\t\tmetadataPermission: none" in roles
     assert "metadataPermission: none" in roles
     assert all(perspective["security_boundary"] is False for perspective in report["perspectives"])
 

@@ -381,6 +381,14 @@ kairos-ext:SecurityPolicy a owl:Class ;
     rdfs:label "Security policy"@en ;
     rdfs:comment "Complete fail-closed projection-time RLS and OLS contract."@en .
 
+kairos-ext:EntitlementTable a owl:Class ;
+    rdfs:label "Entitlement table"@en ;
+    rdfs:comment "A warehouse table of user grants (user -> allowed key value) written by an access-management application, outside Gold. The semantic model carries it as a hidden table and the generated RLS role looks the signed-in user up in it (DD-263)."@en .
+
+kairos-ext:EntitlementTarget a owl:Class ;
+    rdfs:label "Entitlement target"@en ;
+    rdfs:comment "Where an entitlement table filters: one or more Gold columns on one table (matched with OR), optionally reached through a lookup table (DD-263)."@en .
+
 kairos-ext:AdapterSupport a owl:Class ;
     rdfs:label "Adapter support"@en ;
     rdfs:comment "Versioned capability and compile-evidence statement for one required adapter."@en .
@@ -1065,6 +1073,110 @@ kairos-ext:failClosed a owl:AnnotationProperty ;
     rdfs:comment "Must be true for generated RLS or OLS output."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:boolean .
+
+# Dynamic row-level security from entitlement tables (DD-263)
+
+kairos-ext:identityExpression a owl:AnnotationProperty ;
+    rdfs:label "identity expression"@en ;
+    rdfs:comment "How the generated RLS filter identifies the signed-in user: upn (USERPRINCIPALNAME()), objectId (USEROBJECTID()) or upnOrObjectId (either). Through an embed token USERPRINCIPALNAME() returns the token's effective username. Required when the policy declares an entitlement table."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementWildcard a owl:AnnotationProperty ;
+    rdfs:label "entitlement wildcard"@en ;
+    rdfs:comment "The key value meaning 'all values of this dimension'. Defaults to \"*\". Applies only to text keys."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementTable a owl:AnnotationProperty ;
+    rdfs:label "entitlement table"@en ;
+    rdfs:comment "Links a security policy to an entitlement table. A user must pass every linked table (AND); no row means no access."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range kairos-ext:EntitlementTable .
+
+kairos-ext:securityProtectedTable a owl:AnnotationProperty ;
+    rdfs:label "security protected table"@en ;
+    rdfs:comment "A Gold dimension the policy filters too. Dimensions are public by default; facts and bridges must always be covered."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range xsd:string .
+
+kairos-ext:securityNotRequired a owl:AnnotationProperty ;
+    rdfs:label "security not required"@en ;
+    rdfs:comment "The reason a Gold product deliberately ships without row-level security, for a hub that enables the security module. Authored on the domain ontology of an implicit product; listed products declare it in kairos.yaml."@en ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementSchema a owl:AnnotationProperty ;
+    rdfs:label "entitlement schema"@en ;
+    rdfs:comment "Warehouse schema of the entitlement table, in the same OneLake item as Gold."@en ;
+    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementTableName a owl:AnnotationProperty ;
+    rdfs:label "entitlement table name"@en ;
+    rdfs:comment "Warehouse table name of the entitlement table."@en ;
+    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementUserColumn a owl:AnnotationProperty ;
+    rdfs:label "entitlement user column"@en ;
+    rdfs:comment "Column holding the user identity the identity expression is compared with."@en ;
+    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementKeyColumn a owl:AnnotationProperty ;
+    rdfs:label "entitlement key column"@en ;
+    rdfs:comment "Column holding the allowed key value (or the wildcard)."@en ;
+    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementKeyType a owl:AnnotationProperty ;
+    rdfs:label "entitlement key type"@en ;
+    rdfs:comment "Data type of the key column: string (default) or integer. Must match every target column."@en ;
+    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:entitlementTarget a owl:AnnotationProperty ;
+    rdfs:label "entitlement target"@en ;
+    rdfs:comment "Where the entitlement table filters; may repeat for several target tables."@en ;
+    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:range kairos-ext:EntitlementTarget .
+
+kairos-ext:targetColumn a owl:AnnotationProperty ;
+    rdfs:label "target column"@en ;
+    rdfs:comment "A \"Table.column\" business-key column the entitlement key is matched against. Several values on one table are ORed. Never a generated surrogate key."@en ;
+    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
+
+kairos-ext:lookupTable a owl:AnnotationProperty ;
+    rdfs:label "lookup table"@en ;
+    rdfs:comment "A Gold table (role bridge or link) the filter reads to reach the target column, for a role with several values per row or a key one hop away."@en ;
+    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
+
+kairos-ext:lookupKeyColumn a owl:AnnotationProperty ;
+    rdfs:label "lookup key column"@en ;
+    rdfs:comment "Lookup-table column matched against the entitlement key."@en ;
+    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
+
+kairos-ext:lookupReturnColumn a owl:AnnotationProperty ;
+    rdfs:label "lookup return column"@en ;
+    rdfs:comment "Lookup-table column whose values are matched against the target column."@en ;
+    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
+
+kairos-ext:lookupConditionColumn a owl:AnnotationProperty ;
+    rdfs:label "lookup condition column"@en ;
+    rdfs:comment "Optional lookup-table column restricting the lookup, such as a party role code."@en ;
+    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
+
+kairos-ext:lookupConditionValue a owl:AnnotationProperty ;
+    rdfs:label "lookup condition value"@en ;
+    rdfs:comment "A value the lookup condition column must hold; may repeat (ORed)."@en ;
+    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
 
 # Reusable data-quality policy
 

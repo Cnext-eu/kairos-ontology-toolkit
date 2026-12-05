@@ -144,7 +144,7 @@ from .policy_specs import (
     TimestampSemanticSpec,
     TimestampSourceSpec,
 )
-from .gold_security.security_normalize import normalize_security
+from .gold_security.security_normalize import check_security_linked, normalize_security
 from .policy_common import (
     PolicyNormalizationError,
     _bool,
@@ -3612,6 +3612,7 @@ def _normalize_gold(
         fact.security_policies,
         "security policy",
     )
+    check_security_linked(security_fact, fact.security_policies)
     parameters, calculation_groups = _normalize_report_objects(
         fact, profile_declared=profile is not None
     )

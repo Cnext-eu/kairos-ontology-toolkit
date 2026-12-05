@@ -709,18 +709,43 @@ kairos-ext:CalendarProfileShape a sh:NodeShape ;
         """ ;
     ] .
 
+# DD-263: entitlementSource, identityMapping, filterDirection and securityBinding are
+# required only for a policy without entitlement tables (the FALSE() placeholder); the
+# normalizer enforces that conditional rule. A dynamic policy needs identityExpression.
 kairos-ext:SecurityPolicyShape a sh:NodeShape ;
     sh:targetClass kairos-ext:SecurityPolicy ;
     sh:targetObjectsOf kairos-ext:securityPolicy ;
-    sh:property [ sh:path kairos-ext:entitlementSource ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:identityMapping ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:entitlementSource ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:identityMapping ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:rolePolicy ; sh:minCount 1 ] ;
-    sh:property [ sh:path kairos-ext:filterDirection ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:securityBinding ; sh:minCount 1 ] ;
+    sh:property [ sh:path kairos-ext:filterDirection ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:identityExpression ; sh:maxCount 1 ;
+                  sh:in ( "upn" "objectId" "upnOrObjectId" ) ] ;
+    sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:entitlementTable ; sh:node kairos-ext:EntitlementTableShape ] ;
     sh:property [ sh:path kairos-ext:positiveSecurityTest ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:negativeSecurityTest ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:securityTestEvidence ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:failClosed ; sh:minCount 1 ; sh:hasValue true ] .
+
+kairos-ext:EntitlementTableShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:EntitlementTable ;
+    sh:property [ sh:path kairos-ext:entitlementSchema ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:entitlementTableName ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:entitlementUserColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:entitlementKeyColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:entitlementKeyType ; sh:maxCount 1 ;
+                  sh:in ( "string" "integer" ) ] ;
+    sh:property [ sh:path kairos-ext:entitlementTarget ; sh:minCount 1 ;
+                  sh:node kairos-ext:EntitlementTargetShape ] .
+
+kairos-ext:EntitlementTargetShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:EntitlementTarget ;
+    sh:property [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupReturnColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupConditionColumn ; sh:maxCount 1 ] .
 
 kairos-ext:DataQualityRuleShape a sh:NodeShape ;
     sh:targetClass kairos-ext:DataQualityRule ;

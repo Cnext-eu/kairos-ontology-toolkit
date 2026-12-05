@@ -2649,7 +2649,7 @@ def _shape_dimensional_product(
         what="security policy",
     )
     security = (
-        shape_security(security_owner.policy, ordered, _table_aliases(ordered))
+        shape_security(security_owner.policy, ordered, _table_aliases(ordered), deferred=deferred)
         if security_owner is not None
         else None
     )

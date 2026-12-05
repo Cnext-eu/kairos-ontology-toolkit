@@ -36,7 +36,8 @@ def test_acme_policy_renders_one_deny_all_and_one_ols_permission():
     assert roles.count("role '") == 2
     assert roles.count("filterExpression: FALSE()") == 1
     assert "tablePermission dim_client" in roles
-    assert "columnPermission dim_client.email" in roles
+    # OLS is nested under its table's permission: TOM refuses it at role level.
+    assert "\ttablePermission dim_client\n\t\tcolumnPermission email\n" in roles
 
 
 def test_binding_without_role_kind_is_invalid(tmp_path: Path):

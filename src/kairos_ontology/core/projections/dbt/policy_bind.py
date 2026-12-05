@@ -359,18 +359,28 @@ def bind_policy_facts(
     ontology_uri: str,
     gold_extension: str | None,
     dq_entity_uris: frozenset[str] | None = None,
+    security_extension: str | None = None,
 ) -> MedallionPolicyFacts:
-    """Read retained extension authoring and emit graph-free immutable facts."""
+    """Read retained extension authoring and emit graph-free immutable facts.
+
+    *security_extension* is the optional ``<domain>-security-ext.ttl`` overlay (DD-263):
+    read into the same policy graph as the Gold extension, so a security policy means the
+    same thing in either file.
+    """
     policy_graph = Graph()
     policy_graph += graph
     ontology = URIRef(ontology_uri)
     subjects: tuple[URIRef, ...] = (ontology,)
-    if gold_extension:
-        path = Path(gold_extension)
+    for overlay in (gold_extension, security_extension):
+        if not overlay:
+            continue
+        path = Path(overlay)
         if path.is_file():
             extension = Graph().parse(path, format="turtle")
             policy_graph += extension
-            subjects += _extension_ontologies(extension, ontology)
+            subjects += tuple(
+                item for item in _extension_ontologies(extension, ontology) if item not in subjects
+            )
 
     def product(predicate: URIRef) -> AuthoredValuesFact | None:
         return _product_values(policy_graph, subjects, predicate)

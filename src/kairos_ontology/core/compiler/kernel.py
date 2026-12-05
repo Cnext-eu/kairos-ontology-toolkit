@@ -135,6 +135,25 @@ from .temporal import adapt_temporal_relationships
 logger = logging.getLogger(__name__)
 
 
+def security_extension_path(hub_root: str | Path, domain: str) -> Path:
+    """The optional ``<domain>-security-ext.ttl`` overlay (DD-263)."""
+    return Path(hub_root) / "model" / "extensions" / f"{domain}-security-ext.ttl"
+
+
+def _gold_stage_file(hub_root: str | Path, domain: str, code: str) -> Path:
+    """The file an author edits to fix a Gold-stage diagnostic.
+
+    A ``security.*`` finding points at the security overlay when the domain has one
+    (DD-263); everything else, and security in a hub without an overlay, at the Gold
+    extension, as before.
+    """
+    if code.startswith("security."):
+        overlay = security_extension_path(hub_root, domain)
+        if overlay.is_file():
+            return overlay
+    return Path(hub_root) / "model" / "extensions" / f"{domain}-gold-ext.ttl"
+
+
 def _codes_of(
     diagnostics: tuple[CompileDiagnostic, ...] | list[CompileDiagnostic],
 ) -> tuple[str, ...]:
@@ -1319,6 +1338,16 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
                 gold_extension.read_text(encoding="utf-8"),
             )
         )
+    # DD-263: the optional security overlay changes the plan exactly as the Gold
+    # extension does, so editing it must change `provenance_hash`.
+    security_extension = root / "model" / "extensions" / f"{domain}-security-ext.ttl"
+    if security_extension.is_file():
+        inputs.append(
+            ProvenanceInput(
+                security_extension.relative_to(root).as_posix(),
+                security_extension.read_text(encoding="utf-8"),
+            )
+        )
     relations.extend(dbt_relations)
     inputs.extend(dbt_provenance)
     for path_text in ontology_paths:
@@ -1928,13 +1957,15 @@ def merge_bound_sources(
     base = bounds[0]
     policy = base.policy_facts
     gold_extension = Path(hub_root) / "model" / "extensions" / f"{context.domain}-gold-ext.ttl"
+    security_extension = security_extension_path(hub_root, context.domain)
     downstream_policy = (
         bind_policy_facts(
             Graph(),
             ontology_uri=context.ontology_iri,
             gold_extension=str(gold_extension),
+            security_extension=str(security_extension),
         )
-        if gold_extension.is_file()
+        if gold_extension.is_file() or security_extension.is_file()
         else None
     )
     plan_by_target = {
@@ -4995,12 +5026,7 @@ def build_compile_plan(hub_root: str | Path, domain: str) -> CompilePlan:
                             else str(failure).removeprefix(f"{failure.code}: ")
                         ),
                         location=SourceLocation(
-                            path=str(
-                                Path(scope.hub_root)
-                                / "model"
-                                / "extensions"
-                                / f"{context.domain}-gold-ext.ttl"
-                            )
+                            path=str(_gold_stage_file(scope.hub_root, context.domain, failure.code))
                             if gold_stage
                             else scope.hub_root
                         ),
@@ -5019,12 +5045,7 @@ def build_compile_plan(hub_root: str | Path, domain: str) -> CompilePlan:
                     code=exc.code,
                     message=str(exc).removeprefix(f"{exc.code}: "),
                     location=SourceLocation(
-                        path=str(
-                            Path(scope.hub_root)
-                            / "model"
-                            / "extensions"
-                            / f"{context.domain}-gold-ext.ttl"
-                        )
+                        path=str(_gold_stage_file(scope.hub_root, context.domain, exc.code))
                     ),
                     rule_id=exc.rule_id,
                 )

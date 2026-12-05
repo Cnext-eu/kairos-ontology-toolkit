@@ -22,7 +22,12 @@ from .gold_connection import (
     GoldDirectLakeConnectionSpec,
     GoldDirectLakeEnvironmentSpec,
 )
-from .gold_security.security_render import security_tmdl
+from .gold_security.security_render import (
+    security_report,
+    security_table_names,
+    security_tables,
+    security_tmdl,
+)
 from .gold_specs import (
     DimensionalGoldSpec,
     GoldCalculationGroupSpec,
@@ -795,6 +800,8 @@ def _model_tmdl(spec: DimensionalGoldSpec, physical: GoldPhysicalPlan) -> str:
             # #1113: parameters and authored calculation groups are tables too.
             *(f"ref table {_tmdl_name(item.table_name)}" for item in spec.parameters),
             *(f"ref table {_tmdl_name(item.display_name)}" for item in spec.calculation_groups),
+            # DD-263: hidden entitlement tables and security lookup copies.
+            *(f"ref table {name}" for name in security_table_names(spec)),
             *(
                 (f"ref expression '{_DIRECT_LAKE_EXPRESSION_NAME}'",)
                 if physical.semantic_mode == "directLake"
@@ -1998,6 +2005,9 @@ def gold_product_report(
                 "negative_tests": list(spec.security.negative_tests),
                 "test_evidence": list(spec.security.test_evidence),
                 "runtime_enforcement_claimed": False,
+                # DD-263 keys only for a dynamic policy, so a placeholder's report keeps
+                # exactly its bytes.
+                **(security_report(spec.security) if spec.security.entitlement_tables else {}),
             }
             if spec.security is not None
             else None
@@ -2094,6 +2104,8 @@ def render_powerbi_artifacts(
             connection,
             ignores=ignores,
         )
+    for name, content in security_tables(spec, physical, connection).items():
+        artifacts[f"{definition}/tables/{name}.tmdl"] = content
     if spec.calendar is not None and spec.calendar.approved:
         artifacts[f"{definition}/tables/dim_date.tmdl"] = _date_tmdl(
             spec.calendar,

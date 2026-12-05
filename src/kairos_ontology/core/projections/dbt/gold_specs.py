@@ -308,6 +308,48 @@ class GoldSecuritySpec:
     negative_tests: tuple[str, ...]
     test_evidence: tuple[str, ...]
     fail_closed: bool
+    #: DD-263 dynamic RLS. Empty for a pre-DD-263 policy, which renders as before.
+    identity_expression: str = ""
+    wildcard: str = "*"
+    entitlement_tables: tuple["GoldEntitlementTableSpec", ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GoldEntitlementLookupSpec:
+    """A lookup through a Gold table, resolved against the shaped model (DD-263)."""
+
+    table_name: str
+    key_column: str
+    return_column: str
+    condition_column: str = ""
+    condition_values: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GoldEntitlementTargetSpec:
+    """One resolved target: the model table it filters and the columns it matches (ORed)."""
+
+    table_name: str
+    columns: tuple[str, ...]
+    lookup: GoldEntitlementLookupSpec | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GoldEntitlementTableSpec:
+    """An entitlement table as the semantic model carries it: hidden, no relationships.
+
+    ``model_name`` is the model table's name; ``schema``/``table_name`` locate the
+    warehouse table the access-management application writes (DD-263).
+    """
+
+    model_name: str
+    schema: str
+    table_name: str
+    user_column: str
+    key_column: str
+    #: The TMDL data type of the key column: ``string`` or ``int64``.
+    key_tmdl_type: str
+    targets: tuple[GoldEntitlementTargetSpec, ...]
 
 
 @dataclass(frozen=True, slots=True)
