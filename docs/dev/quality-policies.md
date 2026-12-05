@@ -351,8 +351,31 @@ Produces `MeasureSpec`.
 - **`failClosed` must be true** (`security.not-fail-closed`) — a permissive security policy is
   rejected outright.
 - Positive **and** negative test evidence is required (`security.test-evidence-missing`).
-- Plus `entitlementSource`, `identityMapping`, `rolePolicies`, `filterDirection`, `bindings`.
-  Produces `SecurityPolicySpec`.
+- Plus `rolePolicies`; `entitlementSource`, `identityMapping`, `filterDirection` and `bindings`
+  are optional since DD-263. Produces `SecurityPolicySpec`.
+- `security.invalid-binding`, `security.unknown-role`, `security.missing-column-binding`: a
+  `securityBinding` must be `Table.column=Role:RLS|OLS` on a declared role and an emitted column.
+
+**Dynamic row-level security (DD-263)**, normalized in `gold_security/security_normalize.py` and
+checked against the shaped product in `security_shape.py`. All block:
+
+| Code | Raised when |
+|---|---|
+| `security.identity-expression-missing` / `-unknown` | entitlement tables without an `identityExpression`, or a value outside `upn`, `objectId`, `upnOrObjectId` |
+| `security.entitlement-table-missing` | an `identityExpression` with no entitlement table |
+| `security.invalid-entitlement-table` | a missing or non-identifier schema/table/column, an unknown key type, or user column = key column |
+| `security.duplicate-entitlement-table` | two entitlement tables with the same schema and name |
+| `security.entitlement-target-missing` | an entitlement table with no target |
+| `security.invalid-target` | a target column not `Table.column`, columns on two tables, or one table targeted twice |
+| `security.invalid-lookup` | an incomplete lookup, or a condition value without a condition column |
+| `security.invalid-wildcard` | more than one `entitlementWildcard` |
+| `security.unlinked-policy` | a policy with entitlement tables that no ontology links with `securityPolicy` |
+| `security.unknown-target-column` | a target table or column not emitted in the product (deferred on a single-domain compile) |
+| `security.surrogate-target` | a target is a surrogate or generated join key |
+| `security.key-type-mismatch` | the key type does not match a target column's type |
+| `security.lookup-column-unknown` | the lookup table is not in the product, or a lookup column is not on it |
+| `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
+| `security.double-rls` | one table has both a legacy `:RLS` binding and an entitlement filter |
 
 ---
 

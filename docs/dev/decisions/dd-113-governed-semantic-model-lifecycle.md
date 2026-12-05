@@ -1,6 +1,6 @@
 # DD-113: Governed Semantic-Model Lifecycle
 
-**Status:** Accepted
+**Status:** Accepted (security amended by [DD-263](dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md))
 **Date:** 2026-07-25
 **Affects:** DAX/TMDL, measures, calendar/time intelligence, incremental policy,
 RLS/OLS, perspectives and DirectLake readiness
@@ -43,3 +43,4 @@ evidence that business semantics or access governance are correct.
 - Replace GDPR-specific security framing with general data classification/security
   policy.
 - Keep entitlement provisioning and runtime identity administration out of the toolkit.
+  DD-263 keeps that boundary but generates the row filter that reads the entitlements.

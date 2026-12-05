@@ -33,7 +33,8 @@ binds it, so this cannot be centralised.
 
 Declare the calendar and the security policy in **exactly one** participating domain. The
 product inherits them, which is how one calendar serves every product that includes that
-domain. Two declarations fail closed.
+domain. Two declarations fail closed. For row-level security generated from entitlement
+tables, see [Secure a Gold product](secure-a-gold-product.md).
 
 **A cross-domain relationship needs a DD-138 `externalReference`** in the child's
 EntityBinding. Without one the compiler blocks the endpoint long before Gold sees it, with

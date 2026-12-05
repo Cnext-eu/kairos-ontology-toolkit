@@ -182,6 +182,10 @@
 # Fail-closed security policy
 # ---------------------------------------------------------------------------
 #
+# The placeholder below renders a deny-all role (filterExpression FALSE()). For real
+# row-level security generated from entitlement tables, author the policy in the
+# optional {domain}-security-ext.ttl overlay instead: see security-ext.ttl.template.
+#
 # <{DOMAIN_ONTOLOGY_URI}> kairos-ext:securityPolicy domain:ProductSecurity .
 #
 # domain:ProductSecurity a kairos-ext:SecurityPolicy ;

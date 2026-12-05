@@ -131,8 +131,9 @@ business semantics.
   `kairos-ext:goldExcludeColumn` (DD-217) removes a column from the product entirely, and
   `kairos-ext:securityPolicy` is the access-control tool. Both column terms are fail-closed:
   a value naming no emitted column blocks the compile.
-- Generate RLS/OLS only from complete fail-closed security policy and emitted-column bindings.
-  Runtime identity provisioning and enforcement remain downstream responsibilities.
+- Generate RLS/OLS only from a complete fail-closed security policy: real row filters from
+  entitlement tables (see "Row-level security" below), OLS from emitted-column bindings.
+  Who is entitled to what, and role membership, remain downstream responsibilities.
 - Keep platform-specific behavior inside supported Fabric/Databricks capability contracts.
 - Environment IDs belong to the dataplatform, not the hub (DD-255). Leave
   `gold.databricks_connection` (`directQuery` on `databricks`) and
@@ -173,6 +174,28 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
   `calculationItemColumnDependency`.
 - Name parameters and groups for the product, not for one report: every report on the product
   sees them (`semantic-model.parameter-belongs-to-the-product`).
+
+## Row-level security (DD-263)
+
+Row-level security is generated from **entitlement tables** (per user, the business keys that
+user may see), never built by hand in the workspace: the deploy replaces the whole model and
+wipes a hand-built role. Read `row-level-security.md` beside this skill before authoring; the
+operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
+
+- Ask the business first, and record it with `kairos-design-discovery`: which dimensions access
+  depends on, AND across dimensions, which columns one grant covers (OR), the wildcard, the
+  identity (`objectId` for an embedding portal, `upn`, `upnOrObjectId`), and what a user with no
+  grant sees (nothing).
+- Author the policy in `model/extensions/<domain>-security-ext.ttl` in one domain of the
+  product, linked from the ontology with `kairos-ext:securityPolicy`. Template:
+  `security-ext.ttl.template` in the toolkit scaffold.
+- Target **role-specific business-key columns** (`Job.local_client_code`), never surrogate keys
+  (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
+  its bridge with a role condition. Never propose bidirectional security filtering on a role
+  bridge: it ORs the roles and leaks under the wildcard.
+- Every `security.*` finding blocks `emit-gold`; fix it in the file the diagnostic names.
+- Do not invent entitlement contents, users or role members. Do not read the warehouse's
+  entitlement rows; they may be personal data.
 
 ## Best practice by design (DD-238, DD-240)
 

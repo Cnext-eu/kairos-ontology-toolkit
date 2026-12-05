@@ -41,6 +41,11 @@ begins (DD-149).
    `show-class-inventory --domain <domain>` or `explain-term <IRI> --domain <domain>`; never
    read a `.ttl` as text, DD-103); never redefine those IRIs.
 6. Parse generated Turtle and report unresolved terms for later ontology or binding review.
+7. When reports must show each user only their own rows, capture the access rules as business
+   context: the dimensions access depends on, AND or OR between them, the wildcard ("all"),
+   what a user with no grant sees, the audiences (internal Viewers, portal users) and any
+   per-report scope. Never capture who is entitled to what: that is dataplatform data.
+   `kairos-design-gold` turns the rules into a security policy (DD-263).
 
 Discovery artifacts are authored inputs, not execution authority. Source relations live under
 `integration/sources/`; canonical meaning lives in OWL; source-to-canonical execution lives only in

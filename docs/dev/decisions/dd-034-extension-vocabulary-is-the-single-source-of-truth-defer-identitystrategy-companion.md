@@ -134,7 +134,38 @@ The only implemented profile is `dimensional-powerbi-v1`.
 | `measureDataType`, `measureFormatString`, `measureFolder` | string | Semantic result and display contract |
 | `measureOwnerRole`, `measureValidationTest`, `measureValidationEvidence` | string | Approval/test evidence |
 | Calendar fields | mixed | Bounds, fiscal/week, locale, holiday, time zone, closure, role dates, approval |
-| Security fields | mixed | Entitlement source, identity map, roles/direction/bindings/tests/evidence, fail closed |
+| Security fields | mixed | Roles/direction/bindings/tests/evidence, fail closed |
+
+### 4d. Dynamic row-level security (DD-263)
+
+Authored on a `SecurityPolicy`, preferably in the optional `<domain>-security-ext.ttl` overlay.
+`entitlementSource`, `identityMapping`, `filterDirection` and `securityBinding` are optional.
+
+| Annotation | Range | Purpose |
+|---|---|---|
+| `identityExpression` | string | `upn` (`USERPRINCIPALNAME()`), `objectId` (`USEROBJECTID()`) or `upnOrObjectId`; required with entitlement tables |
+| `entitlementWildcard` | string | Key value granting every row (string keys only); default `*` |
+| `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables) |
+| `securityProtectedTable` | string | **RESERVED** (#1178 B2): a dimension to filter too; dimensions are public by default |
+| `securityNotRequired` | string | **RESERVED** (#1178 D): reason a product needs no policy when the module is enabled |
+
+On an `EntitlementTable`:
+
+| Annotation | Range | Purpose |
+|---|---|---|
+| `entitlementSchema`, `entitlementTableName` | string | Physical location, in the same OneLake item as Gold |
+| `entitlementUserColumn`, `entitlementKeyColumn` | string | The identity column and the granted business key |
+| `entitlementKeyType` | string | `string` (default) or `integer`; must match every target column |
+| `entitlementTarget` | `EntitlementTarget` | Where the key is matched; at most one target per Gold table |
+
+On an `EntitlementTarget` (usually a blank node):
+
+| Annotation | Range | Purpose |
+|---|---|---|
+| `targetColumn` | string | `Table.column` on one Gold table, repeated for OR; a business key, never a surrogate |
+| `lookupTable` | string | Gold table to look the key up in (bridge or one-hop link), read through a hidden copy |
+| `lookupKeyColumn`, `lookupReturnColumn` | string | Lookup column matched against the key, and the column returned to `targetColumn` |
+| `lookupConditionColumn`, `lookupConditionValue` | string | Optional row condition on the lookup (`role_code IN {...}`) |
 
 ---
 

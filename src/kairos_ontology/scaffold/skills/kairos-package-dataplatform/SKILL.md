@@ -72,6 +72,12 @@ Treat the ontology hub as the producer and the dataplatform as the runtime consu
   finding against the Kairos profile. Anything left to review goes back to the hub as
   authoring (a measure, a `goldHideColumn`, a `bpaIgnoreRule` with its reason), never into the
   deployed model.
+- **Row-level security ships in the model (DD-263).** Never add or edit a role in the
+  workspace: the deploy replaces the definition. The model reads the entitlement tables the
+  hub's security policy names (`<product>-gold-product.json`, `security` block) from the
+  same OneLake item as Gold, under a schema with the same name in every environment; load
+  them before the first deploy, or the refresh fails. Assign role members in the workspace
+  after deploy, and test each persona as a Viewer and through any embedding portal.
 - The dataplatform-side TMDL sanitizer is gone. The hub emits `///` doc comments deliberately:
   they carry the ontology's descriptions into Desktop's field list. Do not reintroduce a
   script that strips them.

@@ -15,6 +15,8 @@ Validation is read-only unless the user explicitly requests an output file.
 4. Preserve ordered, source-located compiler diagnostics without changing their severity.
 5. Distinguish ontology validity, binding compilation, and runtime dbt/platform testing.
 6. Route fixes to the owning source, ontology, mapping, Gold, MDM, or architecture skill.
+   A `security.*` finding (DD-263) is fixed by **kairos-design-gold** in the file its
+   location names, usually `<domain>-security-ext.ttl`; it always blocks `emit-gold`.
    Two of `validate`'s sections belong to **kairos-design-architecture**: the DDD overlay
    report (`validate --ddd` alone runs only that — the strategic file, each overlay merged
    with its domain, and the cross-file audit `ddd.context-redeclared` /

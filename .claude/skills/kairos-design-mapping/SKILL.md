@@ -645,6 +645,9 @@ out-of-scope work. Artifact generation is a separate execution step.
 - Treating sample checks as authority or suppressing compiler findings.
 - Embedding arbitrary/raw SQL or relational logic in scalar expressions.
 - Running `compile --emit` while designing a binding.
+- Binding a role-specific relationship (`hasClient`, `hasShipper`) through a generic party
+  link when the ontology distinguishes the roles: Gold row-level security needs one
+  business-key column per role (DD-263).
 - Writing anything except accepted binding or dbt authoring changes.
 - Exposing unredacted samples to the LLM or committed files.
 - Reading a raw ontology serialization (`.ttl`/`.rdf`/`.owl`) as text; use
