@@ -419,3 +419,40 @@ def test_protected_dimension_reached_by_its_entitlement_passes(tmp_path: Path, m
     result = CliRunner().invoke(cli, ["compile", "party", "--check"])
 
     assert result.exit_code == 0, result.output
+
+
+def test_compile_emit_declares_the_entitlement_tables_as_a_dbt_source(tmp_path: Path):
+    import yaml
+
+    from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
+
+    plan = build_compile_plan(_entitled_hub(tmp_path, "Customer.customer_id"), "party")
+    artifacts = dict(compile_plan_result(plan, CompileMode.EMIT).artifacts)
+
+    path = "models/gold/party/_party_entitlements__sources.yml"
+    assert path in artifacts, sorted(artifacts)
+    text = artifacts[path]
+    assert text.startswith("# Physical database/schema binding is defined in the dataplatform")
+    (source,) = yaml.safe_load(text)["sources"]
+    assert source["name"] == "party_entitlements"
+    assert "schema" not in source  # logical only: the dataplatform binds it
+    (table,) = source["tables"]
+    assert table["name"] == "CustomerPermissions"
+    assert table["meta"]["kairos_entitlement_schema"] == "permissions"
+    assert [column["name"] for column in table["columns"]] == [
+        "user_reference",
+        "customer_reference",
+    ]
+    assert all(column["tests"] == ["not_null"] for column in table["columns"])
+
+
+def test_no_entitlement_source_without_entitlement_tables(tmp_path: Path):
+    from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
+
+    hub = tmp_path / "hub"
+    shutil.copytree(_V5_HUB, hub)
+    extensions = hub / "model" / "extensions"
+    extensions.mkdir(parents=True, exist_ok=True)
+    (extensions / "party-gold-ext.ttl").write_text(_PARTY_GOLD_EXT, encoding="utf-8")
+    artifacts = dict(compile_plan_result(build_compile_plan(hub, "party"), CompileMode.EMIT).artifacts)
+    assert not [path for path in artifacts if "entitlements__sources" in path]

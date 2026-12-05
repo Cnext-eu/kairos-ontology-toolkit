@@ -209,9 +209,11 @@ Set these up once per target before the first deploy (DD-239):
 - **Capacity:** the workspace runs on Fabric capacity; Direct Lake needs it.
 - **Viewer access (SSO):** the model reads OneLake with each viewer's identity, so report users
   need read access on the Warehouse, not only on the model or report.
-- **Row-level security:** roles ship with a fail-closed `FALSE()` placeholder and no members.
-  Assign members and the entitlement filter in the service. Workspace Admins, Members and
-  Contributors bypass RLS, so test it as a Viewer.
+- **Row-level security:** roles ship inside the model and are replaced on every deploy, so never
+  edit a role in the service. A policy with entitlement tables (DD-263) ships real filters;
+  one without them ships a fail-closed `FALSE()` placeholder. Roles have no members: assign
+  users or groups to each role after the first deploy. Workspace Admins, Members and
+  Contributors bypass RLS, so test it as a Viewer. See "Entitlement tables" below.
 
 After publishing, the workflow **refreshes (frames) every Direct Lake model** and fails the
 deploy when one cannot read its tables: a wrong `FABRIC_ITEM_ID`, a missing `gold_*` table in
@@ -240,6 +242,30 @@ The dataplatform-side normalization script that used to strip `///` doc comments
 partition keywords is **gone**. Everything it backfilled is emitted correctly by the hub, and those
 `///` comments are now load-bearing: they carry the ontology's descriptions into Power BI Desktop's
 field-list tooltip. Do not reintroduce a sanitizer.
+
+### Entitlement tables (row-level security)
+
+When the hub's Gold product has a security policy with entitlement tables, the semantic model
+reads them directly from the warehouse; dbt does not build them. This repository loads them.
+
+- **Where:** in the same Fabric item as Gold (the Warehouse the model's Direct Lake expression
+  points at), or behind a shortcut there, under the schema the hub declared. Use **the same
+  schema name in every environment**: deploy parameterisation rewrites the item, not the schema.
+- **What:** one row per user and granted business key, plus `*` for "all". Only the user column
+  and the key column; no other personal data.
+- **When:** before the first deploy of a model that reads them. A missing entitlement table
+  fails the refresh of the whole model, and the deploy with it.
+- **dbt source:** the hub package declares them in
+  `models/gold/<product>/_<product>_entitlements__sources.yml` (source `<product>_entitlements`)
+  with `not_null` and uniqueness tests. Rebind it like a bronze source, with
+  `overrides: <hub package>` and the real database and schema, in `models/_sources.yml`;
+  `kairos-ontology validate-source-bindings` fails until you do, and `dbt build` then tests the
+  rows before the model is refreshed.
+- **Grants:** viewers who read the model with their own identity (SSO) need read access on the
+  entitlement schema, like on Gold. A fixed-identity connection needs it for that identity only.
+- **Test before go-live:** as a Viewer without Build permission, check one user per access
+  pattern (everything, nothing, one dimension only, several dimensions) and, for a portal, the
+  same users through its embed token.
 
 ### Who owns the report
 

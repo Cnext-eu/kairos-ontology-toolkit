@@ -23,6 +23,11 @@
   `kairos-ext:securityNotRequired` on a domain), else `security.product-undeclared` fails
   `compile --check` and `emit-gold`. Hubs that do not enable it see no change. The compile
   plan's `gold_status.security` gains `dynamic` and `waived`.
+- **Entitlement tables are a dbt source (DD-263).** `compile --emit` writes
+  `models/gold/<product>/_<product>_entitlements__sources.yml` (source `<product>_entitlements`)
+  with `not_null` and uniqueness tests, logical only. `validate-source-bindings` now also reads
+  Gold catalogs, so it fails until the dataplatform rebinds the source in `_sources.yml`. The
+  dataplatform `CICD.md` gains an "Entitlement tables" section.
 
 ### Changed
 - **BPA profile version 4.** `CHECK_IF_DYNAMIC_ROW_LEVEL_SECURITY_(RLS)_IS_NECESSARY` is

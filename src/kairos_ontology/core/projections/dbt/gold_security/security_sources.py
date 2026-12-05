@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Cnext.eu
+"""The dbt source catalog for a product's entitlement tables (DD-263).
+
+The semantic model reads the entitlement tables straight from the warehouse, so dbt never
+builds them. Declaring them as a source still matters: the dataplatform rebinds it to the
+physical schema in its own ``_sources.yml`` (``validate-source-bindings`` checks that), and
+dbt runs the tests below before the model is refreshed, so an empty key or a missing table
+fails the build instead of every user's report.
+
+Logical only, like the Silver catalogs: the dataplatform owns database and schema; the
+authored schema rides along in ``meta`` so whoever binds it can see what the hub expects.
+"""
+
+from __future__ import annotations
+
+import re
+
+import yaml
+
+from ..gold_specs import GoldSecuritySpec
+
+
+def entitlement_source_name(product_name: str) -> str:
+    """``<product>_entitlements``, safe as a dbt source name."""
+    return re.sub(r"[^a-z0-9_]", "_", product_name.lower()) + "_entitlements"
+
+
+def entitlement_sources_path(product_name: str) -> str:
+    return f"models/gold/{product_name}/_{product_name}_entitlements__sources.yml"
+
+
+def entitlement_sources_yaml(product_name: str, security: GoldSecuritySpec | None) -> str | None:
+    """The catalog, or None when the product has no entitlement tables."""
+    if security is None or not security.entitlement_tables:
+        return None
+    tables = []
+    for item in sorted(security.entitlement_tables, key=lambda entry: entry.table_name):
+        tables.append(
+            {
+                "name": item.table_name,
+                "description": (
+                    f"Entitlement table read by the {product_name} semantic model's "
+                    "row-level security: one row per user and granted key "
+                    f"({security.wildcard!r} grants all). Loaded by the dataplatform."
+                ),
+                "meta": {
+                    "kairos_entitlement_schema": item.schema,
+                    "kairos_security_policy": security.resource_uri,
+                },
+                "columns": [
+                    {
+                        "name": item.user_column,
+                        "description": "The user identity the role compares with "
+                        f"{security.identity_expression or 'the identity expression'}.",
+                        "tests": ["not_null"],
+                    },
+                    {
+                        "name": item.key_column,
+                        "description": "The business key granted to the user.",
+                        "tests": ["not_null"],
+                    },
+                ],
+                "tests": [
+                    {
+                        "dbt_utils.unique_combination_of_columns": {
+                            "combination_of_columns": [item.user_column, item.key_column],
+                            "config": {"severity": "warn"},
+                        }
+                    }
+                ],
+            }
+        )
+    document = {
+        "version": 2,
+        "sources": [
+            {
+                "name": entitlement_source_name(product_name),
+                "description": (
+                    f"Entitlement tables of the {product_name} Gold product (DD-263). "
+                    "Rebind to the physical schema in the dataplatform's _sources.yml."
+                ),
+                "tables": tables,
+            }
+        ],
+    }
+    header = (
+        "# Physical database/schema binding is defined in the dataplatform repo's "
+        "_sources.yml.\n"
+        "# This source declaration provides logical table references and tests.\n"
+    )
+    return header + yaml.safe_dump(document, sort_keys=False, allow_unicode=True)

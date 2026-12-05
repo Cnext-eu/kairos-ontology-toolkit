@@ -754,3 +754,82 @@ def test_cli_confirm_requires_a_resolvable_hub_sha(project):
 
     assert result.exit_code != 0
     assert "resolvable hub sha" in result.output.lower()
+
+
+def _entitlement_catalog(project_root: Path) -> None:
+    """The DD-263 Gold catalog, rendered exactly as the hub emits it."""
+    from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
+        entitlement_sources_yaml,
+    )
+    from kairos_ontology.core.projections.dbt.gold_specs import (
+        GoldEntitlementTableSpec,
+        GoldEntitlementTargetSpec,
+        GoldSecuritySpec,
+    )
+
+    security = GoldSecuritySpec(
+        resource_uri="urn:test#Security",
+        entitlement_source="",
+        identity_mapping="",
+        roles=("Reader",),
+        filter_direction="",
+        bindings=(),
+        positive_tests=("p",),
+        negative_tests=("n",),
+        test_evidence=("e",),
+        fail_closed=True,
+        identity_expression="objectId",
+        entitlement_tables=(
+            GoldEntitlementTableSpec(
+                model_name="entitlement_CustomerPermissions",
+                schema="permissions",
+                table_name="CustomerPermissions",
+                user_column="user_reference",
+                key_column="customer_reference",
+                key_tmdl_type="string",
+                targets=(GoldEntitlementTargetSpec("dim_customer", ("customer_id",)),),
+            ),
+        ),
+    )
+    path = (
+        project_root
+        / "dbt_packages"
+        / "customer_ontology_hub"
+        / "models"
+        / "gold"
+        / "party"
+        / "_party_entitlements__sources.yml"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(entitlement_sources_yaml("party", security), encoding="utf-8")
+
+
+def test_an_unbound_gold_entitlement_source_is_reported(project):
+    _declared_catalog(project, tables=("customers",))
+    _binding_file(project, "models/_sources.yml", tables=("customers",))
+    _entitlement_catalog(project)
+
+    report = validate_source_bindings(project)
+
+    missing = [f for f in report.findings if f.kind == FINDING_MISSING]
+    assert [(f.source_name, f.table_name) for f in missing] == [
+        ("party_entitlements", "CustomerPermissions")
+    ]
+
+
+def test_a_bound_gold_entitlement_source_passes(project):
+    _declared_catalog(project, tables=("customers",))
+    _binding_file(project, "models/_sources.yml", tables=("customers",))
+    _entitlement_catalog(project)
+    _binding_file(
+        project,
+        "models/_entitlements__sources.yml",
+        source_name="party_entitlements",
+        database="gold_warehouse",
+        schema="permissions",
+        tables=("CustomerPermissions",),
+    )
+
+    report = validate_source_bindings(project)
+
+    assert report.passed, report.findings
