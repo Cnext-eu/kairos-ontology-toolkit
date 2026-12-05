@@ -97,6 +97,30 @@ def test_every_consumed_annotation_is_declared():
     )
 
 
+#: ``EXT.term`` / ``_EXT_NS.term`` -- the typed policy binders (``policy_rdf.EXT``) read
+#: classes and properties through this namespace object, which the regexes above miss.
+_EXT_NAMESPACE_RE = re.compile(r"\b(?:EXT|_EXT_NS)\.([A-Za-z_][A-Za-z0-9_]*)")
+CORE_DIR = REPO_ROOT / "src" / "kairos_ontology" / "core"
+
+
+def test_every_term_read_through_the_ext_namespace_is_declared():
+    graph = rdflib.Graph()
+    graph.parse(EXT_TTL, format="turtle")
+    declared = {
+        str(item)[len(EXT_NS) :] for item in graph.subjects() if str(item).startswith(EXT_NS)
+    }
+    used: dict[str, str] = {}
+    for py_file in CORE_DIR.rglob("*.py"):
+        for match in _EXT_NAMESPACE_RE.finditer(py_file.read_text(encoding="utf-8")):
+            used.setdefault(match.group(1), py_file.name)
+    missing = {
+        name: src
+        for name, src in used.items()
+        if name not in declared and name not in RETIRED_PENDING_TYPED_PROJECTOR_REFACTOR
+    }
+    assert not missing, f"core reads kairos-ext terms not declared in kairos-ext.ttl: {missing}"
+
+
 def test_retired_fresh_hub_annotations_are_not_declared():
     declared = _annotations_declared_in_vocabulary()
     assert RETIRED_PENDING_TYPED_PROJECTOR_REFACTOR.isdisjoint(declared)

@@ -23,10 +23,9 @@ from .policy_specs import (
     MeasureFact,
     MedallionPolicyFacts,
     ParameterFact,
-    SecurityFact,
 )
-
-EXT = Namespace("https://kairos.cnext.eu/ext#")
+from .gold_security.security_bind import bind_security
+from .policy_rdf import EXT, _required, _subjects_of_type, _values
 
 
 class DataQualityRuleBindingError(ValueError):
@@ -35,23 +34,6 @@ class DataQualityRuleBindingError(ValueError):
     def __init__(self, resource_uri: str, message: str) -> None:
         self.resource_uri = resource_uri
         super().__init__(message)
-
-
-def _values(
-    graph: Graph,
-    subject: URIRef,
-    predicate: URIRef,
-    *,
-    required_slot: bool = False,
-) -> AuthoredValuesFact | None:
-    values = tuple(sorted({str(value) for value in graph.objects(subject, predicate)}))
-    if not values and not required_slot:
-        return None
-    return AuthoredValuesFact(
-        resource_uri=str(subject),
-        predicate_uri=str(predicate),
-        values=values,
-    )
 
 
 def _product_values(
@@ -88,12 +70,6 @@ def _extension_ontologies(extension: Graph, domain: URIRef) -> tuple[URIRef, ...
     )
 
 
-def _required(graph: Graph, subject: URIRef, predicate: URIRef) -> AuthoredValuesFact:
-    value = _values(graph, subject, predicate, required_slot=True)
-    assert value is not None
-    return value
-
-
 def _ordered_required(
     graph: Graph,
     subject: URIRef,
@@ -116,19 +92,6 @@ def _ordered_required(
         predicate_uri=str(predicate),
         values=values,
         ordered=ordered,
-    )
-
-
-def _subjects_of_type(graph: Graph, class_uri: URIRef) -> tuple[URIRef, ...]:
-    return tuple(
-        URIRef(value)
-        for value in sorted(
-            {
-                str(subject)
-                for subject in graph.subjects(RDF.type, class_uri)
-                if isinstance(subject, URIRef)
-            }
-        )
     )
 
 
@@ -292,24 +255,6 @@ def _calendars(graph: Graph) -> tuple[CalendarFact, ...]:
     )
 
 
-def _security(graph: Graph) -> tuple[SecurityFact, ...]:
-    return tuple(
-        SecurityFact(
-            resource_uri=str(resource),
-            entitlement_source=_required(graph, resource, EXT.entitlementSource),
-            identity_mapping=_required(graph, resource, EXT.identityMapping),
-            role_policies=_required(graph, resource, EXT.rolePolicy),
-            filter_direction=_required(graph, resource, EXT.filterDirection),
-            bindings=_required(graph, resource, EXT.securityBinding),
-            positive_tests=_required(graph, resource, EXT.positiveSecurityTest),
-            negative_tests=_required(graph, resource, EXT.negativeSecurityTest),
-            test_evidence=_required(graph, resource, EXT.securityTestEvidence),
-            fail_closed=_required(graph, resource, EXT.failClosed),
-        )
-        for resource in _subjects_of_type(graph, EXT.SecurityPolicy)
-    )
-
-
 def _adapter_support(
     graph: Graph,
     namespace: Namespace,
@@ -440,7 +385,7 @@ def bind_policy_facts(
         tables=_gold_tables(policy_graph),
         measures=_measures(policy_graph),
         calendars=_calendars(policy_graph),
-        security_policies=_security(policy_graph),
+        security_policies=bind_security(policy_graph),
         excluded_columns=product(EXT.goldExcludeColumn),
         hidden_columns=product(EXT.goldHideColumn),
         primary_relationships=product(EXT.goldPrimaryRelationship),

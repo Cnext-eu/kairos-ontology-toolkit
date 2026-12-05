@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from datetime import date
@@ -23,6 +22,7 @@ from .gold_connection import (
     GoldDirectLakeConnectionSpec,
     GoldDirectLakeEnvironmentSpec,
 )
+from .gold_security.security_render import security_tmdl
 from .gold_specs import (
     DimensionalGoldSpec,
     GoldCalculationGroupSpec,
@@ -31,8 +31,16 @@ from .gold_specs import (
     GoldParameterSpec,
     GoldPhysicalPlan,
     GoldPhysicalTablePlan,
-    GoldSecurityKind,
     GoldTableSpec,
+)
+from .gold_tmdl import (
+    _DIRECT_LAKE_EXPRESSION_NAME,
+    _dax_column,
+    _dax_string,
+    _guid,
+    _partition,
+    _quoted,
+    _tmdl_text,
 )
 from .policy_specs import CanonicalTypeKind, CanonicalTypeSpec, GoldTableRole, ParameterKind
 from ..shared import er_edge, mermaid_frontmatter, mermaid_provenance_comment
@@ -109,11 +117,6 @@ _BASE_THEME = {
 #: this used to emit could never validate (#623).
 _REPORT_DEFINITION_VERSION = "2.0.0"
 
-# #619 Bugs 4/6: the shared M named expression every Direct Lake partition's
-# `expressionSource` points at. TMDL names containing spaces/hyphens must be
-# single-quoted (Bug 6) wherever they are referenced.
-_DIRECT_LAKE_EXPRESSION_NAME = "DirectLake - Kairos Gold"
-
 #: The calculation-group table's name. Quoted wherever it is referenced, because TMDL
 #: requires single quotes around a name containing a space.
 _TIME_INTELLIGENCE_TABLE = "Time Intelligence"
@@ -132,15 +135,6 @@ def _json(payload: object) -> str:
     return json.dumps(payload, indent=2, sort_keys=True) + "\n"
 
 
-def _guid(seed: str) -> str:
-    value = hashlib.sha256(seed.encode("utf-8")).hexdigest()
-    return f"{value[:8]}-{value[8:12]}-{value[12:16]}-{value[16:20]}-{value[20:32]}"
-
-
-def _quoted(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
 #: ``(kind, emitted target) -> rule IDs`` for the authored BPA exceptions (DD-238).
 BpaIgnoreIndex = dict[tuple[str, str], tuple[str, ...]]
 
@@ -154,16 +148,6 @@ def _bpa_ignore_index(spec: DimensionalGoldSpec) -> BpaIgnoreIndex:
             continue
         index.setdefault((item.kind, item.target), []).append(item.rule_id)
     return {key: tuple(value) for key, value in index.items()}
-
-
-#: Control characters other than the line breaks replaced below. TMDL carries them, but
-#: BPA's AVOID_INVALID_DESCRIPTION_CHARACTERS flags them and no reader wants them (DD-238).
-_TMDL_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
-
-
-def _tmdl_text(value: str) -> str:
-    text = value.replace('"', '""').replace("\r", " ").replace("\n", " ")
-    return _TMDL_CONTROL.sub("", text)
 
 
 def _dbt_table_sql(table: GoldTableSpec, physical: GoldPhysicalTablePlan) -> str:
@@ -844,42 +828,6 @@ def _direct_lake_expression_tmdl(connection: GoldDirectLakeConnectionSpec | None
     )
 
 
-def _partition(
-    table_name: str,
-    schema_name: str,
-    physical: GoldPhysicalPlan,
-    connection: GoldDatabricksConnectionSpec | None,
-) -> list[str]:
-    if physical.semantic_mode == "directLake":
-        return [
-            f"\tpartition {table_name} = entity",
-            "\t\tmode: directLake",
-            "\t\tsource",
-            f'\t\t\tentityName: "{table_name}"',
-            f'\t\t\tschemaName: "{schema_name}"',
-            f"\t\t\texpressionSource: '{_DIRECT_LAKE_EXPRESSION_NAME}'",
-            "",
-        ]
-    # A Power Query partition must name a host and HTTP path that ``parameter.yml``
-    # rewrites per environment (issue #283). The hub's default environment's values are
-    # emitted, or -- when the hub declares none (DD-255) -- the unresolved placeholders,
-    # which the deploy must replace from the dataplatform's dbt target.
-    if connection is None:
-        hostname, http_path = UNRESOLVED_DATABRICKS_HOSTNAME, UNRESOLVED_DATABRICKS_HTTP_PATH
-    else:
-        hostname = connection.default.server_hostname
-        http_path = connection.default.http_path
-    return [
-        f"\tpartition {table_name} = m",
-        "\t\tmode: directQuery",
-        "\t\tsource =",
-        "\t\t\tlet",
-        f'\t\t\t\tSource = Databricks.Catalogs("{hostname}", "{http_path}")',
-        f'\t\t\tin Source{{[Name="{schema_name}.{table_name}"]}}[Data]',
-        "",
-    ]
-
-
 def _onelake_url(environment: GoldDirectLakeEnvironmentSpec) -> str:
     """Return one environment's OneLake root, as it appears verbatim in the TMDL.
 
@@ -1270,44 +1218,6 @@ def _relationships_tmdl(spec: DimensionalGoldSpec) -> str:
     return "\n".join(lines)
 
 
-def _security_tmdl(spec: DimensionalGoldSpec) -> str:
-    security = spec.security
-    if security is None:
-        return ""
-    lines: list[str] = []
-    for role in security.roles:
-        lines.extend(
-            [
-                f"role '{role}'",
-                "\tmodelPermission: read",
-                f'\tannotation Kairos_EntitlementSource = "{security.entitlement_source}"',
-                f'\tannotation Kairos_IdentityMapping = "{security.identity_mapping}"',
-                f'\tannotation Kairos_FilterDirection = "{security.filter_direction}"',
-                "",
-            ]
-        )
-        for binding in security.bindings:
-            if binding.role_name != role:
-                continue
-            if binding.kind is GoldSecurityKind.RLS:
-                lines.extend(
-                    [
-                        f"\ttablePermission {binding.table_name}",
-                        "\t\tfilterExpression: FALSE()",
-                        "",
-                    ]
-                )
-            else:
-                lines.extend(
-                    [
-                        (f"\tcolumnPermission {binding.table_name}.{binding.column_name}"),
-                        "\t\tmetadataPermission: none",
-                        "",
-                    ]
-                )
-    return "\n".join(lines)
-
-
 def _perspectives_tmdl(spec: DimensionalGoldSpec) -> str:
     """Render each perspective with its tables' columns and measures as members.
 
@@ -1474,14 +1384,6 @@ _PARAMETER_DESCRIPTIONS = {
     ParameterKind.SELECTOR: "Selector: pick the option the measures that read it react to.",
     ParameterKind.RANGE: "Numeric parameter: pick the value the measures that read it use.",
 }
-
-
-def _dax_string(value: str) -> str:
-    return '"' + value.replace('"', '""') + '"'
-
-
-def _dax_column(table: str, column: str) -> str:
-    return f"{_quoted(table)}[{column}]"
 
 
 def _calculated_column(
@@ -2218,7 +2120,7 @@ def render_powerbi_artifacts(
         artifacts[f"{definition}/calculationGroups/{group.group_id}.tmdl"] = (
             _calculation_group_tmdl(group)
         )
-    roles = _security_tmdl(spec)
+    roles = security_tmdl(spec)
     if roles:
         artifacts[f"{definition}/roles/security.tmdl"] = roles
     perspectives = _perspectives_tmdl(spec)
