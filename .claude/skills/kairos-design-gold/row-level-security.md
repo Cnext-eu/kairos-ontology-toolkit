@@ -68,6 +68,15 @@ The same shape covers a one-hop link: customer → account manager in a link tab
 - Keys are **business keys** matching the Gold column's values and type
   (`entitlementKeyType "integer"` for numeric keys). A surrogate target is refused.
 
+## Public facts
+
+A fact with no link to an access dimension (exchange rates, public holidays, terminal
+capacity) cannot be reached by the filter and blocks coverage. If no access rule is about its
+rows, declare it on the policy: `kairos-ext:securityPublicTable "fact_exchange_rate: <reason>"`.
+The reason is mandatory and is listed in the product report for review. Only facts and bridges
+can be public; a table cannot be both targeted and public. Do not use it to silence a fact that
+does hold customer data: add a target or a relationship instead.
+
 ## Questions to ask the business
 
 1. Which dimensions decide what a user sees? (customer, country, company, cost centre)
@@ -78,3 +87,5 @@ The same shape covers a one-hop link: customer → account manager in a link tab
 6. How do users reach the reports: Power BI service as Viewers, or a portal embedding with an
    effective identity? (Decides `identityExpression`.)
 7. Do some reports need a narrower scope than the model? (Not generated yet; record it.)
+8. Which facts hold nothing any access rule is about? (Candidates for `securityPublicTable`,
+   with the owner's reason.)

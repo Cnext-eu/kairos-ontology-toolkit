@@ -28,6 +28,15 @@
   with `not_null` and uniqueness tests, logical only. `validate-source-bindings` now also reads
   Gold catalogs, so it fails until the dataplatform rebinds the source in `_sources.yml`. The
   dataplatform `CICD.md` gains an "Entitlement tables" section.
+- **Public facts and grant checks (DD-263).** `kairos-ext:securityPublicTable "<table>: <reason>"`
+  exempts a fact or bridge no access rule is about (exchange rates, public calendars) from the
+  coverage proof; the reason is required and listed in the product report. The emitted
+  entitlement source adds a warn-level `relationships` test from each granted key to the
+  dimension it filters, wildcard excluded.
+- **Hub status sees row-level security.** The `next` snapshot (schema version 11) reports
+  `security_policy` per domain and `security_required` for the hub, and proposes an optional
+  `review-security`. The hub `AGENTS.md` and the upgrade how-to say where the security overlay
+  lives; an upgrade never creates it.
 
 ### Changed
 - **BPA profile version 4.** `CHECK_IF_DYNAMIC_ROW_LEVEL_SECURITY_(RLS)_IS_NECESSARY` is

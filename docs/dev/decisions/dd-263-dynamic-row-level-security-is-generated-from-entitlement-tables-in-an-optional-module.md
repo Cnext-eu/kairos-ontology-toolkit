@@ -92,6 +92,11 @@ Compile checks (blocking): `security.identity-expression-missing`,
 `security.userelationship-conflict`, `security.product-undeclared`; warning
 `security.mixed-rls-ols-roles`.
 
+A fact or bridge no access rule is about (exchange rates, public calendars) is declared
+`securityPublicTable "<table>: <reason>"`: it is exempt from the coverage proof, the reason is
+required, and every exemption is listed in the product report. Only an explicit, reviewed
+exemption relaxes the proof; nothing is exempt by default except dimensions.
+
 A target must be a business key. A surrogate or generated join key (`{target}_sk`) is rejected
 (`security.surrogate-target`): permissions hold business references, so matching them against a
 surrogate would compile and silently show nothing.
@@ -110,6 +115,9 @@ surrogate would compile and silently show nothing.
 - Compile checks prove the policy is declared consistently; they cannot prove the engine filters
   as intended. A synthetic dataset with an independent oracle and a dev Fabric run per persona
   and identity path is the evidence for that.
+- The emitted entitlement dbt source tests each grant: `not_null` on user and key, uniqueness
+  (warn), and a `relationships` test to the dimension a direct single-column target filters
+  (warn, wildcard excluded), which finds grants for keys that do not exist.
 - `entitlementSource`, `identityMapping`, `filterDirection` and `securityBinding` become
   optional. A policy with RLS bindings and no entitlement table renders exactly as before.
 - **Rejected:** filtering role bridges with bidirectional security filtering (#1177's first

@@ -195,7 +195,9 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
   bridge: it ORs the roles and leaks under the wildcard.
 - Every fact and bridge must be reached by every entitlement table through active one-to-many
   relationships (`security.uncovered-table`). Dimensions are public unless listed in
-  `securityProtectedTable`. Do not activate a relationship to a filtered table with
+  `securityProtectedTable`. A fact no access rule is about (exchange rates) is declared
+  `securityPublicTable "<table>: <reason>"`; ask the data owner for the reason, never invent it.
+  Do not activate a relationship to a filtered table with
   `USERELATIONSHIP`.
 - Every `security.*` finding blocks `emit-gold`, and `compile --check` on the whole product; fix it in the file the diagnostic names.
 - Do not invent entitlement contents, users or role members. Do not read the warehouse's

@@ -18,7 +18,8 @@ import re
 
 import yaml
 
-from ..gold_specs import GoldSecuritySpec
+from ..gold_specs import GoldEntitlementTableSpec, GoldSecuritySpec, GoldTableSpec
+from ..policy_specs import GoldTableRole
 
 
 def entitlement_source_name(product_name: str) -> str:
@@ -30,7 +31,47 @@ def entitlement_sources_path(product_name: str) -> str:
     return f"models/gold/{product_name}/_{product_name}_entitlements__sources.yml"
 
 
-def entitlement_sources_yaml(product_name: str, security: GoldSecuritySpec | None) -> str | None:
+def _key_relationships(
+    item: GoldEntitlementTableSpec,
+    wildcard: str,
+    tables: tuple[GoldTableSpec, ...],
+) -> list[dict]:
+    """A warn-level ``relationships`` test from the granted key to each dimension it filters.
+
+    Only a direct, single-column target on a dimension: there every granted key should be
+    a row of the dimension, and one that is not is a typo or a deleted party. A fact or
+    bridge target is skipped -- a customer with no jobs yet is a valid grant -- and so is
+    a lookup, whose key lives in a bridge for the same reason. The wildcard is excluded.
+    """
+    roles = {table.name: table.role for table in tables}
+    tests = []
+    for target in item.targets:
+        if (
+            target.lookup is not None
+            or len(target.columns) != 1
+            or roles.get(target.table_name) is not GoldTableRole.DIMENSION
+        ):
+            continue
+        config: dict = {"severity": "warn"}
+        if item.key_tmdl_type == "string":
+            config["where"] = f"{item.key_column} <> '{wildcard.replace(chr(39), chr(39) * 2)}'"
+        tests.append(
+            {
+                "relationships": {
+                    "to": f"ref('{target.table_name}')",
+                    "field": target.columns[0],
+                    "config": config,
+                }
+            }
+        )
+    return tests
+
+
+def entitlement_sources_yaml(
+    product_name: str,
+    security: GoldSecuritySpec | None,
+    gold_tables: tuple[GoldTableSpec, ...] = (),
+) -> str | None:
     """The catalog, or None when the product has no entitlement tables."""
     if security is None or not security.entitlement_tables:
         return None
@@ -58,7 +99,10 @@ def entitlement_sources_yaml(product_name: str, security: GoldSecuritySpec | Non
                     {
                         "name": item.key_column,
                         "description": "The business key granted to the user.",
-                        "tests": ["not_null"],
+                        "tests": [
+                            "not_null",
+                            *_key_relationships(item, security.wildcard, gold_tables),
+                        ],
                     },
                 ],
                 "tests": [

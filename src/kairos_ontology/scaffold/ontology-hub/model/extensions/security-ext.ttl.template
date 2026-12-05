@@ -22,6 +22,8 @@
 #     kairos-ext:positiveSecurityTest "authorized-reader-sees-own-rows" ;
 #     kairos-ext:negativeSecurityTest "unauthorized-reader-sees-no-other-rows" ;
 #     kairos-ext:securityTestEvidence "security-run:product-access-v1" ;
+#     # A fact no access rule is about is exempt from coverage, with the owner's reason:
+#     kairos-ext:securityPublicTable "fact_exchange_rate: published daily rates, no customer data" ;
 #     kairos-ext:failClosed true .
 #
 # # OR across the columns of one target: either column matching the grant shows the row.

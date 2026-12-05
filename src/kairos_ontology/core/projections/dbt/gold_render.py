@@ -453,7 +453,7 @@ def gold_dbt_artifact_paths(spec, physical) -> set[str]:
                 "models/gold/shared/_shared__gold_models.yml",
             }
         )
-    if entitlement_sources_yaml(spec.ontology_name, spec.security) is not None:
+    if entitlement_sources_yaml(spec.ontology_name, spec.security, spec.tables) is not None:
         paths.add(entitlement_sources_path(spec.ontology_name))
     return paths
 
@@ -512,7 +512,7 @@ def render_gold_dbt_artifacts(
         )
     artifacts[physical.dbt_schema_artifact_path] = _schema_yaml(spec, physical)
     artifacts[physical.exposures_artifact_path] = _exposures_yaml(spec, physical)
-    entitlements = entitlement_sources_yaml(spec.ontology_name, spec.security)
+    entitlements = entitlement_sources_yaml(spec.ontology_name, spec.security, spec.tables)
     if entitlements is not None:
         artifacts[entitlement_sources_path(spec.ontology_name)] = entitlements
     return dict(sorted(artifacts.items()))

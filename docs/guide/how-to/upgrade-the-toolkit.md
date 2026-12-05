@@ -43,6 +43,14 @@ writes. A workflow reported as `customized` was edited locally: declare it under
 `[tool.kairos] customized-workflows` in `pyproject.toml` to keep it (see `CICD.md`), or it
 fails `update --check` until it is refreshed or declared.
 
+## Adopting a new optional feature
+
+`update --upgrade` refreshes what the toolkit owns; it never creates an authored input for a
+feature you have not used yet. A new optional feature names, in its how-to, the file it reads
+and where it goes, and `kairos-ontology next` starts observing it once the file exists. For
+example, row-level security (DD-263) reads `model/extensions/<domain>-security-ext.ttl`; see
+[Secure a Gold product](secure-a-gold-product.md#where-it-lives-in-a-hub-after-kairos-ontology-update---upgrade).
+
 ## What the toolkit owns, and what stays yours
 
 Owned and replaced on update: `CICD.md`, `CONTRIBUTING.md`,

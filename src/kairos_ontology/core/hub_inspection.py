@@ -473,6 +473,16 @@ def _binding_domains(bindings_dir: Path) -> tuple[dict[str, int], dict[str, dict
     return counts, tier_counts
 
 
+def _security_required(root: Path) -> bool:
+    """DD-263: whether the hub enabled row-level security; never fails an inspection."""
+    from .projections.dbt.gold_connection import security_module_enabled
+
+    try:
+        return security_module_enabled(root)
+    except Exception:  # noqa: BLE001 - an unreadable kairos.yaml is reported elsewhere
+        return False
+
+
 def _extension_status(extensions_dir: Path, domain: str, suffix: str) -> InputStatus:
     candidate = extensions_dir / f"{domain}{suffix}"
     if candidate.is_file():
@@ -588,6 +598,7 @@ def gather_hub_input_snapshot(
                 gold_policy=_extension_status(extensions_dir, name, "-gold-ext.ttl"),
                 mdm_policy=_extension_status(extensions_dir, name, "-mdm-ext.ttl"),
                 ddd_overlay=_extension_status(extensions_dir, name, "-ddd-ext.ttl"),
+                security_policy=_extension_status(extensions_dir, name, "-security-ext.ttl"),
                 passthrough_count=passthrough_count,
                 canonical_count=canonical_count,
             )
@@ -611,6 +622,7 @@ def gather_hub_input_snapshot(
         bi_concept_mappings=_bi_concept_mapping_status(root),
         source_domain_coverage=_source_domain_coverage_status(root),
         registered_concepts_unbound=_registered_concepts_unbound(root),
+        security_required=_security_required(root),
         source_dispositions=_source_disposition_status(root),
         ddd_strategic_file=_strategic_file_status(extensions_dir),
         class_dispositions=_class_disposition_status(root),

@@ -1100,6 +1100,12 @@ kairos-ext:securityProtectedTable a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 
+kairos-ext:securityPublicTable a owl:AnnotationProperty ;
+    rdfs:label "security public table"@en ;
+    rdfs:comment "A Gold fact or bridge every user of the policy may see in full, written as \"<table>: <reason>\". Exempts it from the coverage proof; the reason is required and shown in the product report."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range xsd:string .
+
 kairos-ext:securityNotRequired a owl:AnnotationProperty ;
     rdfs:label "security not required"@en ;
     rdfs:comment "The reason a Gold product deliberately ships without row-level security, for a hub that enables the security module. Authored on the domain ontology of an implicit product; listed products declare it in kairos.yaml."@en ;

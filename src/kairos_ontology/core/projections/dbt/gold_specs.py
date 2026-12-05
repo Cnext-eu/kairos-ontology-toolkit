@@ -314,6 +314,9 @@ class GoldSecuritySpec:
     entitlement_tables: tuple["GoldEntitlementTableSpec", ...] = ()
     #: Dimensions the policy secures too (``securityProtectedTable``), as model names.
     protected_tables: tuple[str, ...] = ()
+    #: Facts and bridges exempt from coverage (``securityPublicTable``), as
+    #: ``(model name, reason)``.
+    public_tables: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

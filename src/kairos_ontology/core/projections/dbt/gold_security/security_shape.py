@@ -305,6 +305,40 @@ def _shape_protected(
     return tuple(sorted(names))
 
 
+def _shape_public(
+    source: SecurityPolicySpec,
+    aliases: dict[str, GoldTableSpec],
+    deferred: list[tuple[str, str]] | None,
+    entitlements: tuple[GoldEntitlementTableSpec, ...],
+) -> tuple[tuple[str, str], ...]:
+    """Resolve ``securityPublicTable`` to fact and bridge model names."""
+    targeted = {
+        target.table_name.casefold() for item in entitlements for target in item.targets
+    }
+    resolved: dict[str, str] = {}
+    for value, reason in source.public_tables:
+        table = aliases.get(value.casefold())
+        if table is None:
+            if deferred is not None:
+                deferred.append(("securityPublicTable", value))
+                continue
+            problem = "names no Gold table of this product"
+        elif table.role is GoldTableRole.DIMENSION:
+            problem = "is a dimension, and dimensions are public unless protected already"
+        elif table.name.casefold() in targeted:
+            problem = "is also an entitlement target; a table is filtered or public, not both"
+        else:
+            resolved[table.name] = reason
+            continue
+        _fail(
+            "security.invalid-public-table",
+            f"securityPublicTable {value!r} {problem}",
+            rule_id=_DYNAMIC_RULE,
+            resource_uri=source.resource_uri,
+        )
+    return tuple(sorted(resolved.items()))
+
+
 def shape_security(
     policy: MedallionPolicySpec,
     tables: tuple[GoldTableSpec, ...],
@@ -358,6 +392,7 @@ def shape_security(
         )
     entitlements = _shape_entitlements(source, tables, aliases, bindings, deferred)
     protected = _shape_protected(source, aliases, deferred) if entitlements else ()
+    public = _shape_public(source, aliases, deferred, entitlements) if entitlements else ()
     return GoldSecuritySpec(
         resource_uri=source.resource_uri,
         entitlement_source=source.entitlement_source.value,
@@ -385,4 +420,5 @@ def shape_security(
         wildcard=source.wildcard,
         entitlement_tables=entitlements,
         protected_tables=protected,
+        public_tables=public,
     )

@@ -23,9 +23,15 @@ integration/discovery/
 integration/sources/<source>/
 integration/bindings/<source>-to-<domain>.binding.yaml
 integration/transforms/dbt/models/
+model/extensions/<domain>-gold-ext.ttl      # optional Gold product
+model/extensions/<domain>-security-ext.ttl  # optional row-level security (DD-263)
 kairos.yaml
 ../ontology-hub-publish/
 ```
+
+- Row-level security for a Gold product is authored in `model/extensions/<domain>-security-ext.ttl`
+  through `kairos-design-gold`, never as a role in the Power BI service; how-to:
+  `docs/toolkit/how-to/secure-a-gold-product.md`. An upgrade does not create it.
 
 - OWL defines canonical meaning; source TTL defines physical relations and columns.
 - A closed `EntityBinding` YAML document defines one canonical entity from one source relation or

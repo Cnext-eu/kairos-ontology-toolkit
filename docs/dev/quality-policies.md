@@ -376,6 +376,7 @@ checked against the shaped product in `security_shape.py`. All block:
 | `security.lookup-column-unknown` | the lookup table is not in the product, or a lookup column is not on it |
 | `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
 | `security.double-rls` | one table has both a legacy `:RLS` binding and an entitlement filter |
+| `security.invalid-public-table` | a `securityPublicTable` without `"<table>: <reason>"`, naming no table, a dimension, a table also targeted, or a table twice |
 | `security.unknown-protected-table` | a `securityProtectedTable` names no Gold table, or names a fact or bridge |
 
 Checked on the whole product only (`gold_security/security_coverage.py`), in `emit-gold` and
@@ -384,7 +385,7 @@ failure there is an error that fails the compile, unlike the advisory shape prac
 
 | Code | Raised when |
 |---|---|
-| `security.uncovered-table` | a fact or bridge is not reached by every entitlement table, or a protected dimension by none, through active one-to-many relationships |
+| `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every entitlement table, or a protected dimension by none, through active one-to-many relationships |
 | `security.protected-dimension-conflict` | a protected dimension filters a table whose own target ORs several columns |
 | `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |
 | `security.product-undeclared` | the hub enabled security (`gold.security: required` or a `*-security-ext.ttl`) and the product has neither a policy nor a waiver |

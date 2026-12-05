@@ -32,6 +32,31 @@ _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _QUALIFIED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
 
 
+def _public_tables(fact: SecurityFact) -> tuple[tuple[str, str], ...]:
+    """``securityPublicTable "<table>: <reason>"``; the reason is not optional."""
+    result: dict[str, str] = {}
+    for value in _values(fact.public_tables):
+        table, separator, reason = value.partition(":")
+        table, reason = table.strip(), reason.strip()
+        if not separator or not _IDENTIFIER.fullmatch(table) or not reason:
+            raise _fail(
+                "security.invalid-public-table",
+                (
+                    f"securityPublicTable {value!r} must read \"<table>: <reason>\": "
+                    "say why every user of the policy may see all of its rows"
+                ),
+                fact.resource_uri,
+            )
+        if table.casefold() in {name.casefold() for name in result}:
+            raise _fail(
+                "security.invalid-public-table",
+                f"securityPublicTable names {table!r} twice",
+                fact.resource_uri,
+            )
+        result[table] = reason
+    return tuple(sorted(result.items()))
+
+
 def _fail(code: str, message: str, resource_uri: str) -> PolicyNormalizationError:
     return PolicyNormalizationError(code, message, rule_id=_DYNAMIC_RULE, resource_uri=resource_uri)
 
@@ -293,6 +318,7 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
         wildcard=wildcard_values[0] if wildcard_values else "*",
         entitlement_tables=tables,
         protected_tables=tuple(sorted(set(_values(fact.protected_tables)))),
+        public_tables=_public_tables(fact),
     )
     if not result.test_evidence.value:
         raise PolicyNormalizationError(

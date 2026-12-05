@@ -241,3 +241,57 @@ def test_protected_dimension_needs_only_one_entitlement_table():
         protected=("dim_customer",),
     )
     assert check_security_coverage(security, TABLES, EDGES, ()) == ()
+
+
+def _with_public(security: GoldSecuritySpec, *names: str) -> GoldSecuritySpec:
+    from dataclasses import replace
+
+    return replace(security, public_tables=tuple((name, "no customer data") for name in names))
+
+
+def test_a_public_fact_is_exempt_from_coverage():
+    tables = TABLES + (_table("fact_exchange_rate", GoldTableRole.FACT),)
+    security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
+    with pytest.raises(GoldContractError, match="'fact_exchange_rate'") as caught:
+        check_security_coverage(security, tables, EDGES, ())
+    assert "securityPublicTable" in str(caught.value)  # the message names the way out
+    assert (
+        check_security_coverage(_with_public(security, "fact_exchange_rate"), tables, EDGES, ())
+        == ()
+    )
+
+
+def test_public_exemption_does_not_cover_other_facts():
+    security = _with_public(
+        _security(_entitlement("CustomerPermissions", ("fact_shipment", ("code",)))),
+        "fact_exchange_rate",
+    )
+    with pytest.raises(GoldContractError, match="'fact_job'"):
+        check_security_coverage(security, TABLES, EDGES, ())
+
+
+def _public_source(*values: tuple[str, str]):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(public_tables=values, resource_uri="urn:test#Security")
+
+
+def test_shape_public_rejects_a_dimension_and_a_targeted_fact():
+    from kairos_ontology.core.projections.dbt.gold_security.security_shape import _shape_public
+
+    aliases = {table.name.casefold(): table for table in TABLES}
+    entitlements = (_entitlement("CustomerPermissions", ("fact_job", ("client_code",))),)
+    with pytest.raises(GoldContractError, match="is a dimension"):
+        _shape_public(_public_source(("dim_customer", "x")), aliases, None, entitlements)
+    with pytest.raises(GoldContractError, match="filtered or public, not both"):
+        _shape_public(_public_source(("fact_job", "x")), aliases, None, entitlements)
+    with pytest.raises(GoldContractError, match="names no Gold table"):
+        _shape_public(_public_source(("fact_nowhere", "x")), aliases, None, entitlements)
+    deferred: list = []
+    assert (
+        _shape_public(_public_source(("fact_nowhere", "x")), aliases, deferred, entitlements) == ()
+    )
+    assert deferred == [("securityPublicTable", "fact_nowhere")]
+    assert _shape_public(
+        _public_source(("fact_shipment", "rates")), aliases, None, entitlements
+    ) == (("fact_shipment", "rates"),)

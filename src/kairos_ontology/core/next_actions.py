@@ -67,7 +67,11 @@ from enum import Enum
 #: v10 adds ``with_siblings`` and ``sibling_tables`` to the deferred-column observation
 #: (#1068): how many deferred columns complete a field their table already binds, and the
 #: tables that hold most of them, so ``review-deferred-columns`` can say where to start.
-SCHEMA_VERSION = 10
+#: v11 adds the row-level security observations (DD-263): ``DomainSnapshot.security_policy``
+#: (presence of ``{domain}-security-ext.ttl``) and ``HubInputSnapshot.security_required``
+#: (the hub enabled the security module), with an optional ``review-security`` action
+#: routed to kairos-design-gold.
+SCHEMA_VERSION = 11
 
 
 class InputStatus(str, Enum):
@@ -163,6 +167,7 @@ ACTION_SKILLS: dict[str, str] = {
     "compile-emit": "kairos-execute-project",
     "validate-dbt": "kairos-execute-validate",
     "review-gold": "kairos-design-gold",
+    "review-security": "kairos-design-gold",
     "review-mdm": "kairos-design-mdm",
     # DD-229/DD-230/DD-231: the architecture layer -- bounded contexts, aggregates,
     # invariants, and the "deliberately not in Silver" ledger -- is the context engineer's,
@@ -203,6 +208,9 @@ class DomainSnapshot:
     canonical_count: int = 0
     #: Presence of this domain's tactical DDD overlay, ``{domain}-ddd-ext.ttl`` (DD-229).
     ddd_overlay: InputStatus = InputStatus.MISSING
+    #: Presence of this domain's row-level security overlay, ``{domain}-security-ext.ttl``
+    #: (DD-263). A policy may also live in the Gold extension; this observes the file only.
+    security_policy: InputStatus = InputStatus.MISSING
 
 
 @dataclass(frozen=True, slots=True)
@@ -373,6 +381,9 @@ class HubInputSnapshot:
     #: default is the no-observation state, so existing constructor call sites derive no
     #: action -- same precedent as ``bi_concept_mappings``.
     registered_concepts_unbound: int = 0
+    #: DD-263: the hub enabled the security module (``gold.security: required`` or any
+    #: ``*-security-ext.ttl``), so every Gold product must declare a policy or a waiver.
+    security_required: bool = False
     #: Source tables with no recorded outcome (DD-164). All-zero is the no-observation
     #: state; ``validate`` fails on a non-zero undecided count.
     source_dispositions: SourceDispositionObservation = SourceDispositionObservation()
@@ -964,6 +975,21 @@ def _domain_actions(domain: DomainSnapshot, compile_ran: bool) -> list[NextActio
                 ),
                 command=f"kairos-ontology (invoke kairos-design-gold) [{name}]",
                 priority=base + 40,
+                domain=name,
+            )
+        )
+    if domain.security_policy is InputStatus.PRESENT:
+        actions.append(
+            _action(
+                "review-security",
+                ActionStatus.OPTIONAL,
+                rationale=(
+                    f"A row-level security overlay exists for '{name}'. Optionally review its "
+                    "entitlement tables and targets; `emit-gold` proves coverage, not that the "
+                    "business rules are right."
+                ),
+                command=f"kairos-ontology (invoke kairos-design-gold) [{name}]",
+                priority=base + 42,
                 domain=name,
             )
         )

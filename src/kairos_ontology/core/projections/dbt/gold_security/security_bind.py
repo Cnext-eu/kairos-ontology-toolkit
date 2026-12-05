@@ -88,6 +88,7 @@ def bind_security(graph: Graph) -> tuple[SecurityFact, ...]:
             wildcard=_values(graph, resource, EXT.entitlementWildcard),
             entitlement_tables=_entitlement_tables(graph, resource),
             protected_tables=_values(graph, resource, EXT.securityProtectedTable),
+            public_tables=_values(graph, resource, EXT.securityPublicTable),
         )
         for resource in _subjects_of_type(graph, EXT.SecurityPolicy)
     )

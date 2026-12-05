@@ -147,6 +147,7 @@ Authored on a `SecurityPolicy`, preferably in the optional `<domain>-security-ex
 | `entitlementWildcard` | string | Key value granting every row (string keys only); default `*` |
 | `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables) |
 | `securityProtectedTable` | string | A dimension that must be secured too; dimensions are public by default, facts and bridges never are |
+| `securityPublicTable` | string | `"<table>: <reason>"`: a fact or bridge exempt from the coverage proof; listed in the product report |
 | `securityNotRequired` | string | On the domain ontology: why its product needs no policy once the hub enables security; one domain per product |
 
 On an `EntitlementTable`:

@@ -73,7 +73,12 @@ def check_security_coverage(
     by_name = {table.name.casefold(): table for table in tables}
     edges = _downstream(relationships)
     protected = {name.casefold() for name in security.protected_tables}
-    facts = sorted(table.name for table in tables if table.role in _SECURED_ROLES)
+    public = {name.casefold() for name, _reason in security.public_tables}
+    facts = sorted(
+        table.name
+        for table in tables
+        if table.role in _SECURED_ROLES and table.name.casefold() not in public
+    )
     filtered: set[str] = set()
     reached_by_any: set[str] = set()
     for entitlement in security.entitlement_tables:
@@ -92,7 +97,8 @@ def check_security_coverage(
                         "and no active one-to-many relationship carries the filter there "
                         "from a target. A user's rows are the AND of every entitlement "
                         "table, so this one must reach it too. Add an entitlementTarget on "
-                        "it, or a relationship from a targeted table"
+                        "it, a relationship from a targeted table, or, when no user's "
+                        'access depends on its rows, securityPublicTable "<table>: <reason>"'
                     ),
                     table.resource_uri,
                 )

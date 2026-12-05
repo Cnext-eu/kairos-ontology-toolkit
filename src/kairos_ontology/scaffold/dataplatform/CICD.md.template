@@ -257,7 +257,8 @@ reads them directly from the warehouse; dbt does not build them. This repository
   fails the refresh of the whole model, and the deploy with it.
 - **dbt source:** the hub package declares them in
   `models/gold/<product>/_<product>_entitlements__sources.yml` (source `<product>_entitlements`)
-  with `not_null` and uniqueness tests. Rebind it like a bronze source, with
+  with `not_null`, uniqueness and, where a grant filters a dimension, a `relationships` test
+  that warns about grants for keys the dimension does not have. Rebind it like a bronze source, with
   `overrides: <hub package>` and the real database and schema, in `models/_sources.yml`;
   `kairos-ontology validate-source-bindings` fails until you do, and `dbt build` then tests the
   rows before the model is refreshed.

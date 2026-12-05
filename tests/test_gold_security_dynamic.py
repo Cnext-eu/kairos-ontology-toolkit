@@ -443,7 +443,7 @@ def test_compile_emit_declares_the_entitlement_tables_as_a_dbt_source(tmp_path: 
         "user_reference",
         "customer_reference",
     ]
-    assert all(column["tests"] == ["not_null"] for column in table["columns"])
+    assert all(column["tests"][0] == "not_null" for column in table["columns"])
 
 
 def test_no_entitlement_source_without_entitlement_tables(tmp_path: Path):
@@ -454,5 +454,84 @@ def test_no_entitlement_source_without_entitlement_tables(tmp_path: Path):
     extensions = hub / "model" / "extensions"
     extensions.mkdir(parents=True, exist_ok=True)
     (extensions / "party-gold-ext.ttl").write_text(_PARTY_GOLD_EXT, encoding="utf-8")
-    artifacts = dict(compile_plan_result(build_compile_plan(hub, "party"), CompileMode.EMIT).artifacts)
+    artifacts = dict(
+        compile_plan_result(build_compile_plan(hub, "party"), CompileMode.EMIT).artifacts
+    )
     assert not [path for path in artifacts if "entitlements__sources" in path]
+
+
+@pytest.mark.parametrize("value", ["fact_rate", "fact_rate:", ": reason", "two words: reason"])
+def test_public_table_needs_table_and_reason(tmp_path: Path, value: str):
+    extra = f'    kairos-ext:securityPublicTable "{value}" ;\n'
+    with pytest.raises(ValueError, match="security.invalid-public-table"):
+        _emit(tmp_path, extra=extra)
+
+
+def test_public_table_on_a_dimension_is_refused(tmp_path: Path):
+    extra = '    kairos-ext:securityPublicTable "Client: no personal data" ;\n'
+    with pytest.raises(ValueError, match="is a dimension"):
+        _emit(tmp_path, extra=extra)
+
+
+def test_entitlement_key_is_tested_against_the_dimension_it_filters(tmp_path: Path):
+    import yaml
+
+    from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
+
+    plan = build_compile_plan(_entitled_hub(tmp_path, "Customer.customer_id"), "party")
+    artifacts = dict(compile_plan_result(plan, CompileMode.EMIT).artifacts)
+    text = artifacts["models/gold/party/_party_entitlements__sources.yml"]
+    (table,) = yaml.safe_load(text)["sources"][0]["tables"]
+    key = next(column for column in table["columns"] if column["name"] == "customer_reference")
+    assert key["tests"] == [
+        "not_null",
+        {
+            "relationships": {
+                "to": "ref('dim_customer')",
+                "field": "customer_id",
+                "config": {"severity": "warn", "where": "customer_reference <> '*'"},
+            }
+        },
+    ]
+
+
+def test_key_relationships_skip_facts_lookups_and_or_targets():
+    from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
+        _key_relationships,
+    )
+    from kairos_ontology.core.projections.dbt.gold_specs import (
+        GoldEntitlementLookupSpec,
+        GoldEntitlementTableSpec,
+        GoldEntitlementTargetSpec,
+    )
+    from tests.test_gold_security_coverage import CUSTOMER, FACT
+
+    def entitlement(*targets, key_type="string"):
+        return GoldEntitlementTableSpec(
+            "entitlement_X", "permissions", "X", "user_reference", "key", key_type, targets
+        )
+
+    tables = (FACT, CUSTOMER)
+    lookup = GoldEntitlementLookupSpec("dim_customer", "code", "code")
+    assert (
+        _key_relationships(entitlement(GoldEntitlementTargetSpec("fact_job", ("c",))), "*", tables)
+        == []
+    )
+    assert (
+        _key_relationships(
+            entitlement(GoldEntitlementTargetSpec("dim_customer", ("a", "b"))), "*", tables
+        )
+        == []
+    )
+    assert (
+        _key_relationships(
+            entitlement(GoldEntitlementTargetSpec("dim_customer", ("code",), lookup)), "*", tables
+        )
+        == []
+    )
+    (integer,) = _key_relationships(
+        entitlement(GoldEntitlementTargetSpec("dim_customer", ("code",)), key_type="int64"),
+        "*",
+        tables,
+    )
+    assert integer["relationships"]["config"] == {"severity": "warn"}  # no wildcard on numbers

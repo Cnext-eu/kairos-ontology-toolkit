@@ -986,6 +986,7 @@ class SecurityFact:
     wildcard: AuthoredValuesFact | None = None
     entitlement_tables: tuple[EntitlementTableFact, ...] = ()
     protected_tables: AuthoredValuesFact | None = None
+    public_tables: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1216,6 +1217,8 @@ class SecurityPolicySpec:
     wildcard: str = "*"
     entitlement_tables: tuple[EntitlementTableSpec, ...] = ()
     protected_tables: tuple[str, ...] = ()
+    #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
+    public_tables: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

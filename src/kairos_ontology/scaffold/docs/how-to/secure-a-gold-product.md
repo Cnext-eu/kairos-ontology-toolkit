@@ -183,6 +183,30 @@ with every domain of the product), the toolkit proves:
 A single-domain compile cannot see the rest of the product, so it defers what it cannot
 check and lists it; the whole-product check then fails the compile on any `security.*` error.
 
+### A fact nobody's access depends on: `securityPublicTable`
+
+Some facts carry no data any access rule is about: daily exchange rates, a calendar of public
+holidays, a capacity plan per terminal. The customer filter can never reach them, because they
+have no customer, and the coverage proof would block the product. Declare them public, with the
+reason, on the policy:
+
+```turtle
+job:JobSecurity
+    kairos-ext:securityPublicTable "fact_exchange_rate: published daily rates, no customer data" ,
+        "fact_terminal_capacity: capacity per terminal, approved for all readers by the data owner" .
+```
+
+- The value is `"<table>: <reason>"`; the table is a Gold table name, class local name or Silver
+  source model, and the reason is required (`security.invalid-public-table`). Write who decided
+  and why: the reason is what a reviewer reads.
+- Only a fact or a bridge can be public. A dimension is public already unless it is protected,
+  and a table that is also an entitlement target cannot be public: it is filtered or public,
+  not both.
+- It exempts the table from the coverage proof; it does not remove a filter. If a secured table
+  still reaches it through an active relationship, Power BI filters it anyway.
+- Every exemption is listed under `security.public_tables` in `<product>-gold-product.json`, so
+  review it there.
+
 ## 4. Deliver the entitlement tables
 
 The entitlement tables must sit **in the same OneLake item as Gold** (the warehouse or lakehouse
@@ -193,8 +217,22 @@ rewrites the OneLake URL, not the schema.
 Keep each table to the user column, the key column and nothing else; one row per user and key;
 `*` for "all". Power BI compares text **case-insensitively**: a grant for `be` also shows `BE`
 rows, and two business keys that differ only by case are one key to the filter. If your keys
-can collide that way, make them unique ignoring case before they reach Gold. If a table is missing, the whole Direct Lake model fails to refresh, so load
-them before the first deploy.
+can collide that way, make them unique ignoring case before they reach Gold. If a table is
+missing, the whole Direct Lake model fails to refresh, so load them before the first deploy.
+
+`compile --emit` declares the entitlement tables as a dbt source,
+`models/gold/<product>/_<product>_entitlements__sources.yml` (source `<product>_entitlements`).
+The dataplatform binds it to the real schema and `dbt build` tests the rows:
+
+| Test | On | Severity | Catches |
+|---|---|---|---|
+| `not_null` | user column, key column | error | a grant with no user or no key |
+| `dbt_utils.unique_combination_of_columns` | user + key | warn | the same grant loaded twice |
+| `relationships` to the dimension, wildcard excluded | key column | warn | a grant for a key the dimension does not have: a typo, or a deleted customer |
+
+The `relationships` test is written only for a direct, single-column target on a dimension. A
+target on a fact or bridge, or through a lookup, gets none: a customer with no jobs yet is a
+valid grant.
 
 ## 5. Assign members and test
 
@@ -221,4 +259,21 @@ The common ones:
 | `security.key-type-mismatch` | set `entitlementKeyType "integer"` or target a text column |
 | `security.double-rls` | a table has both a placeholder `securityBinding ... :RLS` and an entitlement filter; remove the binding |
 | `security.unlinked-policy` | add `<ontology IRI> kairos-ext:securityPolicy <policy>` |
-| `security.uncovered-table` | target the fact, or a dimension related to it by an active relationship, in the entitlement table the message names |
+| `security.uncovered-table` | target the fact, or a dimension related to it by an active relationship, in the entitlement table the message names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
+| `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
+| `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
+
+## Where it lives in a hub (after `kairos-ontology update --upgrade`)
+
+An upgrade never creates security files. To adopt row-level security in an existing hub:
+
+| What | Where |
+|---|---|
+| The policy, entitlement tables, targets, public facts | `model/extensions/<domain>-security-ext.ttl`, in one domain of the product |
+| Turn on "every product must declare" | `kairos.yaml`: `gold.security: required` (the first `*-security-ext.ttl` turns it on too) |
+| A product's waiver | `kairos.yaml`: `gold.products[].security: {required: false, reason: ...}`, or `kairos-ext:securityNotRequired` on one domain's ontology |
+| Reviewers | `CODEOWNERS`: `model/extensions/*-security-ext.ttl` |
+
+`kairos-ontology next` (and the `kairos-diagnose-status` skill) reports per domain whether the
+security overlay is present (`security_policy`) and whether the hub requires security
+(`security_required`), and proposes `review-security` when an overlay exists.

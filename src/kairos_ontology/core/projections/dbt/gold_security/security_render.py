@@ -365,4 +365,7 @@ def security_report(security: GoldSecuritySpec) -> dict:
             for table in security.entitlement_tables
         ],
         "filtered_tables": sorted(filters),
+        "public_tables": [
+            {"table": name, "reason": reason} for name, reason in security.public_tables
+        ],
     }

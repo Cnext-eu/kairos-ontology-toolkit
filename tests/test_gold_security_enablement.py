@@ -151,3 +151,24 @@ def test_product_level_required_without_hub_mode():
     assert product.security_waiver == ""
     (plain,) = parse_gold_products(_config())
     assert plain.security_required is False
+
+
+def test_hub_snapshot_observes_the_security_overlay_and_mode(tmp_path: Path):
+    from kairos_ontology.core.hub_inspection import gather_hub_input_snapshot
+    from kairos_ontology.core.next_actions import InputStatus
+
+    plain = gather_hub_input_snapshot(_hub(tmp_path / "plain"), ["party"])
+    assert plain.security_required is False
+    assert plain.domains[0].security_policy is InputStatus.MISSING
+
+    secured = gather_hub_input_snapshot(
+        _entitled_hub(tmp_path / "secured", "Customer.customer_id"), ["party"]
+    )
+    assert secured.security_required is True
+    assert secured.domains[0].security_policy is InputStatus.PRESENT
+
+    required = gather_hub_input_snapshot(
+        _hub(tmp_path / "required", gold={"security": "required"}), ["party"]
+    )
+    assert required.security_required is True
+    assert required.domains[0].security_policy is InputStatus.MISSING
