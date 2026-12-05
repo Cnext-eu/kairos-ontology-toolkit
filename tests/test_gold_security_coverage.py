@@ -23,22 +23,9 @@ from kairos_ontology.core.projections.dbt.gold_specs import (
     GoldSecurityBindingSpec,
     GoldSecurityKind,
     GoldSecuritySpec,
-    GoldTableSpec,
 )
 from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole, MeasureLifecycle
-
-
-def _table(name: str, role: GoldTableRole) -> GoldTableSpec:
-    return GoldTableSpec(
-        resource_uri=f"urn:test#{name}",
-        name=name,
-        schema_name="gold",
-        role=role,
-        source_model=name,
-        source_version="1.0.0",
-        columns=(),
-        primary_key=f"{name}_sk",
-    )
+from tests.rls_synthetic.fixtures import table_spec
 
 
 def _edge(many: str, one: str, *, active: bool = True, column: str = "") -> GoldRelationshipSpec:
@@ -113,11 +100,11 @@ def _measure(expression: str) -> GoldMeasureSpec:
     )
 
 
-FACT = _table("fact_job", GoldTableRole.FACT)
-SHIPMENT = _table("fact_shipment", GoldTableRole.FACT)
-BRIDGE = _table("bridge_job_party", GoldTableRole.BRIDGE)
-CUSTOMER = _table("dim_customer", GoldTableRole.DIMENSION)
-COUNTRY = _table("dim_country", GoldTableRole.DIMENSION)
+FACT = table_spec("fact_job", GoldTableRole.FACT)
+SHIPMENT = table_spec("fact_shipment", GoldTableRole.FACT)
+BRIDGE = table_spec("bridge_job_party", GoldTableRole.BRIDGE)
+CUSTOMER = table_spec("dim_customer", GoldTableRole.DIMENSION)
+COUNTRY = table_spec("dim_country", GoldTableRole.DIMENSION)
 TABLES = (FACT, SHIPMENT, CUSTOMER, COUNTRY)
 # job -> customer, shipment -> job: a filter on the job reaches the shipment.
 EDGES = (_edge("fact_job", "dim_customer"), _edge("fact_shipment", "fact_job"))
@@ -199,7 +186,7 @@ def test_userelationship_against_a_secured_table_fails():
 
 
 def test_userelationship_between_public_tables_is_allowed():
-    tables = TABLES + (_table("dim_date", GoldTableRole.DIMENSION),)
+    tables = TABLES + (table_spec("dim_date", GoldTableRole.DIMENSION),)
     edges = EDGES + (
         _edge("dim_country", "dim_date", column="d1"),
         _edge("dim_country", "dim_date", active=False, column="d2"),
@@ -250,7 +237,7 @@ def _with_public(security: GoldSecuritySpec, *names: str) -> GoldSecuritySpec:
 
 
 def test_a_public_fact_is_exempt_from_coverage():
-    tables = TABLES + (_table("fact_exchange_rate", GoldTableRole.FACT),)
+    tables = TABLES + (table_spec("fact_exchange_rate", GoldTableRole.FACT),)
     security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
     with pytest.raises(GoldContractError, match="'fact_exchange_rate'") as caught:
         check_security_coverage(security, tables, EDGES, ())

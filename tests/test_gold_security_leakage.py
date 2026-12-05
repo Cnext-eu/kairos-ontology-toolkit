@@ -16,21 +16,10 @@ from pathlib import Path
 import pytest
 
 from tests.rls_synthetic import dax_eval, generate, oracle
-from tests.test_gold_projector import _generate, _gold_text, _write_gold
-from tests.test_gold_security_dynamic import _POLICY, _ROLES
+from tests.rls_synthetic.fixtures import ROLES, entitlement_ttl, policy_block, with_policy
+from tests.test_gold_projector import _generate, _write_gold
 
 _TABLE = "dim_client"
-
-
-def _entitlement_ttl(name: str, key: str, target: str) -> str:
-    return f"""
-acme:{name} a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "{name}" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "{key}" ;
-    kairos-ext:entitlementTarget [ {target} ] .
-"""
 
 
 _LOOKUP_TTL = (
@@ -67,21 +56,12 @@ _SHAPES = {
 
 def _emit(tmp_path: Path, shape: str, identity: str) -> str:
     country, city, _ = _SHAPES[shape]
-    policy = (
-        f"""acme:ClientSecurity a kairos-ext:SecurityPolicy ;
-    kairos-ext:rolePolicy "ClientReader" ;
-    kairos-ext:identityExpression "{identity}" ;
-    kairos-ext:entitlementTable acme:CountryPermissions , acme:CityPermissions ;
-    kairos-ext:positiveSecurityTest "authorized-client-reader" ;
-    kairos-ext:negativeSecurityTest "unauthorized-client-reader" ;
-    kairos-ext:securityTestEvidence "security-run:client-access-v1" ;
-    kairos-ext:failClosed true .
-"""
-        + _entitlement_ttl("CountryPermissions", "country_reference", country)
-        + _entitlement_ttl("CityPermissions", "city_reference", city)
+    block = (
+        policy_block(identity=identity, tables=("CountryPermissions", "CityPermissions"))
+        + entitlement_ttl("CountryPermissions", "country_reference", country)
+        + entitlement_ttl("CityPermissions", "city_reference", city)
     )
-    text = _POLICY.sub(lambda _m: policy, _gold_text("client"), count=1)
-    return _generate("client", gold_path=_write_gold(tmp_path, "client", text))[_ROLES]
+    return _generate("client", gold_path=_write_gold(tmp_path, "client", with_policy(block)))[ROLES]
 
 
 @pytest.fixture(scope="module")

@@ -11,52 +11,22 @@ from pathlib import Path
 
 import pytest
 
+from tests.rls_synthetic.fixtures import (
+    MODEL,
+    REPORT,
+    ROLES,
+    TABLES,
+    client_policy,
+    party_hub,
+    table_spec,
+)
 from tests.test_gold_projector import _generate, _gold_text, _write_gold
 
-_ROLES = "client/Client.SemanticModel/definition/roles/security.tmdl"
-_TABLES = "client/Client.SemanticModel/definition/tables"
-_MODEL = "client/Client.SemanticModel/definition/model.tmdl"
-_REPORT = "client/client-gold-product.json"
-
-_POLICY = re.compile(
-    r"acme:ClientSecurity a kairos-ext:SecurityPolicy ;.*?kairos-ext:failClosed true \.\n",
-    re.DOTALL,
-)
-
-_DYNAMIC = """acme:ClientSecurity a kairos-ext:SecurityPolicy ;
-    kairos-ext:rolePolicy "ClientReader" ;
-    kairos-ext:identityExpression "{identity}" ;
-{extra}    kairos-ext:entitlementTable acme:CountryPermissions ;
-    kairos-ext:positiveSecurityTest "authorized-client-reader" ;
-    kairos-ext:negativeSecurityTest "unauthorized-client-reader" ;
-    kairos-ext:securityTestEvidence "security-run:client-access-v1" ;
-    kairos-ext:failClosed true .
-
-acme:CountryPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "CountryPermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "country_reference" ;
-{table_extra}    kairos-ext:entitlementTarget [ {target} ] .
-"""
-
-
-def _policy(
-    tmp_path: Path,
-    *,
-    identity: str = "objectId",
-    extra: str = "",
-    table_extra: str = "",
-    target: str = 'kairos-ext:targetColumn "Client.country"',
-) -> Path:
-    text = _gold_text("client")
-    block = _DYNAMIC.format(identity=identity, extra=extra, table_extra=table_extra, target=target)
-    assert _POLICY.search(text)
-    return _write_gold(tmp_path, "client", _POLICY.sub(lambda _m: block, text, count=1))
+_ROLES, _TABLES, _MODEL, _REPORT = ROLES, TABLES, MODEL, REPORT
 
 
 def _emit(tmp_path: Path, **kwargs: str) -> dict[str, str]:
-    return _generate("client", gold_path=_policy(tmp_path, **kwargs))
+    return _generate("client", gold_path=client_policy(tmp_path, **kwargs))
 
 
 def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: Path):
@@ -198,7 +168,7 @@ def test_dynamic_policy_fails_closed(tmp_path: Path, kwargs: dict, code: str):
 
 
 def test_missing_identity_expression_fails(tmp_path: Path):
-    path = _policy(tmp_path)
+    path = client_policy(tmp_path)
     text = path.read_text(encoding="utf-8").replace(
         '    kairos-ext:identityExpression "objectId" ;\n', ""
     )
@@ -224,7 +194,7 @@ def test_identity_expression_without_entitlement_table_is_refused(tmp_path: Path
 
 
 def test_unlinked_dynamic_policy_is_refused(tmp_path: Path):
-    path = _policy(tmp_path)
+    path = client_policy(tmp_path)
     text = path.read_text(encoding="utf-8").replace(
         "    kairos-ext:securityPolicy acme:ClientSecurity ;\n", ""
     )
@@ -263,58 +233,12 @@ def test_generated_security_deserializes_with_tom(tmp_path: Path, kwargs: dict |
 
 # --- Kernel: the optional `<domain>-security-ext.ttl` overlay (DD-263) -------------------
 
-_V5_HUB = Path(__file__).parent / "scenarios" / "v5-hub"
-
-_PARTY_GOLD_EXT = """
-@prefix party: <https://example.test/ontology/party#> .
-@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
-
-<https://example.test/ontology/party>
-  kairos-ext:goldSchema "gold" ;
-  kairos-ext:goldProductProfile "dimensional-powerbi-v1" .
-
-party:Customer
-  kairos-ext:goldTableType "dimension" ;
-  kairos-ext:goldTableName "dim_customer" ;
-  kairos-ext:goldSourceModel "customer" ;
-  kairos-ext:goldSourceVersion "1.0.0" ;
-  kairos-ext:dimensionExposure "current-only" ;
-  kairos-ext:dimensionVersionBinding "current" .
-"""
-
-_PARTY_SECURITY_EXT = """
-@prefix party: <https://example.test/ontology/party#> .
-@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
-
-<https://example.test/ontology/party> kairos-ext:securityPolicy party:PartySecurity .
-
-party:PartySecurity a kairos-ext:SecurityPolicy ;
-    kairos-ext:rolePolicy "Reader" ;
-    kairos-ext:identityExpression "{identity}" ;
-    kairos-ext:positiveSecurityTest "authorized-reader" ;
-    kairos-ext:negativeSecurityTest "unauthorized-reader" ;
-    kairos-ext:securityTestEvidence "security-run:party-v1" ;
-    kairos-ext:failClosed true .
-"""
-
-
-def _overlay_hub(tmp_path: Path, identity: str = "objectId") -> Path:
-    hub = tmp_path / "hub"
-    shutil.copytree(_V5_HUB, hub)
-    extensions = hub / "model" / "extensions"
-    extensions.mkdir(parents=True, exist_ok=True)
-    (extensions / "party-gold-ext.ttl").write_text(_PARTY_GOLD_EXT, encoding="utf-8")
-    (extensions / "party-security-ext.ttl").write_text(
-        _PARTY_SECURITY_EXT.format(identity=identity), encoding="utf-8"
-    )
-    return hub
-
 
 def test_security_overlay_finding_points_at_the_overlay_file(tmp_path: Path):
     from kairos_ontology.core.compiler import build_compile_plan
 
     # identityExpression without an entitlement table: fail closed, in the overlay.
-    plan = build_compile_plan(_overlay_hub(tmp_path), "party")
+    plan = build_compile_plan(party_hub(tmp_path, security="overlay"), "party")
 
     assert plan.blocked is True
     found = [item for item in plan.diagnostics.items if item.code.startswith("security.")]
@@ -326,31 +250,13 @@ def test_security_overlay_finding_points_at_the_overlay_file(tmp_path: Path):
 def test_security_overlay_is_a_provenance_input(tmp_path: Path):
     from kairos_ontology.core.compiler import build_compile_plan
 
-    first = build_compile_plan(_overlay_hub(tmp_path / "a", "objectId"), "party")
-    second = build_compile_plan(_overlay_hub(tmp_path / "b", "upn"), "party")
-    assert first.provenance_hash != second.provenance_hash
-
-
-_PARTY_ENTITLEMENT = """
-party:PartySecurity kairos-ext:entitlementTable party:CustomerPermissions .
-
-party:CustomerPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "CustomerPermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "customer_reference" ;
-    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "{target}" ] .
-"""
-
-
-def _entitled_hub(tmp_path: Path, target: str) -> Path:
-    hub = _overlay_hub(tmp_path)
-    overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
-    overlay.write_text(
-        overlay.read_text(encoding="utf-8") + _PARTY_ENTITLEMENT.format(target=target),
-        encoding="utf-8",
+    first = build_compile_plan(
+        party_hub(tmp_path / "a", security="overlay", identity="objectId"), "party"
     )
-    return hub
+    second = build_compile_plan(
+        party_hub(tmp_path / "b", security="overlay", identity="upn"), "party"
+    )
+    assert first.provenance_hash != second.provenance_hash
 
 
 def test_emit_gold_writes_the_overlay_policy(tmp_path: Path, monkeypatch):
@@ -359,7 +265,7 @@ def test_emit_gold_writes_the_overlay_policy(tmp_path: Path, monkeypatch):
     from kairos_ontology.cli.main import cli
     from kairos_ontology.core.hub_utils import publish_root
 
-    hub = _entitled_hub(tmp_path, "Customer.customer_id")
+    hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
     monkeypatch.chdir(hub)
     result = CliRunner().invoke(cli, ["emit-gold", "party", "--confirm-emit"])
 
@@ -376,7 +282,7 @@ def test_compile_check_fails_on_a_product_level_security_finding(tmp_path: Path,
 
     from kairos_ontology.cli.main import cli
 
-    hub = _entitled_hub(tmp_path, "Nowhere.code")
+    hub = party_hub(tmp_path, security="entitled", target="Nowhere.code")
     monkeypatch.chdir(hub)
     result = CliRunner().invoke(cli, ["compile", "party", "--check"])
 
@@ -389,7 +295,7 @@ def test_protected_table_must_name_a_product_table(tmp_path: Path, monkeypatch):
 
     from kairos_ontology.cli.main import cli
 
-    hub = _entitled_hub(tmp_path, "Customer.customer_id")
+    hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
     overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
     overlay.write_text(
         overlay.read_text(encoding="utf-8")
@@ -408,7 +314,7 @@ def test_protected_dimension_reached_by_its_entitlement_passes(tmp_path: Path, m
 
     from kairos_ontology.cli.main import cli
 
-    hub = _entitled_hub(tmp_path, "Customer.customer_id")
+    hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
     overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
     overlay.write_text(
         overlay.read_text(encoding="utf-8")
@@ -426,7 +332,8 @@ def test_compile_emit_declares_the_entitlement_tables_as_a_dbt_source(tmp_path: 
 
     from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
 
-    plan = build_compile_plan(_entitled_hub(tmp_path, "Customer.customer_id"), "party")
+    hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
+    plan = build_compile_plan(hub, "party")
     artifacts = dict(compile_plan_result(plan, CompileMode.EMIT).artifacts)
 
     path = "models/gold/party/_party_entitlements__sources.yml"
@@ -449,11 +356,7 @@ def test_compile_emit_declares_the_entitlement_tables_as_a_dbt_source(tmp_path: 
 def test_no_entitlement_source_without_entitlement_tables(tmp_path: Path):
     from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
 
-    hub = tmp_path / "hub"
-    shutil.copytree(_V5_HUB, hub)
-    extensions = hub / "model" / "extensions"
-    extensions.mkdir(parents=True, exist_ok=True)
-    (extensions / "party-gold-ext.ttl").write_text(_PARTY_GOLD_EXT, encoding="utf-8")
+    hub = party_hub(tmp_path)
     artifacts = dict(
         compile_plan_result(build_compile_plan(hub, "party"), CompileMode.EMIT).artifacts
     )
@@ -478,7 +381,8 @@ def test_entitlement_key_is_tested_against_the_dimension_it_filters(tmp_path: Pa
 
     from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
 
-    plan = build_compile_plan(_entitled_hub(tmp_path, "Customer.customer_id"), "party")
+    hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
+    plan = build_compile_plan(hub, "party")
     artifacts = dict(compile_plan_result(plan, CompileMode.EMIT).artifacts)
     text = artifacts["models/gold/party/_party_entitlements__sources.yml"]
     (table,) = yaml.safe_load(text)["sources"][0]["tables"]
@@ -504,14 +408,17 @@ def test_key_relationships_skip_facts_lookups_and_or_targets():
         GoldEntitlementTableSpec,
         GoldEntitlementTargetSpec,
     )
-    from tests.test_gold_security_coverage import CUSTOMER, FACT
+    from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole
 
     def entitlement(*targets, key_type="string"):
         return GoldEntitlementTableSpec(
             "entitlement_X", "permissions", "X", "user_reference", "key", key_type, targets
         )
 
-    tables = (FACT, CUSTOMER)
+    tables = (
+        table_spec("fact_job", GoldTableRole.FACT),
+        table_spec("dim_customer", GoldTableRole.DIMENSION),
+    )
     lookup = GoldEntitlementLookupSpec("dim_customer", "code", "code")
     assert (
         _key_relationships(entitlement(GoldEntitlementTargetSpec("fact_job", ("c",))), "*", tables)
