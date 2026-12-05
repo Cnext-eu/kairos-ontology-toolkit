@@ -146,7 +146,7 @@ Authored on a `SecurityPolicy`, preferably in the optional `<domain>-security-ex
 | `identityExpression` | string | `upn` (`USERPRINCIPALNAME()`), `objectId` (`USEROBJECTID()`) or `upnOrObjectId`; required with entitlement tables |
 | `entitlementWildcard` | string | Key value granting every row (string keys only); default `*` |
 | `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables) |
-| `securityProtectedTable` | string | **RESERVED** (#1178 B2): a dimension to filter too; dimensions are public by default |
+| `securityProtectedTable` | string | A dimension that must be secured too; dimensions are public by default, facts and bridges never are |
 | `securityNotRequired` | string | **RESERVED** (#1178 D): reason a product needs no policy when the module is enabled |
 
 On an `EntitlementTable`:

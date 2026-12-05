@@ -137,6 +137,25 @@ listing the entitlement tables, their targets and the filtered tables, for revie
 Every role carries every entitlement filter. Power BI unions a user's roles, so a role without
 the filter would show all rows to whoever holds it.
 
+### Coverage: every fact must be reached
+
+A filter on a table reaches other tables only through active relationships, from the one
+side to the many side. When the whole product is shaped (`emit-gold`, or `compile --check`
+with every domain of the product), the toolkit proves:
+
+- every **fact and bridge** is reached by **every** entitlement table, since a user's rows are
+  the AND of them. A fact no filter reaches would show all its rows to every user
+  (`security.uncovered-table`);
+- an inactive relationship does not count, and a measure may not activate one to a filtered
+  table with `USERELATIONSHIP` (`security.userelationship-conflict`);
+- dimensions are public by default. List a dimension that must be secured too in
+  `kairos-ext:securityProtectedTable "dim_customer"`; at least one entitlement table must then
+  reach it. A protected dimension may not filter a table whose target ORs several columns,
+  because the two would be ANDed (`security.protected-dimension-conflict`).
+
+A single-domain compile cannot see the rest of the product, so it defers what it cannot
+check and lists it; the whole-product check then fails the compile on any `security.*` error.
+
 ## 4. Deliver the entitlement tables
 
 The entitlement tables must sit **in the same OneLake item as Gold** (the warehouse or lakehouse
@@ -173,3 +192,4 @@ The common ones:
 | `security.key-type-mismatch` | set `entitlementKeyType "integer"` or target a text column |
 | `security.double-rls` | a table has both a placeholder `securityBinding ... :RLS` and an entitlement filter; remove the binding |
 | `security.unlinked-policy` | add `<ontology IRI> kairos-ext:securityPolicy <policy>` |
+| `security.uncovered-table` | target the fact, or a dimension related to it by an active relationship, in the entitlement table the message names |

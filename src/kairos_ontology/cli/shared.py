@@ -2891,6 +2891,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-bpa-notebook/2.template",
         # Semantic Link Labs pinned at 0.17.1, before the bump to 0.18.1.
         "dataplatform-bpa-notebook/3.template",
+        # DD-263 (#1178): profile version 4, dynamic RLS dispositions.
+        "dataplatform-bpa-notebook/4.template",
     ),
 }
 

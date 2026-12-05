@@ -10,3 +10,16 @@
   targets, unknown columns, type mismatches, unlinked policies and a table filtered twice fail
   closed. Hubs that author no entitlement tables emit exactly what they emitted before. Guide:
   `docs/toolkit/how-to/secure-a-gold-product.md`.
+- **Row-level security coverage is proven on the whole product (DD-263).** Every fact and
+  bridge must be reached by every entitlement table through active one-to-many
+  relationships (`security.uncovered-table`); `kairos-ext:securityProtectedTable` secures a
+  dimension too. A measure activating a relationship to a filtered table with
+  `USERELATIONSHIP` is refused, and several roles with OLS warn. `compile --check` now fails
+  on a `security.*` error found when the whole product is shaped; other shape findings stay
+  advisory.
+
+### Changed
+- **BPA profile version 4.** `CHECK_IF_DYNAMIC_ROW_LEVEL_SECURITY_(RLS)_IS_NECESSARY` is
+  `rejected:DD-263` (dynamic RLS is authored), and
+  `AVOID_THE_USERELATIONSHIP_FUNCTION_AND_RLS_AGAINST_THE_SAME_TABLE` is enforced at compile
+  time. The dataplatform's `KairosModelBpa` notebook refreshes on `update --upgrade`.

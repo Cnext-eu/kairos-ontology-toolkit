@@ -53,7 +53,7 @@ UPSTREAM_REFRESHED = "2026-09-24"
 
 #: Bumped whenever a disposition changes, so a provenance sidecar (DD-218) says which
 #: profile judged the model it describes.
-PROFILE_VERSION = "3"
+PROFILE_VERSION = "4"
 
 #: The vendored copy. Line endings are normalised to LF by ``.gitattributes``; the
 #: per-rule digests are over parsed JSON, so that is not a change to any rule.
@@ -265,8 +265,9 @@ PROFILE: tuple[RuleProfile, ...] = (
         "c9cb02337da4",
         _d(
             _BC,
-            "Emitted RLS filters are the fail-closed FALSE() placeholder; the entitlement "
-            "logic is bound in the workspace, not string-built in TMDL.",
+            "Emitted RLS filters are either the fail-closed FALSE() placeholder or the DD-263 "
+            "entitlement pattern (CALCULATETABLE, VALUES, IN, TREATAS over business keys); "
+            "the emitter never string-manipulates a key in a filter.",
         ),
     ),
     _rule(
@@ -370,7 +371,13 @@ PROFILE: tuple[RuleProfile, ...] = (
     _rule(
         "CHECK_IF_DYNAMIC_ROW_LEVEL_SECURITY_(RLS)_IS_NECESSARY",
         "958c513eb39f",
-        _d(_BC, "Emitted RLS filters are FALSE(); none calls USERNAME or USERPRINCIPALNAME."),
+        _d(
+            _RJ,
+            "Dynamic RLS is the authored decision: a policy names entitlement tables and an "
+            "identityExpression, and the filter it generates calls USERPRINCIPALNAME or "
+            "USEROBJECTID by design. A policy without entitlement tables emits FALSE().",
+            decision="DD-263",
+        ),
     ),
     _rule(
         "DAX_COLUMNS_FULLY_QUALIFIED",
@@ -460,7 +467,14 @@ PROFILE: tuple[RuleProfile, ...] = (
     _rule(
         "AVOID_THE_USERELATIONSHIP_FUNCTION_AND_RLS_AGAINST_THE_SAME_TABLE",
         "dacef46f3056",
-        _d(_PD, _AUTHORED_DAX),
+        _d(
+            _CD,
+            "A measure that activates a relationship to a table an entitlement filter "
+            "secures is refused when the product is shaped (DD-263). A placeholder FALSE() "
+            "role already hides every row of its table.",
+            enforced_by="security.userelationship-conflict",
+            blocking=True,
+        ),
     ),
     _rule(
         "RELATIONSHIP_COLUMNS_SAME_DATA_TYPE",

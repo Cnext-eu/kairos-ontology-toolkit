@@ -26,6 +26,7 @@ from ..policy_specs import (
     EntitlementKeyType,
     EntitlementTableSpec,
     EntitlementTargetSpec,
+    GoldTableRole,
     MedallionPolicySpec,
     SecurityPolicySpec,
 )
@@ -271,6 +272,39 @@ def _shape_entitlements(
     return shaped
 
 
+def _shape_protected(
+    source: SecurityPolicySpec,
+    aliases: dict[str, GoldTableSpec],
+    deferred: list[tuple[str, str]] | None,
+) -> tuple[str, ...]:
+    """Resolve ``securityProtectedTable`` to dimension model names."""
+    names: set[str] = set()
+    for value in source.protected_tables:
+        table = aliases.get(value.casefold())
+        if table is None:
+            if deferred is not None:
+                deferred.append(("securityProtectedTable", value))
+                continue
+            _fail(
+                "security.unknown-protected-table",
+                f"securityProtectedTable {value!r} names no Gold table of this product",
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=source.resource_uri,
+            )
+        if table.role is not GoldTableRole.DIMENSION:
+            _fail(
+                "security.unknown-protected-table",
+                (
+                    f"securityProtectedTable {value!r} is a {table.role.value}; facts and "
+                    "bridges are always secured, only a dimension is listed here"
+                ),
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=source.resource_uri,
+            )
+        names.add(table.name)
+    return tuple(sorted(names))
+
+
 def shape_security(
     policy: MedallionPolicySpec,
     tables: tuple[GoldTableSpec, ...],
@@ -323,6 +357,7 @@ def shape_security(
             )
         )
     entitlements = _shape_entitlements(source, tables, aliases, bindings, deferred)
+    protected = _shape_protected(source, aliases, deferred) if entitlements else ()
     return GoldSecuritySpec(
         resource_uri=source.resource_uri,
         entitlement_source=source.entitlement_source.value,
@@ -349,4 +384,5 @@ def shape_security(
         ),
         wildcard=source.wildcard,
         entitlement_tables=entitlements,
+        protected_tables=protected,
     )

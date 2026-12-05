@@ -15,6 +15,7 @@ from .gold_shape_checks import _USERELATIONSHIP, check_model_shape
 from .gold_materialize import _TMDL_TYPES
 from .calendar_columns import CALENDAR_COLUMN_NAMES, CALENDAR_DATE_TABLE_KEY
 from ..uri_utils import camel_to_snake
+from .gold_security.security_coverage import check_security_coverage
 from .gold_security.security_shape import shape_security
 from .gold_specs import (
     DimensionalGoldSpec,
@@ -2765,6 +2766,12 @@ def _shape_dimensional_product(
             measures=ordered_measures,
             calendar_table=CALENDAR_TABLE if calendar is not None and calendar.approved else "",
         )
+        # DD-263: coverage is a whole-product property, like the shape practices, but it
+        # blocks: an unreached fact is visible to every user of the role.
+        if security is not None:
+            advisories += check_security_coverage(
+                security, ordered, relationships, ordered_measures
+            )
     registry_names: list[tuple[str, str]] = []
     registry_columns: list[tuple[str, frozenset[str]]] = []
     for member in members:

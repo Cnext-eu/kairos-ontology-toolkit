@@ -279,7 +279,7 @@ The reason is mandatory, and an exception that excuses nothing fails the check t
 | `DATA_COLUMNS_MUST_HAVE_A_SOURCE_COLUMN` | none | none | `gold.column-source-missing` |
 | `EXPRESSION_RELIANT_OBJECTS_MUST_HAVE_AN_EXPRESSION` | none | none | `gold.measure-expression-missing` |
 | `AVOID_STRUCTURED_DATA_SOURCES_WITH_PROVIDER_PARTITIONS` | none | none | — |
-| `AVOID_THE_USERELATIONSHIP_FUNCTION_AND_RLS_AGAINST_THE_SAME_TABLE` | post-deploy | dataplatform | — |
+| `AVOID_THE_USERELATIONSHIP_FUNCTION_AND_RLS_AGAINST_THE_SAME_TABLE` | blocking | compile --check | `security.userelationship-conflict` |
 | `RELATIONSHIP_COLUMNS_SAME_DATA_TYPE` | blocking | emit-gold | `gold.relationship-type-mismatch` |
 | `AVOID_INVALID_NAME_CHARACTERS` | none | none | `gold.measure-display-name-invalid` |
 | `AVOID_INVALID_DESCRIPTION_CHARACTERS` | none | none | `gold.description-control-character` |

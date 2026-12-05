@@ -193,7 +193,11 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
   (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
   its bridge with a role condition. Never propose bidirectional security filtering on a role
   bridge: it ORs the roles and leaks under the wildcard.
-- Every `security.*` finding blocks `emit-gold`; fix it in the file the diagnostic names.
+- Every fact and bridge must be reached by every entitlement table through active one-to-many
+  relationships (`security.uncovered-table`). Dimensions are public unless listed in
+  `securityProtectedTable`. Do not activate a relationship to a filtered table with
+  `USERELATIONSHIP`.
+- Every `security.*` finding blocks `emit-gold`, and `compile --check` on the whole product; fix it in the file the diagnostic names.
 - Do not invent entitlement contents, users or role members. Do not read the warehouse's
   entitlement rows; they may be personal data.
 

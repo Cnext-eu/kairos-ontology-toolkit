@@ -312,6 +312,8 @@ class GoldSecuritySpec:
     identity_expression: str = ""
     wildcard: str = "*"
     entitlement_tables: tuple["GoldEntitlementTableSpec", ...] = ()
+    #: Dimensions the policy secures too (``securityProtectedTable``), as model names.
+    protected_tables: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

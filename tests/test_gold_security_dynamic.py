@@ -329,3 +329,93 @@ def test_security_overlay_is_a_provenance_input(tmp_path: Path):
     first = build_compile_plan(_overlay_hub(tmp_path / "a", "objectId"), "party")
     second = build_compile_plan(_overlay_hub(tmp_path / "b", "upn"), "party")
     assert first.provenance_hash != second.provenance_hash
+
+
+_PARTY_ENTITLEMENT = """
+party:PartySecurity kairos-ext:entitlementTable party:CustomerPermissions .
+
+party:CustomerPermissions a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "CustomerPermissions" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:entitlementKeyColumn "customer_reference" ;
+    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "{target}" ] .
+"""
+
+
+def _entitled_hub(tmp_path: Path, target: str) -> Path:
+    hub = _overlay_hub(tmp_path)
+    overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
+    overlay.write_text(
+        overlay.read_text(encoding="utf-8") + _PARTY_ENTITLEMENT.format(target=target),
+        encoding="utf-8",
+    )
+    return hub
+
+
+def test_emit_gold_writes_the_overlay_policy(tmp_path: Path, monkeypatch):
+    from click.testing import CliRunner
+
+    from kairos_ontology.cli.main import cli
+    from kairos_ontology.core.hub_utils import publish_root
+
+    hub = _entitled_hub(tmp_path, "Customer.customer_id")
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["emit-gold", "party", "--confirm-emit"])
+
+    assert result.exit_code == 0, result.output
+    definition = publish_root(hub) / "powerbi" / "party" / "Party.SemanticModel" / "definition"
+    roles = (definition / "roles" / "security.tmdl").read_text(encoding="utf-8")
+    assert "'dim_customer'[customer_id] IN __allowed_1" in roles
+    assert (definition / "tables" / "entitlement_CustomerPermissions.tmdl").is_file()
+
+
+def test_compile_check_fails_on_a_product_level_security_finding(tmp_path: Path, monkeypatch):
+    """A per-domain compile defers a target it cannot see; the product check blocks."""
+    from click.testing import CliRunner
+
+    from kairos_ontology.cli.main import cli
+
+    hub = _entitled_hub(tmp_path, "Nowhere.code")
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["compile", "party", "--check"])
+
+    assert result.exit_code == 1, result.output
+    assert "security.unknown-target-column" in result.output
+
+
+def test_protected_table_must_name_a_product_table(tmp_path: Path, monkeypatch):
+    from click.testing import CliRunner
+
+    from kairos_ontology.cli.main import cli
+
+    hub = _entitled_hub(tmp_path, "Customer.customer_id")
+    overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
+    overlay.write_text(
+        overlay.read_text(encoding="utf-8")
+        + '\nparty:PartySecurity kairos-ext:securityProtectedTable "Nowhere" .\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["emit-gold", "party", "--confirm-emit"])
+
+    assert result.exit_code != 0
+    assert "security.unknown-protected-table" in result.output
+
+
+def test_protected_dimension_reached_by_its_entitlement_passes(tmp_path: Path, monkeypatch):
+    from click.testing import CliRunner
+
+    from kairos_ontology.cli.main import cli
+
+    hub = _entitled_hub(tmp_path, "Customer.customer_id")
+    overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
+    overlay.write_text(
+        overlay.read_text(encoding="utf-8")
+        + '\nparty:PartySecurity kairos-ext:securityProtectedTable "dim_customer" .\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["compile", "party", "--check"])
+
+    assert result.exit_code == 0, result.output

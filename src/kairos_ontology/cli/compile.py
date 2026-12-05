@@ -195,8 +195,11 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
     compile plans are the ones this invocation just built -- nothing is recompiled.
 
     Returns ``(product, diagnostics, note)``: the shape findings, or a note explaining why
-    the product was not checked. Never raises and never fails the compile: a product that
-    cannot be shaped here fails ``emit-gold`` with the same error, which the note names.
+    the product was not checked. Never raises. A shape finding never fails the compile: a
+    product that cannot be shaped here fails ``emit-gold`` with the same error, which the
+    note names. The exception is security (DD-263): a ``security.*`` failure on a whole
+    product becomes an error diagnostic, and so fails the run, because an uncovered table
+    is visible to every user of the role.
     """
     from ..core.compiler.result import (
         CompileDiagnostic,
@@ -245,6 +248,20 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
                 [gold_plans[domain] for domain in product.domains], product
             )
         except GoldContractError as exc:
+            if str(getattr(exc, "code", "")).startswith("security."):
+                return (
+                    product.name,
+                    [
+                        CompileDiagnostic(
+                            code=exc.code,
+                            message=str(exc).removeprefix(f"{exc.code}: "),
+                            severity=DiagnosticSeverity.ERROR,
+                            location=SourceLocation(path=f"gold product {product.name}"),
+                            rule_id=exc.rule_id or "DD-263-security",
+                        )
+                    ],
+                    "",
+                )
             return (
                 product.name,
                 [],
@@ -257,6 +274,17 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
         location = SourceLocation(path=f"gold product {product.name}")
         diagnostics = []
         for code, message, _resource in getattr(logical, "advisories", ()) or ():
+            if code.startswith("security."):
+                diagnostics.append(
+                    CompileDiagnostic(
+                        code=code,
+                        message=message,
+                        severity=DiagnosticSeverity.WARNING,
+                        location=location,
+                        rule_id="DD-263-security",
+                    )
+                )
+                continue
             if code not in shape_codes:
                 continue  # the BPA findings were already reported per domain
             practice = practice_for_check(code)
