@@ -1,0 +1,26 @@
+apiVersion: kairos.eu/v5
+kind: EntityBinding
+metadata:
+  name: erp-exchange-rate
+  domain: sales
+source:
+  relation: erp.exchange_rates
+target:
+  class: sales:ExchangeRate
+grain:
+  columns: [currency_code, rate_date]
+identity:
+  strategy: source-natural
+  sourceKey: [currency_code, rate_date]
+load:
+  mode: full-refresh
+fields:
+  - property: sales:currency_code
+    expression: currency_code
+  - property: sales:rate_date
+    expression: rate_date
+  - property: sales:rate
+    expression: rate
+quality:
+  - kind: not-null
+    columns: [currency_code, rate_date]

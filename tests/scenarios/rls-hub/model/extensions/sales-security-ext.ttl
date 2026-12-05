@@ -1,0 +1,40 @@
+@prefix sales: <https://example.test/ontology/sales#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+
+# DD-263. A user sees a client only when BOTH entitlement tables grant it:
+# CountryPermissions by the client's country, CityPermissions by its city, the latter
+# through a lookup limited to corporate and SME clients. Invoices follow their client;
+# exchange rates carry no client data and are public.
+
+<https://example.test/ontology/sales> kairos-ext:securityPolicy sales:SalesSecurity .
+
+sales:SalesSecurity a kairos-ext:SecurityPolicy ;
+    kairos-ext:rolePolicy "Reader" ;
+    kairos-ext:identityExpression "upnOrObjectId" ;
+    kairos-ext:entitlementTable sales:CountryPermissions , sales:CityPermissions ;
+    kairos-ext:securityPublicTable "fact_exchange_rate: published market rates, no client data" ;
+    kairos-ext:positiveSecurityTest "authorized-reader" ;
+    kairos-ext:negativeSecurityTest "unauthorized-reader" ;
+    kairos-ext:securityTestEvidence "security-run:rls-hub-v1" ;
+    kairos-ext:failClosed true .
+
+sales:CountryPermissions a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "CountryPermissions" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:entitlementKeyColumn "country_reference" ;
+    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "Client.country" ] .
+
+sales:CityPermissions a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "CityPermissions" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:entitlementKeyColumn "city_reference" ;
+    kairos-ext:entitlementTarget [
+        kairos-ext:targetColumn "Client.client_id" ;
+        kairos-ext:lookupTable "Client" ;
+        kairos-ext:lookupKeyColumn "city" ;
+        kairos-ext:lookupReturnColumn "client_id" ;
+        kairos-ext:lookupConditionColumn "client_type" ;
+        kairos-ext:lookupConditionValue "CORPORATE", "SME"
+    ] .

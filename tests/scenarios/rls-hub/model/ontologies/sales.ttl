@@ -1,0 +1,57 @@
+@prefix sales: <https://example.test/ontology/sales#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.test/ontology/sales> a owl:Ontology ;
+  owl:versionInfo "1.0.0" ;
+  rdfs:label "Synthetic sales slice for row-level security" .
+
+sales:Client a owl:Class ; rdfs:label "Client" ;
+  rdfs:comment "A client the company invoices." .
+sales:Invoice a owl:Class ; rdfs:label "Invoice" ;
+  rdfs:comment "One issued invoice." .
+sales:ExchangeRate a owl:Class ; rdfs:label "Exchange rate" ;
+  rdfs:comment "A published daily exchange rate; carries no client data." .
+
+sales:client_id a owl:DatatypeProperty ;
+  rdfs:domain sales:Client ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the client." .
+sales:client_name a owl:DatatypeProperty ;
+  rdfs:domain sales:Client ; rdfs:range xsd:string ;
+  rdfs:comment "Display name of the client." .
+sales:country a owl:DatatypeProperty ;
+  rdfs:domain sales:Client ; rdfs:range xsd:string ;
+  rdfs:comment "Country code of the client's registered address." .
+sales:city a owl:DatatypeProperty ;
+  rdfs:domain sales:Client ; rdfs:range xsd:string ;
+  rdfs:comment "City of the client's registered address." .
+sales:client_type a owl:DatatypeProperty ;
+  rdfs:domain sales:Client ; rdfs:range xsd:string ;
+  rdfs:comment "Segment of the client: CORPORATE, SME or INDIVIDUAL." .
+
+sales:invoice_id a owl:DatatypeProperty ;
+  rdfs:domain sales:Invoice ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the invoice." .
+sales:invoice_client_id a owl:DatatypeProperty ;
+  rdfs:domain sales:Invoice ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the client the invoice is billed to." .
+sales:amount a owl:DatatypeProperty ;
+  rdfs:domain sales:Invoice ; rdfs:range xsd:decimal ;
+  rdfs:comment "Invoiced amount." .
+sales:invoice_date a owl:DatatypeProperty ;
+  rdfs:domain sales:Invoice ; rdfs:range xsd:date ;
+  rdfs:comment "Calendar date the invoice was issued on." .
+sales:billedTo a owl:ObjectProperty ;
+  rdfs:domain sales:Invoice ; rdfs:range sales:Client ;
+  rdfs:comment "The client this invoice is billed to." .
+
+sales:currency_code a owl:DatatypeProperty ;
+  rdfs:domain sales:ExchangeRate ; rdfs:range xsd:string ;
+  rdfs:comment "ISO currency code the rate converts from." .
+sales:rate_date a owl:DatatypeProperty ;
+  rdfs:domain sales:ExchangeRate ; rdfs:range xsd:date ;
+  rdfs:comment "Date the rate applies to." .
+sales:rate a owl:DatatypeProperty ;
+  rdfs:domain sales:ExchangeRate ; rdfs:range xsd:decimal ;
+  rdfs:comment "Units of the reporting currency per unit of the currency." .

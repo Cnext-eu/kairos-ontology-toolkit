@@ -1,0 +1,19 @@
+{
+  "entitlements": {
+    "entitlement_CityPermissions": [],
+    "entitlement_CountryPermissions": []
+  },
+  "object_id": "oid-nobody",
+  "persona": "nobody",
+  "tables": {
+    "dim_client": [],
+    "fact_exchange_rate": [
+      "GBP|2026-01-01",
+      "GBP|2026-01-02",
+      "USD|2026-01-01",
+      "USD|2026-01-02"
+    ],
+    "fact_invoice": []
+  },
+  "upn": "nobody@example.test"
+}

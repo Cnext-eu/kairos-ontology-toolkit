@@ -1,0 +1,35 @@
+@prefix sales: <https://example.test/ontology/sales#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+
+<https://example.test/ontology/sales>
+  kairos-ext:goldSchema "gold" ;
+  kairos-ext:goldProductProfile "dimensional-powerbi-v1" ;
+  kairos-ext:practiceException
+    "semantic-model.connected-tables on table fact_exchange_rate: public reference rates, deliberately unrelated to any client, so row-level security leaves it unfiltered",
+    "semantic-model.snapshot-fact-shape on table fact_exchange_rate: no calendar in this security fixture; the Fabric run reads rates by key, not by date" .
+
+sales:Client
+  kairos-ext:goldTableType "dimension" ;
+  kairos-ext:goldTableName "dim_client" ;
+  kairos-ext:goldSourceModel "client" ;
+  kairos-ext:goldSourceVersion "1.0.0" ;
+  kairos-ext:dimensionExposure "current-only" ;
+  kairos-ext:dimensionVersionBinding "current" .
+
+sales:Invoice
+  kairos-ext:goldTableType "fact" ;
+  kairos-ext:goldTableName "fact_invoice" ;
+  kairos-ext:goldSourceModel "invoice" ;
+  kairos-ext:goldSourceVersion "1.0.0" ;
+  kairos-ext:factGrain "one row per invoice" ;
+  kairos-ext:factType "transaction" ;
+  kairos-ext:dimensionVersionBinding "current" .
+
+sales:ExchangeRate
+  kairos-ext:goldTableType "fact" ;
+  kairos-ext:goldTableName "fact_exchange_rate" ;
+  kairos-ext:goldSourceModel "exchangerate" ;
+  kairos-ext:goldSourceVersion "1.0.0" ;
+  kairos-ext:factGrain "one row per currency and date" ;
+  kairos-ext:factType "periodic-snapshot" ;
+  kairos-ext:dimensionVersionBinding "current" .

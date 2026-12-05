@@ -59,6 +59,52 @@ def granted(policy: Policy, rows: list[tuple[str, str]], upn: str, object_id: st
     return {_fold(key) for user, key in rows if _fold(user) in folded}
 
 
+@dataclass(frozen=True)
+class Relationship:
+    """An active many-to-one relationship: a filter flows from *one* to *many* only."""
+
+    many_table: str
+    many_column: str
+    one_table: str
+    one_column: str
+
+
+def visible_product(
+    policy: Policy,
+    tables: dict[str, list[dict[str, str]]],
+    relationships: tuple[Relationship, ...],
+    entitlement_rows: dict[str, list[tuple[str, str]]],
+    upn: str,
+    object_id: str,
+) -> dict[str, list[dict[str, str]]]:
+    """Every table's visible rows: its own filter, then the filters of the tables above it.
+
+    A row on the many side survives only if the one-side row it points at is visible.
+    Keys are surrogate-like here, so the join is exact, not case-folded. A table with no
+    target and no relationship (a public fact) is left whole.
+    """
+    shown = {
+        name: visible(policy, name, rows, entitlement_rows, upn, object_id)
+        for name, rows in tables.items()
+    }
+    pending = list(relationships)
+    while pending:
+        ready = [
+            item
+            for item in pending
+            if not any(other.many_table == item.one_table for other in pending)
+        ]
+        if not ready:
+            raise ValueError("relationships form a cycle")
+        for item in ready:
+            keys = {row[item.one_column] for row in shown[item.one_table]}
+            shown[item.many_table] = [
+                row for row in shown[item.many_table] if row[item.many_column] in keys
+            ]
+            pending.remove(item)
+    return shown
+
+
 def visible(
     policy: Policy,
     table: str,

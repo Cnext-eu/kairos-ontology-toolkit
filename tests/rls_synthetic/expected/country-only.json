@@ -1,0 +1,24 @@
+{
+  "entitlements": {
+    "entitlement_CityPermissions": [],
+    "entitlement_CountryPermissions": [
+      [
+        "oid-country",
+        "BE"
+      ]
+    ]
+  },
+  "object_id": "oid-country",
+  "persona": "country-only",
+  "tables": {
+    "dim_client": [],
+    "fact_exchange_rate": [
+      "GBP|2026-01-01",
+      "GBP|2026-01-02",
+      "USD|2026-01-01",
+      "USD|2026-01-02"
+    ],
+    "fact_invoice": []
+  },
+  "upn": "country@example.test"
+}

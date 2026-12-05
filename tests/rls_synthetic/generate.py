@@ -97,3 +97,29 @@ def entitlement_rows(personas=PERSONAS) -> dict[str, list[tuple[str, str]]]:
         for table, keys in persona.grants.items():
             tables.setdefault(table, []).extend((user, key) for key in keys)
     return tables
+
+
+def invoices(client_rows: list[dict[str, str]], seed: int = 1178) -> list[dict[str, str]]:
+    """Zero to three invoices per client: some clients have none, every invoice has a client."""
+    rng = random.Random(seed + 1)
+    rows = []
+    for client in client_rows:
+        for _ in range(rng.randint(0, 3)):
+            rows.append(
+                {
+                    "invoice_id": f"I{len(rows):04d}",
+                    "client_id": client["client_id"],
+                    "amount": f"{rng.randint(100, 99999) / 100:.2f}",
+                    "invoice_date": f"2026-{rng.randint(1, 12):02d}-{rng.randint(1, 28):02d}",
+                }
+            )
+    return rows
+
+
+def exchange_rates() -> list[dict[str, str]]:
+    """Public reference rows: every persona, the one with no grants included, sees all."""
+    return [
+        {"currency_code": currency, "rate_date": day, "rate": rate}
+        for currency, rate in (("USD", "0.920000"), ("GBP", "1.170000"))
+        for day in ("2026-01-01", "2026-01-02")
+    ]

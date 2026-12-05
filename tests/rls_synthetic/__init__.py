@@ -13,6 +13,10 @@ DAX, so two independent paths are compared on the same synthetic rows:
   not know, so a renderer change cannot slip past it.
 
 A leak is a row ``dax_eval`` shows and the oracle does not; over-blocking is the reverse.
-The same personas and data drive the dev Fabric run, where the engine replaces
-``dax_eval``.
+
+- ``fixtures``: the small acme and v5-hub bases the unit tests mutate.
+- ``rls_hub``: ``tests/scenarios/rls-hub``, the hub proven end to end, with its seeds and
+  the committed ``expected/<persona>.json``. The dev Fabric run deploys that hub, loads
+  those seeds and compares each persona's query results with those files; there the
+  engine replaces ``dax_eval``.
 """

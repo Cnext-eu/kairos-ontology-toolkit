@@ -1,0 +1,68 @@
+{
+  "entitlements": {
+    "entitlement_CityPermissions": [
+      [
+        "oid-wc",
+        "Hamburg"
+      ],
+      [
+        "oid-wc",
+        "Rotterdam"
+      ]
+    ],
+    "entitlement_CountryPermissions": [
+      [
+        "oid-wc",
+        "*"
+      ]
+    ]
+  },
+  "object_id": "oid-wc",
+  "persona": "wildcard-country",
+  "tables": {
+    "dim_client": [
+      "C000",
+      "C001",
+      "C006",
+      "C013",
+      "C023",
+      "C027",
+      "C030",
+      "C031",
+      "C036",
+      "C047",
+      "C051",
+      "C052",
+      "C055",
+      "C058"
+    ],
+    "fact_exchange_rate": [
+      "GBP|2026-01-01",
+      "GBP|2026-01-02",
+      "USD|2026-01-01",
+      "USD|2026-01-02"
+    ],
+    "fact_invoice": [
+      "I0007",
+      "I0008",
+      "I0009",
+      "I0034",
+      "I0039",
+      "I0040",
+      "I0041",
+      "I0047",
+      "I0048",
+      "I0049",
+      "I0050",
+      "I0051",
+      "I0052",
+      "I0072",
+      "I0073",
+      "I0074",
+      "I0078",
+      "I0079",
+      "I0082"
+    ]
+  },
+  "upn": "wc@example.test"
+}

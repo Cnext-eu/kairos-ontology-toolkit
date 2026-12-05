@@ -1,0 +1,52 @@
+@prefix src: <https://example.test/source/erp#> .
+@prefix kb: <https://kairos.cnext.eu/bronze#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+src:erp a kb:SourceSystem ; rdfs:label "erp" ;
+  kb:database "erp_raw" ; kb:schema "dbo" ; kb:connectionType "jdbc" .
+
+src:clients a kb:SourceTable ; kb:sourceSystem src:erp ;
+  kb:tableName "clients" ; kb:primaryKeyColumns "client_id" .
+src:client_id a kb:SourceColumn ; kb:sourceTable src:clients ;
+  kb:columnName "client_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:client_name a kb:SourceColumn ; kb:sourceTable src:clients ;
+  kb:columnName "client_name" ; kb:dataType "varchar(200)" ;
+  kb:nullable "true"^^xsd:boolean .
+src:client_country a kb:SourceColumn ; kb:sourceTable src:clients ;
+  kb:columnName "country" ; kb:dataType "varchar(10)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:client_city a kb:SourceColumn ; kb:sourceTable src:clients ;
+  kb:columnName "city" ; kb:dataType "varchar(100)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:client_type a kb:SourceColumn ; kb:sourceTable src:clients ;
+  kb:columnName "client_type" ; kb:dataType "varchar(20)" ;
+  kb:nullable "false"^^xsd:boolean .
+
+src:invoices a kb:SourceTable ; kb:sourceSystem src:erp ;
+  kb:tableName "invoices" ; kb:primaryKeyColumns "invoice_id" .
+src:invoice_id a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "invoice_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_client a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "client_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_amount a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "amount" ; kb:dataType "decimal(18,2)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_date a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "invoice_date" ; kb:dataType "date" ;
+  kb:nullable "false"^^xsd:boolean .
+
+src:exchange_rates a kb:SourceTable ; kb:sourceSystem src:erp ;
+  kb:tableName "exchange_rates" ; kb:primaryKeyColumns "currency_code, rate_date" .
+src:rate_currency a kb:SourceColumn ; kb:sourceTable src:exchange_rates ;
+  kb:columnName "currency_code" ; kb:dataType "char(3)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:rate_date a kb:SourceColumn ; kb:sourceTable src:exchange_rates ;
+  kb:columnName "rate_date" ; kb:dataType "date" ;
+  kb:nullable "false"^^xsd:boolean .
+src:rate_value a kb:SourceColumn ; kb:sourceTable src:exchange_rates ;
+  kb:columnName "rate" ; kb:dataType "decimal(18,6)" ;
+  kb:nullable "false"^^xsd:boolean .
