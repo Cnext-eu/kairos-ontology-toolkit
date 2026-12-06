@@ -5,8 +5,38 @@ All notable changes to the Kairos Ontology Toolkit are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Release status.** **5.31.0** is the latest GA release (2026-10-18). A minor release
-> that follows the reference-list work through a real hub (#1145, #1147, #1148):
+> **Release status.** **5.35.0** is the latest GA release (2026-12-06). A minor release
+> that adds row-level security to Gold products (DD-263), plus one `validate` fix:
+>
+> - **Row-level security from entitlement tables.** A product's policy lives in
+>   `model/security/<product>.ttl` and names its product with `kairos-ext:securesProduct`.
+>   `emit-gold` writes the role's row filters (wildcards, multi-valued lookups through a
+>   bridge, UPN or object ID) and ships each entitlement table as a hidden Direct Lake table.
+>   Coverage is proven on the whole product, and every finding is reported in one run.
+> - **`compile --emit` writes the entitlement tables as a dbt source**,
+>   `models/gold/security/_<product>_entitlements__sources.yml`, with warn-level tests for
+>   uniqueness, unknown keys and keys that differ only by case (#1181).
+> - **The DD-113 placeholder security terms are retired** and fail with
+>   `security.retired-term`; a security term in a domain's `-gold-ext.ttl` fails with
+>   `security.policy-in-domain-extension`. No hub used them.
+> - **`validate` no longer reports imported Fabric-layout Power BI exports as
+>   `[unimported]`** (#1184).
+>
+> **What to expect on the first run after upgrading from 5.34.0.** A hub that authors no
+> security emits the same Gold output as before. `compile --all --emit` adds the macro file
+> `kairos_security_tests.sql`; commit it. `update --upgrade` refreshes the dataplatform's
+> `KairosModelBpa` notebook (BPA profile version 4) and `CICD.md`. A hub that adopts
+> security follows `docs/toolkit/how-to/secure-a-gold-product.md`; its dataplatform must
+> then bind each entitlement source in `_sources.yml` before `validate-source-bindings`
+> passes.
+>
+> **Upgrading from 5.31.x?** Read the 5.32.0, 5.33.x and 5.34.0 entries below as well:
+> authored dbt tests are published with the contracted closure (DD-261), Gold products can
+> author report parameters and calculation groups (DD-262, BPA profile version 3), and the
+> BPA notebook pins Semantic Link Labs 0.18.1. Nothing in them blocks.
+>
+> **Upgrading from 5.30.0?** 5.31.0's first-run notes apply as well. It was a minor release
+> that followed the reference-list work through a real hub (#1145, #1147, #1148):
 >
 > - **New generated seeds go to `seeds/reference/`** (DD-260), unless the hub already keeps
 >   them at the seeds root. `export-reference-list` regenerates a seed in whatever folder it
@@ -363,6 +393,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CHANGELOG.md edit in a PR that does not bump __version__.
 -->
 ## [Unreleased]
+
+## [5.35.0] — 2026-12-06
+
+General availability of the 5.35 line: row-level security for Gold products (DD-263).
+Everything under `5.35.0rc1` below is part of this release. The entry in this section is what
+landed after rc1.
+
+### Fixed
+- **`validate` no longer reports imported Fabric-layout Power BI exports as `[unimported]`.**
+  An export staged in the Fabric git-integration layout
+  (`<Model>.SemanticModel/definition/model.tmdl`) was matched against its engineering pack
+  by the name `definition`, while `import-tmdl` names the pack `<Model>`. Every such export
+  therefore stayed `[unimported]` however often it was imported, and a lone `.pbip` pointer
+  failed the same way. The audit now names an export with the function `import-tmdl` uses
+  to name its pack, so the two cannot drift apart (#1184).
 
 ## [5.35.0rc1] — 2026-12-06
 
