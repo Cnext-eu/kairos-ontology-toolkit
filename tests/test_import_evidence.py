@@ -9,8 +9,11 @@ message — it is silence that reads identically whether the client sent nothing
 thirty documents to a directory no command looks in.
 """
 
+import pytest
+
 from kairos_ontology.core.import_evidence import (
     audit_import_evidence,
+    export_model_name,
     find_misplaced_documents,
     find_powerbi_exports,
 )
@@ -143,6 +146,74 @@ class TestAuditImportEvidence:
 
         assert report.findings == []
         assert report.powerbi_imported == 1
+
+    @staticmethod
+    def _fabric_layout(tmp_path):
+        """The Fabric git-integration layout: <Model>.SemanticModel/definition/."""
+        return _semantic_model(tmp_path / ".import" / "powerbi" / "Sales", "Sales")
+
+    @staticmethod
+    def _pack(hub, name):
+        (hub / "integration" / "discovery" / "bi" / f"{name}-engineering-pack.md").write_text(
+            f"# {name}", encoding="utf-8"
+        )
+
+    def test_a_fabric_layout_export_with_its_pack_is_imported(self, tmp_path):
+        """#1184: the model folder is `definition`; the pack is named after <Model>."""
+        hub = _hub(tmp_path)
+        self._fabric_layout(tmp_path)
+        self._pack(hub, "Sales")
+
+        report = audit_import_evidence(tmp_path, hub)
+
+        assert report.findings == []
+        assert (report.powerbi_total, report.powerbi_imported) == (1, 1)
+
+    def test_a_fabric_layout_export_without_its_pack_is_a_finding(self, tmp_path):
+        hub = _hub(tmp_path)
+        self._fabric_layout(tmp_path)
+        self._pack(hub, "definition")
+
+        report = audit_import_evidence(tmp_path, hub)
+
+        assert [f.kind for f in report.findings] == ["unimported"]
+        assert report.findings[0].path.endswith("Sales.SemanticModel/definition")
+
+    def test_a_flat_definition_folder_takes_its_parents_name(self, tmp_path):
+        hub = _hub(tmp_path)
+        folder = tmp_path / ".import" / "powerbi" / "Volume" / "definition"
+        folder.mkdir(parents=True)
+        (folder / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+        self._pack(hub, "Volume")
+
+        assert audit_import_evidence(tmp_path, hub).findings == []
+
+    @pytest.mark.parametrize("packed", [True, False])
+    def test_a_lone_pointer_is_matched_without_its_extension(self, tmp_path, packed):
+        hub = _hub(tmp_path)
+        staging = tmp_path / ".import" / "powerbi"
+        staging.mkdir()
+        (staging / "Orphan.pbip").write_text("{}", encoding="utf-8")
+        if packed:
+            self._pack(hub, "Orphan")
+
+        kinds = [f.kind for f in audit_import_evidence(tmp_path, hub).findings]
+
+        assert kinds == ([] if packed else ["unimported"])
+
+    def test_the_audit_names_exports_the_way_import_tmdl_names_packs(self, tmp_path):
+        """Producer and checker share one naming function, so they cannot drift."""
+        from kairos_ontology.core.tmdl_parser import model_name_for_definition_dir
+
+        fabric = _semantic_model(tmp_path, "Sales") / "definition"
+        flat = tmp_path / "Volume"
+        flat.mkdir()
+        (flat / "model.tmdl").write_text("model Model\n", encoding="utf-8")
+
+        for export in (fabric, flat):
+            assert export_model_name(export) == model_name_for_definition_dir(export)
+        assert export_model_name(fabric) == "Sales"
+        assert export_model_name(tmp_path / "Orphan.pbip") == "Orphan"
 
     def test_a_misplaced_document_is_a_finding_with_a_move_remediation(self, tmp_path):
         hub = _hub(tmp_path)
