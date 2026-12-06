@@ -39,8 +39,12 @@ filtering ORs the roles together: a wildcard on shipper then shows every client'
 ## 2. Author the policy
 
 Create `model/extensions/<domain>-security-ext.ttl` in **one** domain of the product. It is
-read with the domain's Gold extension, so a policy already in `<domain>-gold-ext.ttl` keeps
-working; a separate file lets you give security its own reviewers in `CODEOWNERS`:
+the only file security is read from: the policy, its entitlement tables and the ontology's
+`kairos-ext:securityPolicy` link all go here, and the domain's `<domain>-gold-ext.ttl` keeps
+defining the product itself (tables, measures, calendar). Security written in the Gold
+extension fails with `security.policy-in-gold-extension` (see "Retired: security in the Gold
+extension" below). The separate file lets you give security its own reviewers in
+`CODEOWNERS`:
 
 ```text
 model/extensions/*-security-ext.ttl  @your-org/data-security
@@ -126,7 +130,7 @@ gold:
 ```
 
 For a product you did not declare in `kairos.yaml` (one domain on its own), put the reason on
-that domain's ontology, in its Gold or security extension:
+that domain's ontology, in its security extension:
 
 ```turtle
 <https://example.test/ontology/reference> kairos-ext:securityNotRequired
@@ -257,11 +261,32 @@ The common ones:
 | `security.unknown-target-column` | the target names a table or column the product does not emit; check `goldTableName` and the column name |
 | `security.surrogate-target` | target the business-key column, not `<x>_sk` |
 | `security.key-type-mismatch` | set `entitlementKeyType "integer"` or target a text column |
-| `security.double-rls` | a table has both a placeholder `securityBinding ... :RLS` and an entitlement filter; remove the binding |
+| `security.policy-in-gold-extension` | move the policy, its `securityPolicy` link and any `securityNotRequired` from `<domain>-gold-ext.ttl` to `<domain>-security-ext.ttl` |
+| `security.retired-term` | remove `entitlementSource`, `identityMapping`, `filterDirection` and `securityBinding` (see below) |
+| `security.entitlement-table-missing` | a policy needs at least one `entitlementTable`; with none, record a waiver instead |
 | `security.unlinked-policy` | add `<ontology IRI> kairos-ext:securityPolicy <policy>` |
 | `security.uncovered-table` | target the fact, or a dimension related to it by an active relationship, in the entitlement table the message names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
 | `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
 | `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
+
+## Retired: security in the Gold extension
+
+Before DD-263 a `SecurityPolicy` could sit in `<domain>-gold-ext.ttl` and render static
+placeholders: `securityBinding "Table.column=Role:RLS"` gave a role that sees nothing
+(`FALSE()`), `":OLS"` hid a column from a role, and `entitlementSource`, `identityMapping` and
+`filterDirection` were free text. That form is **deprecated and no longer read**. `compile` and
+`emit-gold` refuse it rather than drop it, so a product never ships without the filter you
+meant it to have:
+
+| Found | Code | Do |
+|---|---|---|
+| any security term in `<domain>-gold-ext.ttl` | `security.policy-in-gold-extension` | move it to `<domain>-security-ext.ttl` |
+| `entitlementSource`, `identityMapping`, `filterDirection`, `securityBinding` | `security.retired-term` | delete them; declare entitlement tables and an `identityExpression` |
+| a policy with no entitlement table | `security.entitlement-table-missing` | declare one, or record a waiver |
+
+There is no object-level security any more. To keep a column out of the semantic model, exclude
+it from Gold with `kairos-ext:goldExcludeColumn "Table.column"`; to give one audience columns
+another must not see, publish a separate Gold product.
 
 ## Where it lives in a hub (after `kairos-ontology update --upgrade`)
 
@@ -271,7 +296,7 @@ An upgrade never creates security files. To adopt row-level security in an exist
 |---|---|
 | The policy, entitlement tables, targets, public facts | `model/extensions/<domain>-security-ext.ttl`, in one domain of the product |
 | Turn on "every product must declare" | `kairos.yaml`: `gold.security: required` (the first `*-security-ext.ttl` turns it on too) |
-| A product's waiver | `kairos.yaml`: `gold.products[].security: {required: false, reason: ...}`, or `kairos-ext:securityNotRequired` on one domain's ontology |
+| A product's waiver | `kairos.yaml`: `gold.products[].security: {required: false, reason: ...}`, or `kairos-ext:securityNotRequired` on one domain's ontology, in its security extension |
 | Reviewers | `CODEOWNERS`: `model/extensions/*-security-ext.ttl` |
 
 `kairos-ontology next` (and the `kairos-diagnose-status` skill) reports per domain whether the

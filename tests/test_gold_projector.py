@@ -105,8 +105,10 @@ def _generate(
     )
 
 
-# Databricks Gold is capability-gated: Power BI security and TMDL are downstream of
-# Databricks SQL, so both deviations must be approved before the product projects.
+# Databricks Gold is capability-gated: Power BI TMDL (and, for a product with a security
+# extension, security) is downstream of Databricks SQL, so each deviation must be approved
+# before the product projects. The acme client authors no security, so only the TMDL one
+# applies here; tests/test_gold_security_dynamic.py covers the security one.
 _DATABRICKS_DEVIATIONS = """
 acme:DatabricksTmdlDeviation a kairos-ext:Deviation ;
     kairos-ext:adapterName "databricks" ;
@@ -688,32 +690,12 @@ def test_calendar_bounds_and_role_bindings_are_validated(tmp_path: Path):
         )
 
 
-def test_complete_security_is_fail_closed_and_perspectives_are_navigation_only(
-    client_gold,
-):
+def test_perspectives_are_navigation_only_and_no_security_means_no_roles(client_gold):
+    """Row-level security is authored in a security extension (DD-263); acme has none."""
     report = _report(client_gold, "client")
-    assert report["security"]["fail_closed"] is True
-    assert report["security"]["positive_tests"]
-    assert report["security"]["negative_tests"]
-    assert report["security"]["test_evidence"]
-    roles = client_gold["client/Client.SemanticModel/definition/roles/security.tmdl"]
-    assert "filterExpression: FALSE()" in roles
-    assert "\t\tcolumnPermission email\n\t\t\tmetadataPermission: none" in roles
-    assert "metadataPermission: none" in roles
+    assert report["security"] is None
+    assert not [path for path in client_gold if path.endswith("roles/security.tmdl")]
     assert all(perspective["security_boundary"] is False for perspective in report["perspectives"])
-
-
-@pytest.mark.parametrize(
-    "line",
-    (
-        '    kairos-ext:negativeSecurityTest "unauthorized-client-reader" ;\n',
-        '    kairos-ext:securityTestEvidence "security-run:client-access-v1" ;\n',
-    ),
-)
-def test_incomplete_security_blocks_projection(tmp_path: Path, line: str):
-    text = _gold_text("client").replace(line, "", 1)
-    with pytest.raises(ValueError):
-        _generate("client", gold_path=_write_gold(tmp_path, "client", text))
 
 
 def test_databricks_requires_declared_downstream_powerbi_deviations(tmp_path: Path):
@@ -728,7 +710,7 @@ def test_databricks_requires_declared_downstream_powerbi_deviations(tmp_path: Pa
     )
     report = _report(artifacts, "client")
     assert report["adapter"]["semantic_mode"] == "directQuery"
-    assert len(report["adapter"]["approved_deviations"]) == 2
+    assert len(report["adapter"]["approved_deviations"]) == 1
     ddl = artifacts["client/client-gold-ddl.sql"]
     assert "USING DELTA" in ddl
     # An approved deviation only permits the directQuery TMDL; it must still be a

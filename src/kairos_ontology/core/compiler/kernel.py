@@ -144,10 +144,10 @@ def _gold_stage_file(hub_root: str | Path, domain: str, code: str) -> Path:
     """The file an author edits to fix a Gold-stage diagnostic.
 
     A ``security.*`` finding points at the security overlay when the domain has one
-    (DD-263); everything else, and security in a hub without an overlay, at the Gold
-    extension, as before.
+    (DD-263); everything else, security in a hub without an overlay, and security left
+    in the Gold extension, at the Gold extension.
     """
-    if code.startswith("security."):
+    if code.startswith("security.") and code != "security.policy-in-gold-extension":
         overlay = security_extension_path(hub_root, domain)
         if overlay.is_file():
             return overlay

@@ -1,20 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Normalize a bound security fact into an effective, fail-closed security policy.
+"""Normalize a bound security fact into an effective, fail-closed security policy (DD-263).
 
-A policy without entitlement tables is the DD-113 placeholder and is normalized exactly
-as before. A policy with entitlement tables is a DD-263 dynamic policy: the placeholder's
-free-text fields become optional, and ``identityExpression`` becomes required.
+Every policy generates its row filters from entitlement tables, so it needs at least one
+``entitlementTable`` and an ``identityExpression``. The DD-113 placeholder terms
+(``entitlementSource``, ``identityMapping``, ``filterDirection``, ``securityBinding``)
+are refused with ``security.retired-term``.
 """
 
 from __future__ import annotations
 
 import re
 
-from ..policy_common import PolicyNormalizationError, _bool, _default, _text, _texts
+from ..policy_common import PolicyNormalizationError, _bool, _texts
 from ..policy_specs import (
     AuthoredValuesFact,
-    EffectiveValue,
     EntitlementKeyType,
     EntitlementLookupSpec,
     EntitlementTableFact,
@@ -26,8 +26,7 @@ from ..policy_specs import (
     SecurityPolicySpec,
 )
 
-_RULE = "DD-113-security"
-_DYNAMIC_RULE = "DD-263-security"
+_RULE = "DD-263-security"
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _QUALIFIED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -58,7 +57,7 @@ def _public_tables(fact: SecurityFact) -> tuple[tuple[str, str], ...]:
 
 
 def _fail(code: str, message: str, resource_uri: str) -> PolicyNormalizationError:
-    return PolicyNormalizationError(code, message, rule_id=_DYNAMIC_RULE, resource_uri=resource_uri)
+    return PolicyNormalizationError(code, message, rule_id=_RULE, resource_uri=resource_uri)
 
 
 def _values(fact: AuthoredValuesFact | None) -> tuple[str, ...]:
@@ -72,13 +71,6 @@ def _one(fact: AuthoredValuesFact | None, label: str, resource_uri: str, code: s
     if len(values) != 1:
         raise _fail(code, f"{label} needs exactly one value, found {list(values)!r}", resource_uri)
     return values[0]
-
-
-def _optional_text(fact: AuthoredValuesFact, label: str, *, dynamic: bool) -> EffectiveValue[str]:
-    """The placeholder's free-text fields: required without entitlement tables."""
-    if dynamic and not _values(fact):
-        return _default("", _DYNAMIC_RULE, f"No {label} was authored; DD-263 does not need one.")
-    return _text(fact, label, _RULE)
 
 
 def _identifier(value: str, label: str, resource_uri: str) -> str:
@@ -212,22 +204,12 @@ def _normalize_table(fact: EntitlementTableFact) -> EntitlementTableSpec:
     )
 
 
-def _identity(fact: SecurityFact, *, dynamic: bool) -> IdentityExpression | None:
+def _identity(fact: SecurityFact) -> IdentityExpression:
     values = _values(fact.identity_expression)
-    if not dynamic:
-        if values:
-            raise _fail(
-                "security.entitlement-table-missing",
-                "identityExpression is set but the policy declares no entitlementTable, "
-                "so no dynamic filter would be generated",
-                fact.resource_uri,
-            )
-        return None
     if not values:
         raise _fail(
             "security.identity-expression-missing",
-            "a policy with entitlement tables needs identityExpression "
-            "(upn, objectId or upnOrObjectId)",
+            "a security policy needs identityExpression (upn, objectId or upnOrObjectId)",
             fact.resource_uri,
         )
     if len(values) > 1:
@@ -246,21 +228,42 @@ def _identity(fact: SecurityFact, *, dynamic: bool) -> IdentityExpression | None
         ) from None
 
 
-def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
-    fail_closed = _bool(
-        fact.fail_closed,
-        "security fail-closed flag",
-        _RULE,
+def _refuse_retired(fact: SecurityFact) -> None:
+    """The DD-113 placeholder terms: refused, so a hub that still has them is told how."""
+    if not fact.retired_terms:
+        return
+    raise _fail(
+        "security.retired-term",
+        (
+            f"{', '.join(fact.retired_terms)} belong to the retired placeholder policy and "
+            "are no longer read. Remove them; a policy filters rows from entitlement tables "
+            "(entitlementTable, identityExpression). To keep a column from a role, exclude "
+            "it from Gold (goldExcludeColumn) or publish it in a separate product"
+        ),
+        fact.resource_uri,
     )
+
+
+def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
+    _refuse_retired(fact)
+    fail_closed = _bool(fact.fail_closed, "security fail-closed flag", _RULE)
     if not fail_closed.value:
-        raise PolicyNormalizationError(
+        raise _fail(
             "security.not-fail-closed",
-            "RLS/OLS security policy must set failClosed true",
-            rule_id=_RULE,
-            resource_uri=fact.resource_uri,
+            "a security policy must set failClosed true",
+            fact.resource_uri,
         )
-    dynamic = bool(fact.entitlement_tables)
-    identity = _identity(fact, dynamic=dynamic)
+    if not fact.entitlement_tables:
+        raise _fail(
+            "security.entitlement-table-missing",
+            (
+                "a security policy declares no entitlementTable, so no row filter would be "
+                "generated; add one, or record why the product needs no security "
+                "(securityNotRequired)"
+            ),
+            fact.resource_uri,
+        )
+    identity = _identity(fact)
     tables = tuple(_normalize_table(item) for item in fact.entitlement_tables)
     locations = [f"{item.schema}.{item.table_name}".casefold() for item in tables]
     if len(set(locations)) != len(locations):
@@ -278,73 +281,59 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
         )
     result = SecurityPolicySpec(
         resource_uri=fact.resource_uri,
-        entitlement_source=_optional_text(
-            fact.entitlement_source, "security entitlement source", dynamic=dynamic
-        ),
-        identity_mapping=_optional_text(
-            fact.identity_mapping, "security identity mapping", dynamic=dynamic
-        ),
-        role_policies=_texts(
-            fact.role_policies,
-            "security role policies",
-            _RULE,
-        ),
-        filter_direction=_optional_text(
-            fact.filter_direction, "security filter direction", dynamic=dynamic
-        ),
-        bindings=_texts(
-            fact.bindings if _values(fact.bindings) or not dynamic else None,
-            "security bindings",
-            _RULE,
-            required=not dynamic,
-        ),
-        positive_tests=_texts(
-            fact.positive_tests,
-            "positive security tests",
-            _RULE,
-        ),
-        negative_tests=_texts(
-            fact.negative_tests,
-            "negative security tests",
-            _RULE,
-        ),
-        test_evidence=_texts(
-            fact.test_evidence,
-            "security test evidence",
-            _RULE,
-        ),
+        role_policies=_texts(fact.role_policies, "security role policies", _RULE),
+        positive_tests=_texts(fact.positive_tests, "positive security tests", _RULE),
+        negative_tests=_texts(fact.negative_tests, "negative security tests", _RULE),
+        test_evidence=_texts(fact.test_evidence, "security test evidence", _RULE),
         fail_closed=fail_closed,
         identity_expression=identity,
-        wildcard=wildcard_values[0] if wildcard_values else "*",
         entitlement_tables=tables,
+        wildcard=wildcard_values[0] if wildcard_values else "*",
         protected_tables=tuple(sorted(set(_values(fact.protected_tables)))),
         public_tables=_public_tables(fact),
     )
     if not result.test_evidence.value:
-        raise PolicyNormalizationError(
+        raise _fail(
             "security.test-evidence-missing",
             "security policy requires positive/negative test evidence",
-            rule_id=_RULE,
-            resource_uri=fact.resource_uri,
+            fact.resource_uri,
         )
     return result
 
 
-def check_security_linked(linked: SecurityFact | None, policies: tuple) -> None:
-    """Refuse a dynamic policy that no domain ontology links (DD-263).
+def check_security_placement(misplaced: tuple[str, ...], ontology_uri: str) -> None:
+    """Refuse security authored in ``<domain>-gold-ext.ttl`` (DD-263).
 
-    A policy only applies through ``kairos-ext:securityPolicy`` on the ontology. An
-    unlinked placeholder renders nothing and stays tolerated (pre-DD-263 behaviour), but
-    an unlinked policy with entitlement tables means the author expects row filtering
-    that would silently never be generated.
+    Security is read only from ``<domain>-security-ext.ttl``. A policy left in the Gold
+    extension would otherwise be dropped without a word, and the product would ship with
+    no row filter.
+    """
+    if not misplaced:
+        return
+    raise _fail(
+        "security.policy-in-gold-extension",
+        (
+            f"the Gold extension authors security ({', '.join(misplaced)}), which is read "
+            "only from <domain>-security-ext.ttl. Move the policy, its links and any "
+            "securityNotRequired there"
+        ),
+        ontology_uri,
+    )
+
+
+def check_security_linked(linked: SecurityFact | None, policies: tuple) -> None:
+    """Refuse a policy that no domain ontology links (DD-263).
+
+    A policy only applies through ``kairos-ext:securityPolicy`` on the ontology; an
+    unlinked one means the author expects row filtering that would never be generated.
     """
     if linked is not None:
         return
     for policy in policies:
-        if isinstance(policy, SecurityFact) and policy.entitlement_tables:
+        if isinstance(policy, SecurityFact):
             raise _fail(
                 "security.unlinked-policy",
-                "this security policy declares entitlement tables but no ontology links it "
-                "with kairos-ext:securityPolicy, so no role would be generated",
+                "this security policy is not linked from the ontology with "
+                "kairos-ext:securityPolicy, so no role would be generated",
                 policy.resource_uri,
             )

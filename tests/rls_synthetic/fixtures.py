@@ -4,8 +4,9 @@
 
 Two small bases, each mutated per test:
 
-- the acme ``client`` gold extension (``tests/scenarios/acme-hub``), with its placeholder
-  policy swapped for a dynamic one: :func:`client_policy`, :func:`with_policy`;
+- the acme ``client`` gold extension (``tests/scenarios/acme-hub``), with a
+  ``client-security-ext.ttl`` written beside it: :func:`client_policy`,
+  :func:`write_client`, :func:`with_policy`;
 - a copy of ``tests/scenarios/v5-hub`` with a ``party`` Gold product and, optionally, a
   ``party-security-ext.ttl`` overlay: :func:`party_hub`.
 
@@ -15,7 +16,6 @@ Test modules import from here, never from each other.
 
 from __future__ import annotations
 
-import re
 import shutil
 from pathlib import Path
 
@@ -32,11 +32,14 @@ TABLES = "client/Client.SemanticModel/definition/tables"
 MODEL = "client/Client.SemanticModel/definition/model.tmdl"
 REPORT = "client/client-gold-product.json"
 
-#: The acme placeholder policy, replaced whole by :func:`with_policy`.
-POLICY = re.compile(
-    r"acme:ClientSecurity a kairos-ext:SecurityPolicy ;.*?kairos-ext:failClosed true \.\n",
-    re.DOTALL,
-)
+#: Prefixes and the ontology's link to ``acme:ClientSecurity``, the head of every
+#: ``client-security-ext.ttl`` :func:`with_policy` writes.
+SECURITY_HEADER = """@prefix acme: <https://acme.example/ontology/client#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+
+<https://acme.example/ontology/client> kairos-ext:securityPolicy acme:ClientSecurity .
+
+"""
 
 
 def policy_block(
@@ -71,10 +74,18 @@ acme:{name} a kairos-ext:EntitlementTable ;
 
 
 def with_policy(block: str) -> str:
-    """The acme ``client`` gold extension with its placeholder policy replaced by *block*."""
-    text = _gold_text("client")
-    assert POLICY.search(text)
-    return POLICY.sub(lambda _m: block, text, count=1)
+    """A ``client-security-ext.ttl`` linking and declaring *block*."""
+    return SECURITY_HEADER + block
+
+
+def write_client(tmp_path: Path, security: str, *, gold: str | None = None) -> Path:
+    """Write ``client-security-ext.ttl`` (*security*) beside a ``client-gold-ext.ttl``.
+
+    The gold extension is the acme one unless *gold* is given. Returns its path, which is
+    what ``_generate(gold_path=...)`` takes; the security extension next to it is read.
+    """
+    (tmp_path / "client-security-ext.ttl").write_text(security, encoding="utf-8")
+    return _write_gold(tmp_path, "client", _gold_text("client") if gold is None else gold)
 
 
 def client_policy(
@@ -85,11 +96,11 @@ def client_policy(
     table_extra: str = "",
     target: str = 'kairos-ext:targetColumn "Client.country"',
 ) -> Path:
-    """Write a ``client-gold-ext.ttl`` with one dynamic policy on ``CountryPermissions``."""
+    """The acme ``client`` product with one policy on ``CountryPermissions``."""
     block = policy_block(identity=identity, extra=extra) + entitlement_ttl(
         "CountryPermissions", "country_reference", target, extra=table_extra
     )
-    return _write_gold(tmp_path, "client", with_policy(block))
+    return write_client(tmp_path, with_policy(block))
 
 
 # --- v5-hub `party` product -----------------------------------------------------------

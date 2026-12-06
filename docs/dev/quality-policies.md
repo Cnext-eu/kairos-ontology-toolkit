@@ -344,38 +344,39 @@ Produces `MeasureSpec`.
 - Plus `weekPattern`, `locale`, `holidaySource`, `timeZone`, `periodClosure`, and
   `rolePlayingDates`. Produces `CalendarProfileSpec`.
 
-### 4.4 Security RLS/OLS — DD-113
+### 4.4 Row-level security — DD-263
 
-`_normalize_security` validates row-/object-level security:
+Security is read only from `<domain>-security-ext.ttl`. `normalize_security` validates the
+policy:
 
 - **`failClosed` must be true** (`security.not-fail-closed`) — a permissive security policy is
   rejected outright.
 - Positive **and** negative test evidence is required (`security.test-evidence-missing`).
-- Plus `rolePolicies`; `entitlementSource`, `identityMapping`, `filterDirection` and `bindings`
-  are optional since DD-263. Produces `SecurityPolicySpec`.
-- `security.invalid-binding`, `security.unknown-role`, `security.missing-column-binding`: a
-  `securityBinding` must be `Table.column=Role:RLS|OLS` on a declared role and an emitted column.
+- `security.policy-in-gold-extension`: a security term (`securityPolicy`, `SecurityPolicy`,
+  `securityNotRequired`, …) in `<domain>-gold-ext.ttl`; the diagnostic points at that file.
+- `security.retired-term`: the DD-113 placeholder terms `entitlementSource`,
+  `identityMapping`, `filterDirection` or `securityBinding` (static `RLS`/`OLS` bindings) on a
+  policy. They are no longer read. Produces `SecurityPolicySpec`.
 
 **Dynamic row-level security (DD-263)**, normalized in `gold_security/security_normalize.py` and
 checked against the shaped product in `security_shape.py`. All block:
 
 | Code | Raised when |
 |---|---|
-| `security.identity-expression-missing` / `-unknown` | entitlement tables without an `identityExpression`, or a value outside `upn`, `objectId`, `upnOrObjectId` |
-| `security.entitlement-table-missing` | an `identityExpression` with no entitlement table |
+| `security.identity-expression-missing` / `-unknown` | a policy without an `identityExpression`, or a value outside `upn`, `objectId`, `upnOrObjectId` |
+| `security.entitlement-table-missing` | a policy with no entitlement table |
 | `security.invalid-entitlement-table` | a missing or non-identifier schema/table/column, an unknown key type, or user column = key column |
 | `security.duplicate-entitlement-table` | two entitlement tables with the same schema and name |
 | `security.entitlement-target-missing` | an entitlement table with no target |
 | `security.invalid-target` | a target column not `Table.column`, columns on two tables, or one table targeted twice |
 | `security.invalid-lookup` | an incomplete lookup, or a condition value without a condition column |
 | `security.invalid-wildcard` | more than one `entitlementWildcard` |
-| `security.unlinked-policy` | a policy with entitlement tables that no ontology links with `securityPolicy` |
+| `security.unlinked-policy` | a policy that no ontology links with `securityPolicy` |
 | `security.unknown-target-column` | a target table or column not emitted in the product (deferred on a single-domain compile) |
 | `security.surrogate-target` | a target is a surrogate or generated join key |
 | `security.key-type-mismatch` | the key type does not match a target column's type |
 | `security.lookup-column-unknown` | the lookup table is not in the product, or a lookup column is not on it |
 | `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
-| `security.double-rls` | one table has both a legacy `:RLS` binding and an entitlement filter |
 | `security.invalid-public-table` | a `securityPublicTable` without `"<table>: <reason>"`, naming no table, a dimension, a table also targeted, or a table twice |
 | `security.unknown-protected-table` | a `securityProtectedTable` names no Gold table, or names a fact or bridge |
 
@@ -390,7 +391,6 @@ failure there is an error that fails the compile, unlike the advisory shape prac
 | `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |
 | `security.product-undeclared` | the hub enabled security (`gold.security: required` or a `*-security-ext.ttl`) and the product has neither a policy nor a waiver |
 | `security.conflicting-declaration` | a product has a policy and a waiver, or `securityNotRequired` in several of its domains |
-| `security.mixed-rls-ols-roles` (warning) | the policy has several roles and one carries OLS: a member of two roles gets a Power BI error |
 
 ---
 

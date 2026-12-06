@@ -1994,26 +1994,12 @@ def gold_product_report(
         "security": (
             {
                 "fail_closed": spec.security.fail_closed,
-                "entitlement_source": spec.security.entitlement_source,
-                "identity_mapping": spec.security.identity_mapping,
                 "roles": list(spec.security.roles),
-                "filter_direction": spec.security.filter_direction,
-                "bindings": [
-                    {
-                        "table": binding.table_name,
-                        "column": binding.column_name,
-                        "role": binding.role_name,
-                        "kind": binding.kind.value,
-                    }
-                    for binding in spec.security.bindings
-                ],
                 "positive_tests": list(spec.security.positive_tests),
                 "negative_tests": list(spec.security.negative_tests),
                 "test_evidence": list(spec.security.test_evidence),
                 "runtime_enforcement_claimed": False,
-                # DD-263 keys only for a dynamic policy, so a placeholder's report keeps
-                # exactly its bytes.
-                **(security_report(spec.security) if spec.security.entitlement_tables else {}),
+                **security_report(spec.security),
             }
             if spec.security is not None
             else None

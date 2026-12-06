@@ -20,8 +20,6 @@ from kairos_ontology.core.projections.dbt.gold_specs import (
     GoldEntitlementTargetSpec,
     GoldMeasureSpec,
     GoldRelationshipSpec,
-    GoldSecurityBindingSpec,
-    GoldSecurityKind,
     GoldSecuritySpec,
 )
 from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole, MeasureLifecycle
@@ -61,15 +59,10 @@ def _security(
     *entitlements: GoldEntitlementTableSpec,
     protected: tuple[str, ...] = (),
     roles: tuple[str, ...] = ("Reader",),
-    bindings: tuple[GoldSecurityBindingSpec, ...] = (),
 ) -> GoldSecuritySpec:
     return GoldSecuritySpec(
         resource_uri="urn:test#Security",
-        entitlement_source="",
-        identity_mapping="",
         roles=roles,
-        filter_direction="",
-        bindings=bindings,
         positive_tests=("p",),
         negative_tests=("n",),
         test_evidence=("e",),
@@ -196,29 +189,6 @@ def test_userelationship_between_public_tables_is_allowed():
         "CALCULATE ( 1, USERELATIONSHIP ( dim_country[d2], dim_date[dim_date_sk] ) )"
     )
     assert check_security_coverage(security, tables, edges, (measure,)) == ()
-
-
-def test_mixed_rls_and_ols_roles_warn():
-    security = _security(
-        _entitlement("CustomerPermissions", ("fact_job", ("client_code",))),
-        roles=("Reader", "Restricted"),
-        bindings=(
-            GoldSecurityBindingSpec(
-                table_name="dim_customer",
-                column_name="email",
-                role_name="Restricted",
-                kind=GoldSecurityKind.OLS,
-            ),
-        ),
-    )
-    (warning,) = check_security_coverage(security, TABLES, EDGES, ())
-    assert warning.code == "security.mixed-rls-ols-roles"
-    assert "Restricted" in warning.message
-
-
-def test_placeholder_policy_is_not_checked():
-    security = _security()
-    assert check_security_coverage(security, (FACT,), (), ()) == ()
 
 
 def test_protected_dimension_needs_only_one_entitlement_table():

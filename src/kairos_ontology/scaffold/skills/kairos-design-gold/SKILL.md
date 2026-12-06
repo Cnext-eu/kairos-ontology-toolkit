@@ -129,11 +129,12 @@ business semantics.
   Author `kairos-ext:goldHideColumn "Table.column"` only for a business-looking column this
   product should not browse; it hides, and the column keeps its relationships and DAX.
   `kairos-ext:goldExcludeColumn` (DD-217) removes a column from the product entirely, and
-  `kairos-ext:securityPolicy` is the access-control tool. Both column terms are fail-closed:
-  a value naming no emitted column blocks the compile.
-- Generate RLS/OLS only from a complete fail-closed security policy: real row filters from
-  entitlement tables (see "Row-level security" below), OLS from emitted-column bindings.
-  Who is entitled to what, and role membership, remain downstream responsibilities.
+  row-level security controls which rows a user sees. Both column terms are fail-closed:
+  a value naming no emitted column blocks the compile. There is no per-role column hiding
+  (object-level security); exclude the column, or publish a separate product.
+- Generate row-level security only from a complete fail-closed policy with entitlement
+  tables (see "Row-level security" below). Who is entitled to what, and role membership,
+  remain downstream responsibilities.
 - Keep platform-specific behavior inside supported Fabric/Databricks capability contracts.
 - Environment IDs belong to the dataplatform, not the hub (DD-255). Leave
   `gold.databricks_connection` (`directQuery` on `databricks`) and
@@ -188,7 +189,11 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
   grant sees (nothing).
 - Author the policy in `model/extensions/<domain>-security-ext.ttl` in one domain of the
   product, linked from the ontology with `kairos-ext:securityPolicy`. Template:
-  `security-ext.ttl.template` in the toolkit scaffold.
+  `security-ext.ttl.template` in the toolkit scaffold. That file is the only place security
+  is read from: never write a policy, its link or `securityNotRequired` in
+  `<domain>-gold-ext.ttl` (`security.policy-in-gold-extension`), and never use the retired
+  `entitlementSource`, `identityMapping`, `filterDirection` or `securityBinding`
+  (`security.retired-term`).
 - Target **role-specific business-key columns** (`Job.local_client_code`), never surrogate keys
   (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
   its bridge with a role condition. Never propose bidirectional security filtering on a role

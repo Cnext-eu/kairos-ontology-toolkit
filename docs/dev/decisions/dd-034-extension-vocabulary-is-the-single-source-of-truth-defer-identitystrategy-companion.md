@@ -134,21 +134,22 @@ The only implemented profile is `dimensional-powerbi-v1`.
 | `measureDataType`, `measureFormatString`, `measureFolder` | string | Semantic result and display contract |
 | `measureOwnerRole`, `measureValidationTest`, `measureValidationEvidence` | string | Approval/test evidence |
 | Calendar fields | mixed | Bounds, fiscal/week, locale, holiday, time zone, closure, role dates, approval |
-| Security fields | mixed | Roles/direction/bindings/tests/evidence, fail closed |
+| Security fields | mixed | Roles, tests, evidence, fail closed; authored in the security extension (4d) |
 
 ### 4d. Dynamic row-level security (DD-263)
 
-Authored on a `SecurityPolicy`, preferably in the optional `<domain>-security-ext.ttl` overlay.
-`entitlementSource`, `identityMapping`, `filterDirection` and `securityBinding` are optional.
+Authored on a `SecurityPolicy`, only in the optional `<domain>-security-ext.ttl`; security terms
+in a Gold extension are refused. `entitlementSource`, `identityMapping`, `filterDirection` and
+`securityBinding` are retired (`owl:deprecated`, refused with `security.retired-term`).
 
 | Annotation | Range | Purpose |
 |---|---|---|
-| `identityExpression` | string | `upn` (`USERPRINCIPALNAME()`), `objectId` (`USEROBJECTID()`) or `upnOrObjectId`; required with entitlement tables |
+| `identityExpression` | string | `upn` (`USERPRINCIPALNAME()`), `objectId` (`USEROBJECTID()`) or `upnOrObjectId`; required |
 | `entitlementWildcard` | string | Key value granting every row (string keys only); default `*` |
-| `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables) |
+| `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables); at least one |
 | `securityProtectedTable` | string | A dimension that must be secured too; dimensions are public by default, facts and bridges never are |
 | `securityPublicTable` | string | `"<table>: <reason>"`: a fact or bridge exempt from the coverage proof; listed in the product report |
-| `securityNotRequired` | string | On the domain ontology: why its product needs no policy once the hub enables security; one domain per product |
+| `securityNotRequired` | string | On the domain ontology, in its security extension: why its product needs no policy once the hub enables security; one domain per product |
 
 On an `EntitlementTable`:
 

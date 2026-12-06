@@ -699,8 +699,6 @@ def render_project(
                 else "not-applicable"
                 if shaped.policy.gold.security is None
                 else "dynamic"
-                if shaped.policy.gold.security.entitlement_tables
-                else "ready"
             ),
             "calendar": (
                 "not-applicable"

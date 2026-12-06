@@ -769,11 +769,7 @@ def _entitlement_catalog(project_root: Path) -> None:
 
     security = GoldSecuritySpec(
         resource_uri="urn:test#Security",
-        entitlement_source="",
-        identity_mapping="",
         roles=("Reader",),
-        filter_direction="",
-        bindings=(),
         positive_tests=("p",),
         negative_tests=("n",),
         test_evidence=("e",),

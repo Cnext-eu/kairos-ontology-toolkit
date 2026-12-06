@@ -210,8 +210,8 @@ Set these up once per target before the first deploy (DD-239):
 - **Viewer access (SSO):** the model reads OneLake with each viewer's identity, so report users
   need read access on the Warehouse, not only on the model or report.
 - **Row-level security:** roles ship inside the model and are replaced on every deploy, so never
-  edit a role in the service. A policy with entitlement tables (DD-263) ships real filters;
-  one without them ships a fail-closed `FALSE()` placeholder. Roles have no members: assign
+  edit a role in the service. A policy ships real filters generated from entitlement tables
+  (DD-263). Roles have no members: assign
   users or groups to each role after the first deploy. Workspace Admins, Members and
   Contributors bypass RLS, so test it as a Viewer. See "Entitlement tables" below.
 

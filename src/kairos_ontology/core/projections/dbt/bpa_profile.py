@@ -265,9 +265,9 @@ PROFILE: tuple[RuleProfile, ...] = (
         "c9cb02337da4",
         _d(
             _BC,
-            "Emitted RLS filters are either the fail-closed FALSE() placeholder or the DD-263 "
-            "entitlement pattern (CALCULATETABLE, VALUES, IN, TREATAS over business keys); "
-            "the emitter never string-manipulates a key in a filter.",
+            "Emitted RLS filters follow the DD-263 entitlement pattern (CALCULATETABLE, "
+            "VALUES, IN, TREATAS over business keys); the emitter never string-manipulates a "
+            "key in a filter.",
         ),
     ),
     _rule(

@@ -2,12 +2,10 @@
 # Copyright 2026 Cnext.eu
 """Render a shaped security policy as TMDL roles and hidden security tables.
 
-A policy without entitlement tables renders exactly as before DD-263: one deny-all
-``FALSE()`` table permission per RLS binding. With entitlement tables (DD-263) every role
-carries, for each filtered Gold table, one filter that ANDs a lookup per entitlement
-table, plus a filter on each entitlement table that keeps only the user's own rows --
-hidden is not secured, and a user with Build access could otherwise read everyone's
-grants.
+Every role carries, for each filtered Gold table, one filter that ANDs a lookup per
+entitlement table (DD-263), plus a filter on each entitlement table that keeps only the
+user's own rows -- hidden is not secured, and a user with Build access could otherwise
+read everyone's grants.
 """
 
 from __future__ import annotations
@@ -19,7 +17,6 @@ from ..gold_specs import (
     GoldEntitlementTableSpec,
     GoldEntitlementTargetSpec,
     GoldPhysicalPlan,
-    GoldSecurityKind,
     GoldSecuritySpec,
 )
 from ..gold_tmdl import _dax_column, _dax_string, _entity_partition, _guid
@@ -149,50 +146,21 @@ def _refuse_deferred(spec: DimensionalGoldSpec) -> None:
         )
 
 
-def _role_permissions(security: GoldSecuritySpec, role: str, filters: dict[str, str]) -> list[str]:
-    """One ``tablePermission`` per table, with its OLS ``columnPermission``s nested inside.
+def _role_permissions(security: GoldSecuritySpec, filters: dict[str, str]) -> list[str]:
+    """One ``tablePermission`` per filtered table and per entitlement table.
 
-    TOM refuses a ``columnPermission`` at role level ("not a supported property in the
-    current context"); it belongs to the table permission of its table, which also
-    carries that table's row filter, if any.
+    Every role carries every entitlement filter: Power BI unions a user's roles, so a role
+    without a fact filter would grant all rows to whoever holds it.
     """
-    row_filters: dict[str, str] = {}
-    columns: dict[str, list[str]] = {}
-    order: list[str] = []
-
-    def table(name: str) -> None:
-        if name not in order:
-            order.append(name)
-
-    for binding in security.bindings:
-        if binding.role_name != role:
-            continue
-        table(binding.table_name)
-        if binding.kind is GoldSecurityKind.RLS:
-            row_filters[binding.table_name] = "FALSE()"
-        else:
-            columns.setdefault(binding.table_name, []).append(binding.column_name)
-    # DD-263: every role carries every entitlement filter. Roles are unioned, so a role
-    # without a fact filter would grant all rows to whoever holds it.
-    for name, expression in filters.items():
-        table(name)
-        row_filters[name] = expression
+    row_filters = dict(filters)
     for entitlement in security.entitlement_tables:
-        table(entitlement.model_name)
         row_filters[entitlement.model_name] = _identity_filter(security, entitlement)
     lines: list[str] = []
-    for name in order:
-        expression = row_filters.get(name)
-        if expression is None:
-            lines.append(f"\ttablePermission {name}")
-        elif expression == "FALSE()":
-            lines.extend([f"\ttablePermission {name}", "\t\tfilterExpression: FALSE()"])
-        elif "\n" in expression:
+    for name, expression in row_filters.items():
+        if "\n" in expression:
             lines.extend(_fenced(f"\ttablePermission {name}", expression)[:-1])
         else:
             lines.append(f"\ttablePermission {name} = {expression}")
-        for column in columns.get(name, ()):
-            lines.extend([f"\t\tcolumnPermission {column}", "\t\t\tmetadataPermission: none"])
         lines.append("")
     return lines
 
@@ -212,9 +180,6 @@ def security_tmdl(spec: DimensionalGoldSpec) -> str:
                 *(
                     f'\tannotation {name} = "{value}"'
                     for name, value in (
-                        ("Kairos_EntitlementSource", security.entitlement_source),
-                        ("Kairos_IdentityMapping", security.identity_mapping),
-                        ("Kairos_FilterDirection", security.filter_direction),
                         ("Kairos_IdentityExpression", security.identity_expression),
                     )
                     if value
@@ -222,7 +187,7 @@ def security_tmdl(spec: DimensionalGoldSpec) -> str:
                 "",
             ]
         )
-        lines.extend(_role_permissions(security, role, filters))
+        lines.extend(_role_permissions(security, filters))
     return "\n".join(lines)
 
 

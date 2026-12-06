@@ -73,14 +73,17 @@ def test_kairos_yaml_waiver_with_reason_passes(tmp_path: Path, monkeypatch):
     assert result.exit_code == 0, result.output
 
 
+_WAIVER = (
+    "@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .\n"
+    "<https://example.test/ontology/party> kairos-ext:securityNotRequired "
+    '"reference data, approved by the data owner" .\n'
+)
+
+
 def test_ttl_waiver_passes_for_an_implicit_product(tmp_path: Path, monkeypatch):
-    hub = party_hub(
-        tmp_path,
-        gold={"security": "required"},
-        gold_ext_extra=(
-            "\n<https://example.test/ontology/party> kairos-ext:securityNotRequired "
-            '"reference data, approved by the data owner" .\n'
-        ),
+    hub = party_hub(tmp_path, gold={"security": "required"})
+    (hub / "model" / "extensions" / "party-security-ext.ttl").write_text(
+        _WAIVER, encoding="utf-8"
     )
     result = _emit(hub, monkeypatch)
     assert result.exit_code == 0, result.output
@@ -88,12 +91,8 @@ def test_ttl_waiver_passes_for_an_implicit_product(tmp_path: Path, monkeypatch):
 
 def test_policy_and_waiver_together_conflict(tmp_path: Path, monkeypatch):
     hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
-    gold_ext = hub / "model" / "extensions" / "party-gold-ext.ttl"
-    gold_ext.write_text(
-        gold_ext.read_text(encoding="utf-8")
-        + '\n<https://example.test/ontology/party> kairos-ext:securityNotRequired "x" .\n',
-        encoding="utf-8",
-    )
+    overlay = hub / "model" / "extensions" / "party-security-ext.ttl"
+    overlay.write_text(overlay.read_text(encoding="utf-8") + "\n" + _WAIVER, encoding="utf-8")
     result = _emit(hub, monkeypatch)
 
     assert result.exit_code != 0

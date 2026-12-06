@@ -1,9 +1,11 @@
 # Row-level security overlay for the {DOMAIN} ontology (DD-263)
 #
 # Optional. Save as model/extensions/{domain}-security-ext.ttl in ONE domain of the Gold
-# product. It is read together with {domain}-gold-ext.ttl; keeping it separate lets security
-# have its own reviewers in CODEOWNERS. Who is entitled to what is NOT authored here: the
-# dataplatform loads the entitlement tables and the workspace admin assigns role members.
+# product. It is the only place row-level security is read from (a policy in
+# {domain}-gold-ext.ttl is refused), so security can have its own reviewers in CODEOWNERS.
+# A product's securityNotRequired waiver goes here too. Who is entitled to what is NOT
+# authored here: the dataplatform loads the entitlement tables and the workspace admin
+# assigns role members.
 # Guide: docs/toolkit/how-to/secure-a-gold-product.md
 
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .

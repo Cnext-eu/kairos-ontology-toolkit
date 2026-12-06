@@ -27,7 +27,6 @@ from ..gold_specs import (
     GoldContractError,
     GoldMeasureSpec,
     GoldRelationshipSpec,
-    GoldSecurityKind,
     GoldSecuritySpec,
     GoldTableSpec,
 )
@@ -67,9 +66,7 @@ def check_security_coverage(
     relationships: tuple[GoldRelationshipSpec, ...],
     measures: tuple[GoldMeasureSpec, ...],
 ) -> tuple[GoldAdvisory, ...]:
-    """Raise on a coverage hole; return the warnings. No-op for a placeholder policy."""
-    if not security.entitlement_tables:
-        return ()
+    """Raise on a coverage hole; return the warnings (none today)."""
     by_name = {table.name.casefold(): table for table in tables}
     edges = _downstream(relationships)
     protected = {name.casefold() for name in security.protected_tables}
@@ -114,7 +111,7 @@ def check_security_coverage(
             )
     _check_protected_conflicts(security, by_name, relationships, protected)
     _check_userelationship(by_name, relationships, measures, filtered | protected)
-    return _mixed_roles(security)
+    return ()
 
 
 def _check_protected_conflicts(
@@ -184,24 +181,3 @@ def _check_userelationship(
                 ),
                 by_name[hit[0].casefold()].resource_uri,
             )
-
-
-def _mixed_roles(security: GoldSecuritySpec) -> tuple[GoldAdvisory, ...]:
-    """Power BI refuses a user whose roles combine RLS from one and OLS from another."""
-    with_ols = sorted(
-        {binding.role_name for binding in security.bindings if binding.kind is GoldSecurityKind.OLS}
-    )
-    if not with_ols or len(security.roles) < 2:
-        return ()
-    return (
-        GoldAdvisory(
-            "security.mixed-rls-ols-roles",
-            (
-                f"role(s) {', '.join(with_ols)} carry object-level security and every role "
-                "carries the entitlement row filters; a user who is a member of two roles "
-                "gets an error from Power BI when RLS and OLS come from different roles. "
-                "Assign each user to one role"
-            ),
-            security.resource_uri,
-        ),
-    )

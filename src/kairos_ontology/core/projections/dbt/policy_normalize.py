@@ -144,7 +144,11 @@ from .policy_specs import (
     TimestampSemanticSpec,
     TimestampSourceSpec,
 )
-from .gold_security.security_normalize import check_security_linked, normalize_security
+from .gold_security.security_normalize import (
+    check_security_linked,
+    check_security_placement,
+    normalize_security,
+)
 from .policy_common import (
     PolicyNormalizationError,
     _bool,
@@ -3607,6 +3611,7 @@ def _normalize_gold(
         fact.calendars,
         "calendar profile",
     )
+    check_security_placement(fact.misplaced_security, fact.ontology_uri)
     security_fact = _one_linked(
         fact.security_refs,
         fact.security_policies,

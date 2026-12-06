@@ -1,13 +1,56 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Read authored ``kairos-ext:SecurityPolicy`` resources into graph-free facts."""
+"""Read authored ``kairos-ext:SecurityPolicy`` resources into graph-free facts.
+
+Security is authored only in ``<domain>-security-ext.ttl`` (DD-263). The binder reads
+that file's graph; :func:`misplaced_security_terms` finds security left in a Gold
+extension, and :data:`RETIRED_TERMS` the DD-113 placeholder terms, so both are refused
+instead of silently ignored.
+"""
 
 from __future__ import annotations
 
-from rdflib import BNode, Graph, URIRef
+from rdflib import RDF, BNode, Graph, URIRef
 
 from ..policy_rdf import EXT, _required, _subjects_of_type, _values
 from ..policy_specs import EntitlementTableFact, EntitlementTargetFact, SecurityFact
+
+#: The DD-113 placeholder terms. A policy that still carries one is refused.
+RETIRED_TERMS = (
+    EXT.entitlementSource,
+    EXT.identityMapping,
+    EXT.filterDirection,
+    EXT.securityBinding,
+)
+
+#: Terms that only mean something in a security extension.
+_SECURITY_PREDICATES = (
+    EXT.securityPolicy,
+    EXT.securityNotRequired,
+    EXT.rolePolicy,
+    EXT.identityExpression,
+    EXT.entitlementTable,
+    EXT.entitlementWildcard,
+    EXT.securityProtectedTable,
+    EXT.securityPublicTable,
+    EXT.positiveSecurityTest,
+    EXT.negativeSecurityTest,
+    EXT.securityTestEvidence,
+    EXT.failClosed,
+    *RETIRED_TERMS,
+)
+_SECURITY_CLASSES = (EXT.SecurityPolicy, EXT.EntitlementTable)
+
+
+def _local_name(term: URIRef) -> str:
+    return str(term).rsplit("#", 1)[-1]
+
+
+def misplaced_security_terms(graph: Graph) -> tuple[str, ...]:
+    """The security terms *graph* (a Gold extension) authors, as sorted local names."""
+    found = {_local_name(term) for term in _SECURITY_PREDICATES if (None, term, None) in graph}
+    found |= {_local_name(term) for term in _SECURITY_CLASSES if (None, RDF.type, term) in graph}
+    return tuple(sorted(found))
 
 
 def _sort_key(graph: Graph, node: URIRef | BNode, predicates: tuple[URIRef, ...]) -> str:
@@ -75,11 +118,7 @@ def bind_security(graph: Graph) -> tuple[SecurityFact, ...]:
     return tuple(
         SecurityFact(
             resource_uri=str(resource),
-            entitlement_source=_required(graph, resource, EXT.entitlementSource),
-            identity_mapping=_required(graph, resource, EXT.identityMapping),
             role_policies=_required(graph, resource, EXT.rolePolicy),
-            filter_direction=_required(graph, resource, EXT.filterDirection),
-            bindings=_required(graph, resource, EXT.securityBinding),
             positive_tests=_required(graph, resource, EXT.positiveSecurityTest),
             negative_tests=_required(graph, resource, EXT.negativeSecurityTest),
             test_evidence=_required(graph, resource, EXT.securityTestEvidence),
@@ -89,6 +128,9 @@ def bind_security(graph: Graph) -> tuple[SecurityFact, ...]:
             entitlement_tables=_entitlement_tables(graph, resource),
             protected_tables=_values(graph, resource, EXT.securityProtectedTable),
             public_tables=_values(graph, resource, EXT.securityPublicTable),
+            retired_terms=tuple(
+                _local_name(term) for term in RETIRED_TERMS if (resource, term, None) in graph
+            ),
         )
         for resource in _subjects_of_type(graph, EXT.SecurityPolicy)
     )

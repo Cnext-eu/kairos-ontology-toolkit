@@ -379,7 +379,7 @@ kairos-ext:CalendarProfile a owl:Class ;
 
 kairos-ext:SecurityPolicy a owl:Class ;
     rdfs:label "Security policy"@en ;
-    rdfs:comment "Complete fail-closed projection-time RLS and OLS contract."@en .
+    rdfs:comment "Fail-closed row-level security for one Gold product, generated from entitlement tables (DD-263). Authored only in <domain>-security-ext.ttl."@en .
 
 kairos-ext:EntitlementTable a owl:Class ;
     rdfs:label "Entitlement table"@en ;
@@ -1020,36 +1020,40 @@ kairos-ext:calendarApprovalStatus a owl:AnnotationProperty ;
 
 kairos-ext:securityPolicy a owl:AnnotationProperty ;
     rdfs:label "security policy"@en ;
-    rdfs:comment "Links a Gold product to a complete fail-closed security contract."@en ;
+    rdfs:comment "Links a Gold product to its security policy. Authored only in <domain>-security-ext.ttl (DD-263); in a Gold extension it fails with security.policy-in-gold-extension."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range kairos-ext:SecurityPolicy .
 
 kairos-ext:entitlementSource a owl:AnnotationProperty ;
     rdfs:label "entitlement source"@en ;
-    rdfs:comment "Governed logical source of entitlement rows; never a secret or environment identity."@en ;
+    owl:deprecated true ;
+    rdfs:comment "Retired with the DD-113 placeholder policy (DD-263): no longer read; a policy that carries it fails with security.retired-term. Was: governed logical source of entitlement rows."@en ;
     rdfs:domain kairos-ext:SecurityPolicy .
 
 kairos-ext:identityMapping a owl:AnnotationProperty ;
     rdfs:label "identity mapping"@en ;
-    rdfs:comment "Projection-time mapping from model identity to entitlement identity."@en ;
+    owl:deprecated true ;
+    rdfs:comment "Retired with the DD-113 placeholder policy (DD-263): no longer read; a policy that carries it fails with security.retired-term. Use identityExpression."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 
 kairos-ext:rolePolicy a owl:AnnotationProperty ;
     rdfs:label "role policy"@en ;
-    rdfs:comment "RLS or OLS role behavior."@en ;
+    rdfs:comment "The name of a role the policy generates; may repeat. Every role carries every entitlement filter."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 
 kairos-ext:filterDirection a owl:AnnotationProperty ;
     rdfs:label "filter direction"@en ;
-    rdfs:comment "Explicit relationship filter propagation for security."@en ;
+    owl:deprecated true ;
+    rdfs:comment "Retired with the DD-113 placeholder policy (DD-263): no longer read; a policy that carries it fails with security.retired-term. Filters flow along the product's active relationships."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 
 kairos-ext:securityBinding a owl:AnnotationProperty ;
     rdfs:label "security binding"@en ;
-    rdfs:comment "Table, column and role binding required by the policy; may repeat."@en ;
+    owl:deprecated true ;
+    rdfs:comment "Retired with the DD-113 placeholder policy (DD-263): no longer read; a policy that carries it fails with security.retired-term. Was \"Table.column=Role:RLS|OLS\": a deny-all row filter or a hidden column per role. Use entitlementTable; keep a column out of Power BI with goldExcludeColumn."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 
@@ -1070,7 +1074,7 @@ kairos-ext:securityTestEvidence a owl:AnnotationProperty ;
 
 kairos-ext:failClosed a owl:AnnotationProperty ;
     rdfs:label "fail closed"@en ;
-    rdfs:comment "Must be true for generated RLS or OLS output."@en ;
+    rdfs:comment "Must be true for generated row-level security."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:boolean .
 
@@ -1078,7 +1082,7 @@ kairos-ext:failClosed a owl:AnnotationProperty ;
 
 kairos-ext:identityExpression a owl:AnnotationProperty ;
     rdfs:label "identity expression"@en ;
-    rdfs:comment "How the generated RLS filter identifies the signed-in user: upn (USERPRINCIPALNAME()), objectId (USEROBJECTID()) or upnOrObjectId (either). Through an embed token USERPRINCIPALNAME() returns the token's effective username. Required when the policy declares an entitlement table."@en ;
+    rdfs:comment "How the generated RLS filter identifies the signed-in user: upn (USERPRINCIPALNAME()), objectId (USEROBJECTID()) or upnOrObjectId (either). Through an embed token USERPRINCIPALNAME() returns the token's effective username. Required."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 
@@ -1108,7 +1112,7 @@ kairos-ext:securityPublicTable a owl:AnnotationProperty ;
 
 kairos-ext:securityNotRequired a owl:AnnotationProperty ;
     rdfs:label "security not required"@en ;
-    rdfs:comment "The reason a Gold product deliberately ships without row-level security, for a hub that enables the security module. Authored on the domain ontology of an implicit product; listed products declare it in kairos.yaml."@en ;
+    rdfs:comment "The reason a Gold product deliberately ships without row-level security, for a hub that enables the security module. Authored on the domain ontology of an implicit product, in its security extension; listed products declare it in kairos.yaml."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 

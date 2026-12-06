@@ -8,16 +8,12 @@ not imported, so this module never imports the shaper that calls it.
 
 from __future__ import annotations
 
-import re
-
 from ..gold_specs import (
     GoldColumnSpec,
     GoldContractError,
     GoldEntitlementLookupSpec,
     GoldEntitlementTableSpec,
     GoldEntitlementTargetSpec,
-    GoldSecurityBindingSpec,
-    GoldSecurityKind,
     GoldSecuritySpec,
     GoldTableSpec,
 )
@@ -30,13 +26,6 @@ from ..policy_specs import (
     MedallionPolicySpec,
     SecurityPolicySpec,
 )
-
-_SECURITY_BINDING = re.compile(
-    r"^(?P<table>[A-Za-z_][A-Za-z0-9_]*)\."
-    r"(?P<column>[A-Za-z_][A-Za-z0-9_]*)="
-    r"(?P<role>[A-Za-z_][A-Za-z0-9_]*):(?P<kind>RLS|OLS)$"
-)
-
 
 def _fail(
     code: str,
@@ -237,7 +226,6 @@ def _shape_entitlements(
     source: SecurityPolicySpec,
     tables: tuple[GoldTableSpec, ...],
     aliases: dict[str, GoldTableSpec],
-    bindings: list[GoldSecurityBindingSpec],
     deferred: list[tuple[str, str]] | None,
 ) -> tuple[GoldEntitlementTableSpec, ...]:
     shaped = tuple(
@@ -256,19 +244,6 @@ def _shape_entitlements(
                 resource_uri=source.resource_uri,
             )
         taken.add(item.model_name.casefold())
-    filtered = {target.table_name for item in shaped for target in item.targets}
-    for binding in bindings:
-        if binding.kind is GoldSecurityKind.RLS and binding.table_name in filtered:
-            _fail(
-                "security.double-rls",
-                (
-                    f"{binding.table_name} has both a placeholder RLS binding and an "
-                    "entitlement filter; one role carries one table permission per table, "
-                    "so remove the securityBinding"
-                ),
-                rule_id=_DYNAMIC_RULE,
-                resource_uri=source.resource_uri,
-            )
     return shaped
 
 
@@ -349,76 +324,22 @@ def shape_security(
 
     *deferred* is a list on a single-domain compile: an entitlement target on another
     domain's table is recorded there instead of failing, and the whole-product shaping
-    checks it (#1003). Placeholder bindings keep their pre-DD-263 behaviour.
+    checks it (#1003).
     """
     source = policy.gold.security
     if source is None:
         return None
-    roles = frozenset(source.role_policies.value)
-    bindings: list[GoldSecurityBindingSpec] = []
-    for value in source.bindings.value:
-        match = _SECURITY_BINDING.fullmatch(value)
-        if match is None:
-            _fail(
-                "security.invalid-binding",
-                (f"securityBinding {value!r} must use Table.column=Role:RLS|OLS"),
-                rule_id="DD-113-security",
-                resource_uri=source.resource_uri,
-            )
-        role = match.group("role")
-        if role not in roles:
-            _fail(
-                "security.unknown-role",
-                f"security binding references undeclared role {role!r}",
-                rule_id="DD-113-security",
-                resource_uri=source.resource_uri,
-            )
-        table = aliases.get(match.group("table").casefold())
-        column_name = match.group("column")
-        if table is None or not any(column.name == column_name for column in table.columns):
-            _fail(
-                "security.missing-column-binding",
-                f"security binding {value!r} does not bind an emitted Gold column",
-                rule_id="DD-113-security",
-                resource_uri=source.resource_uri,
-            )
-        bindings.append(
-            GoldSecurityBindingSpec(
-                table_name=table.name,
-                column_name=column_name,
-                role_name=role,
-                kind=GoldSecurityKind(match.group("kind")),
-            )
-        )
-    entitlements = _shape_entitlements(source, tables, aliases, bindings, deferred)
-    protected = _shape_protected(source, aliases, deferred) if entitlements else ()
-    public = _shape_public(source, aliases, deferred, entitlements) if entitlements else ()
+    entitlements = _shape_entitlements(source, tables, aliases, deferred)
     return GoldSecuritySpec(
         resource_uri=source.resource_uri,
-        entitlement_source=source.entitlement_source.value,
-        identity_mapping=source.identity_mapping.value,
-        roles=tuple(sorted(roles)),
-        filter_direction=source.filter_direction.value,
-        bindings=tuple(
-            sorted(
-                bindings,
-                key=lambda item: (
-                    item.role_name,
-                    item.kind.value,
-                    item.table_name,
-                    item.column_name,
-                ),
-            )
-        ),
+        roles=tuple(sorted(frozenset(source.role_policies.value))),
         positive_tests=source.positive_tests.value,
         negative_tests=source.negative_tests.value,
         test_evidence=source.test_evidence.value,
         fail_closed=source.fail_closed.value,
-        identity_expression=(
-            source.identity_expression.value if source.identity_expression is not None else ""
-        ),
-        wildcard=source.wildcard,
+        identity_expression=source.identity_expression.value,
         entitlement_tables=entitlements,
-        protected_tables=protected,
-        public_tables=public,
+        wildcard=source.wildcard,
+        protected_tables=_shape_protected(source, aliases, deferred),
+        public_tables=_shape_public(source, aliases, deferred, entitlements),
     )

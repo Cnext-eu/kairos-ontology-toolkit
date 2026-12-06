@@ -17,8 +17,12 @@ from tests.rls_synthetic.fixtures import (
     ROLES,
     TABLES,
     client_policy,
+    entitlement_ttl,
     party_hub,
+    policy_block,
     table_spec,
+    with_policy,
+    write_client,
 )
 from tests.test_gold_projector import _generate, _gold_text, _write_gold
 
@@ -46,7 +50,7 @@ def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: P
         "\ttablePermission entitlement_CountryPermissions = "
         "'entitlement_CountryPermissions'[user_reference] = USEROBJECTID ()"
     ) in roles
-    # No placeholder-only annotations when the author wrote none.
+    # The retired placeholder's annotations are gone.
     assert "Kairos_EntitlementSource" not in roles
 
 
@@ -65,15 +69,16 @@ def test_entitlement_table_is_hidden_direct_lake_without_relationships(tmp_path:
     )
 
 
-def test_report_describes_the_entitlements_only_for_a_dynamic_policy(tmp_path: Path):
+def test_report_describes_the_entitlements(tmp_path: Path):
     report = json.loads(_emit(tmp_path)[_REPORT])["security"]
     assert report["identity_expression"] == "objectId"
     assert report["filtered_tables"] == ["dim_client"]
     assert report["entitlement_tables"][0]["targets"] == [
         {"table": "dim_client", "columns": ["country"]}
     ]
-    placeholder = json.loads(_generate("client")[_REPORT])["security"]
-    assert "entitlement_tables" not in placeholder
+    for retired in ("entitlement_source", "identity_mapping", "filter_direction", "bindings"):
+        assert retired not in report
+    assert json.loads(_generate("client")[_REPORT])["security"] is None
 
 
 @pytest.mark.parametrize(
@@ -167,50 +172,133 @@ def test_dynamic_policy_fails_closed(tmp_path: Path, kwargs: dict, code: str):
         _emit(tmp_path, **kwargs)
 
 
+def _edit_security(tmp_path: Path, old: str, new: str = "") -> Path:
+    """The default client policy, with *old* replaced in its security extension."""
+    gold = client_policy(tmp_path)
+    security = tmp_path / "client-security-ext.ttl"
+    text = security.read_text(encoding="utf-8")
+    assert old in text
+    security.write_text(text.replace(old, new, 1), encoding="utf-8")
+    return gold
+
+
 def test_missing_identity_expression_fails(tmp_path: Path):
-    path = client_policy(tmp_path)
-    text = path.read_text(encoding="utf-8").replace(
-        '    kairos-ext:identityExpression "objectId" ;\n', ""
-    )
-    path.write_text(text, encoding="utf-8")
+    gold = _edit_security(tmp_path, '    kairos-ext:identityExpression "objectId" ;\n')
     with pytest.raises(ValueError, match="security.identity-expression-missing"):
-        _generate("client", gold_path=path)
+        _generate("client", gold_path=gold)
 
 
-def test_placeholder_binding_and_entitlement_on_one_table_is_refused(tmp_path: Path):
-    extra = '    kairos-ext:securityBinding "Client.client_id=ClientReader:RLS" ;\n'
-    with pytest.raises(ValueError, match="security.double-rls"):
-        _emit(tmp_path, extra=extra)
-
-
-def test_identity_expression_without_entitlement_table_is_refused(tmp_path: Path):
-    text = _gold_text("client").replace(
-        "    kairos-ext:failClosed true .",
-        '    kairos-ext:identityExpression "upn" ;\n    kairos-ext:failClosed true .',
-        1,
+def test_policy_without_entitlement_table_is_refused(tmp_path: Path):
+    gold = _edit_security(
+        tmp_path, "    kairos-ext:entitlementTable acme:CountryPermissions ;\n"
     )
     with pytest.raises(ValueError, match="security.entitlement-table-missing"):
-        _generate("client", gold_path=_write_gold(tmp_path, "client", text))
+        _generate("client", gold_path=gold)
 
 
-def test_unlinked_dynamic_policy_is_refused(tmp_path: Path):
-    path = client_policy(tmp_path)
-    text = path.read_text(encoding="utf-8").replace(
-        "    kairos-ext:securityPolicy acme:ClientSecurity ;\n", ""
+def test_unlinked_policy_is_refused(tmp_path: Path):
+    gold = _edit_security(
+        tmp_path,
+        "<https://acme.example/ontology/client> kairos-ext:securityPolicy acme:ClientSecurity .\n",
     )
-    path.write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="security.unlinked-policy"):
-        _generate("client", gold_path=path)
+        _generate("client", gold_path=gold)
+
+
+def test_policy_that_is_not_fail_closed_is_refused(tmp_path: Path):
+    gold = _edit_security(tmp_path, "kairos-ext:failClosed true", "kairos-ext:failClosed false")
+    with pytest.raises(ValueError, match="security.not-fail-closed"):
+        _generate("client", gold_path=gold)
+
+
+@pytest.mark.parametrize(
+    "line",
+    (
+        '    kairos-ext:negativeSecurityTest "unauthorized-client-reader" ;\n',
+        '    kairos-ext:securityTestEvidence "security-run:client-access-v1" ;\n',
+    ),
+)
+def test_incomplete_test_evidence_is_refused(tmp_path: Path, line: str):
+    with pytest.raises(ValueError, match="security"):
+        _generate("client", gold_path=_edit_security(tmp_path, line))
+
+
+# --- the retired DD-113 placeholder and security outside the security extension ---------
+
+
+@pytest.mark.parametrize(
+    ("term", "value"),
+    (
+        ("entitlementSource", '"governed-client-entitlements"'),
+        ("identityMapping", '"model-user-to-entitlement-subject"'),
+        ("filterDirection", '"entitlement-to-product"'),
+        ("securityBinding", '"Client.email=ClientReader:OLS"'),
+    ),
+)
+def test_a_retired_placeholder_term_is_refused(tmp_path: Path, term: str, value: str):
+    with pytest.raises(ValueError, match=f"security.retired-term: {term}"):
+        _emit(tmp_path, extra=f"    kairos-ext:{term} {value} ;\n")
+
+
+def test_a_policy_in_the_gold_extension_is_refused_not_ignored(tmp_path: Path):
+    """Read nowhere, it would ship the product with no row filter at all."""
+    gold = _gold_text("client").replace(
+        '    kairos-ext:goldSchema "gold" ;\n',
+        '    kairos-ext:goldSchema "gold" ;\n    kairos-ext:securityPolicy acme:ClientSecurity ;\n',
+        1,
+    ) + ("\n" + policy_block())
+    with pytest.raises(ValueError, match="security.policy-in-gold-extension") as excinfo:
+        _generate("client", gold_path=_write_gold(tmp_path, "client", gold))
+    assert "rolePolicy" in str(excinfo.value) and "securityPolicy" in str(excinfo.value)
+
+
+def test_a_waiver_in_the_gold_extension_is_refused(tmp_path: Path):
+    gold = _gold_text("client") + (
+        '\n<https://acme.example/ontology/client> kairos-ext:securityNotRequired "public" .\n'
+    )
+    with pytest.raises(ValueError, match="security.policy-in-gold-extension"):
+        _generate("client", gold_path=_write_gold(tmp_path, "client", gold))
+
+
+def test_databricks_needs_the_security_deviation_for_a_policy(tmp_path: Path):
+    """A security extension makes the Databricks security capability gate apply."""
+    from tests.test_gold_projector import (
+        _DATABRICKS_DEVIATIONS,
+        _databricks_gold,
+        _databricks_hub,
+        _report,
+    )
+
+    block = policy_block() + entitlement_ttl(
+        "CountryPermissions", "country_reference", 'kairos-ext:targetColumn "Client.country"'
+    )
+    tmdl_only = _DATABRICKS_DEVIATIONS.split("acme:DatabricksSecurityDeviation")[0]
+    gold = write_client(tmp_path, with_policy(block), gold=_gold_text("client") + tmdl_only)
+    hub = _databricks_hub(tmp_path)
+    with pytest.raises(ValueError, match="adapter-capability-blocking"):
+        _generate("client", gold_path=gold, platform="databricks", hub_root=hub)
+
+    approved = _databricks_gold(tmp_path)  # both deviations, beside the same security file
+    artifacts = _generate("client", gold_path=approved, platform="databricks", hub_root=hub)
+    assert len(_report(artifacts, "client")["adapter"]["approved_deviations"]) == 2
+
+
+def test_the_security_extension_is_found_beside_the_gold_extension():
+    from kairos_ontology.core.projections.dbt.policy_bind import security_extension_beside
+
+    beside = security_extension_beside(str(Path("ext") / "client-gold-ext.ttl"))
+    assert beside == str(Path("ext") / "client-security-ext.ttl")
+    assert security_extension_beside(str(Path("ext") / "gold.ttl")) is None
+    assert security_extension_beside(None) is None
 
 
 @pytest.mark.skipif(shutil.which("dotnet") is None, reason="needs the .NET SDK (TOM)")
 @pytest.mark.parametrize(
     "kwargs",
     (
-        None,
+        {},
         {"target": 'kairos-ext:targetColumn "Client.country", "Client.city"'},
         {"identity": "upnOrObjectId"},
-        {"extra": '    kairos-ext:securityBinding "Client.email=ClientReader:OLS" ;\n'},
         {
             "target": (
                 'kairos-ext:targetColumn "Client.client_id" ; kairos-ext:lookupTable "Client" ; '
@@ -221,12 +309,12 @@ def test_unlinked_dynamic_policy_is_refused(tmp_path: Path):
             )
         },
     ),
-    ids=("placeholder", "direct", "upn-or-object-id", "dynamic-with-ols", "lookup"),
+    ids=("default", "direct", "upn-or-object-id", "lookup"),
 )
-def test_generated_security_deserializes_with_tom(tmp_path: Path, kwargs: dict | None):
+def test_generated_security_deserializes_with_tom(tmp_path: Path, kwargs: dict):
     from kairos_ontology.core.projections.dbt.tmdl_validate import validate_tmdl_artifacts
 
-    artifacts = _generate("client") if kwargs is None else _emit(tmp_path, **kwargs)
+    artifacts = _emit(tmp_path, **kwargs)
     results = validate_tmdl_artifacts(artifacts)
     assert results and all(item.status == "pass" for item in results), results
 
@@ -237,7 +325,7 @@ def test_generated_security_deserializes_with_tom(tmp_path: Path, kwargs: dict |
 def test_security_overlay_finding_points_at_the_overlay_file(tmp_path: Path):
     from kairos_ontology.core.compiler import build_compile_plan
 
-    # identityExpression without an entitlement table: fail closed, in the overlay.
+    # A policy without an entitlement table: fail closed, in the overlay.
     plan = build_compile_plan(party_hub(tmp_path, security="overlay"), "party")
 
     assert plan.blocked is True
@@ -245,6 +333,27 @@ def test_security_overlay_finding_points_at_the_overlay_file(tmp_path: Path):
     assert found, [item.render() for item in plan.diagnostics.items]
     assert found[0].code == "security.entitlement-table-missing"
     assert found[0].location.path.endswith("party-security-ext.ttl")
+
+
+def test_a_policy_in_the_gold_extension_points_at_the_gold_extension(tmp_path: Path):
+    from kairos_ontology.core.compiler import build_compile_plan
+
+    hub = party_hub(
+        tmp_path,
+        gold_ext_extra=(
+            "\n<https://example.test/ontology/party> kairos-ext:securityPolicy "
+            "party:PartySecurity .\nparty:PartySecurity a kairos-ext:SecurityPolicy ;\n"
+            '    kairos-ext:rolePolicy "Reader" .\n'
+        ),
+    )
+    plan = build_compile_plan(hub, "party")
+
+    assert plan.blocked is True
+    found = [item for item in plan.diagnostics.items if item.code.startswith("security.")]
+    assert [item.code for item in found] == ["security.policy-in-gold-extension"], [
+        item.render() for item in plan.diagnostics.items
+    ]
+    assert found[0].location.path.endswith("party-gold-ext.ttl")
 
 
 def test_security_overlay_is_a_provenance_input(tmp_path: Path):

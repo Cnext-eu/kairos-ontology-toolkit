@@ -24,7 +24,7 @@ from .policy_specs import (
     MedallionPolicyFacts,
     ParameterFact,
 )
-from .gold_security.security_bind import bind_security
+from .gold_security.security_bind import bind_security, misplaced_security_terms
 from .policy_rdf import EXT, _required, _subjects_of_type, _values
 
 
@@ -353,6 +353,16 @@ def _data_quality_rules(
     return tuple(sorted(rules, key=lambda rule: rule.resource_uri))
 
 
+def security_extension_beside(gold_extension: str | None) -> str | None:
+    """``<domain>-security-ext.ttl`` next to a ``<domain>-gold-ext.ttl`` (DD-263)."""
+    if not gold_extension:
+        return None
+    path = Path(gold_extension)
+    if not path.name.endswith("-gold-ext.ttl"):
+        return None
+    return str(path.with_name(path.name.removesuffix("-gold-ext.ttl") + "-security-ext.ttl"))
+
+
 def bind_policy_facts(
     graph: Graph,
     *,
@@ -363,27 +373,31 @@ def bind_policy_facts(
 ) -> MedallionPolicyFacts:
     """Read retained extension authoring and emit graph-free immutable facts.
 
-    *security_extension* is the optional ``<domain>-security-ext.ttl`` overlay (DD-263):
-    read into the same policy graph as the Gold extension, so a security policy means the
-    same thing in either file.
+    *security_extension* is the optional ``<domain>-security-ext.ttl`` (DD-263), the only
+    place security is read from. Security terms in the Gold extension are not read; they
+    are reported in ``gold.misplaced_security`` so normalization refuses them.
     """
     policy_graph = Graph()
     policy_graph += graph
     ontology = URIRef(ontology_uri)
     subjects: tuple[URIRef, ...] = (ontology,)
-    for overlay in (gold_extension, security_extension):
-        if not overlay:
-            continue
-        path = Path(overlay)
-        if path.is_file():
-            extension = Graph().parse(path, format="turtle")
-            policy_graph += extension
-            subjects += tuple(
-                item for item in _extension_ontologies(extension, ontology) if item not in subjects
-            )
+    misplaced: tuple[str, ...] = ()
+    if gold_extension and Path(gold_extension).is_file():
+        extension = Graph().parse(Path(gold_extension), format="turtle")
+        policy_graph += extension
+        subjects += _extension_ontologies(extension, ontology)
+        misplaced = misplaced_security_terms(extension)
+    security_graph = Graph()
+    security_subjects: tuple[URIRef, ...] = (ontology,)
+    if security_extension and Path(security_extension).is_file():
+        security_graph.parse(Path(security_extension), format="turtle")
+        security_subjects += _extension_ontologies(security_graph, ontology)
 
     def product(predicate: URIRef) -> AuthoredValuesFact | None:
         return _product_values(policy_graph, subjects, predicate)
+
+    def security(predicate: URIRef) -> AuthoredValuesFact | None:
+        return _product_values(security_graph, security_subjects, predicate)
 
     gold = GoldProductFact(
         ontology_uri=ontology_uri,
@@ -391,16 +405,16 @@ def bind_policy_facts(
         schema=product(EXT.goldSchema),
         measure_refs=product(EXT.measure),
         calendar_refs=product(EXT.calendarProfile),
-        security_refs=product(EXT.securityPolicy),
+        security_refs=security(EXT.securityPolicy),
         tables=_gold_tables(policy_graph),
         measures=_measures(policy_graph),
         calendars=_calendars(policy_graph),
-        security_policies=bind_security(policy_graph),
+        security_policies=bind_security(security_graph),
         excluded_columns=product(EXT.goldExcludeColumn),
         hidden_columns=product(EXT.goldHideColumn),
         primary_relationships=product(EXT.goldPrimaryRelationship),
         excluded_relationships=product(EXT.goldExcludeRelationship),
-        security_not_required=product(EXT.securityNotRequired),
+        security_not_required=security(EXT.securityNotRequired),
         bpa_ignore_rules=product(EXT.bpaIgnoreRule),
         practice_exceptions=product(EXT.practiceException),
         relationship_cross_filters=product(EXT.goldRelationshipCrossFilter),
@@ -408,6 +422,7 @@ def bind_policy_facts(
         parameters=_parameters(policy_graph),
         calculation_group_refs=product(EXT.calculationGroup),
         calculation_groups=_calculation_groups(policy_graph),
+        misplaced_security=misplaced,
     )
     return MedallionPolicyFacts(
         ontology_uri=ontology_uri,

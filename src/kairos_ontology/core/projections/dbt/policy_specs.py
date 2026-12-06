@@ -971,22 +971,23 @@ class EntitlementTableFact:
 
 @dataclass(frozen=True, slots=True)
 class SecurityFact:
+    """One ``kairos-ext:SecurityPolicy`` read from ``<domain>-security-ext.ttl`` (DD-263)."""
+
     resource_uri: str
-    entitlement_source: AuthoredValuesFact
-    identity_mapping: AuthoredValuesFact
     role_policies: AuthoredValuesFact
-    filter_direction: AuthoredValuesFact
-    bindings: AuthoredValuesFact
     positive_tests: AuthoredValuesFact
     negative_tests: AuthoredValuesFact
     test_evidence: AuthoredValuesFact
     fail_closed: AuthoredValuesFact
-    #: DD-263 dynamic RLS. Defaults keep every pre-DD-263 construction valid.
     identity_expression: AuthoredValuesFact | None = None
     wildcard: AuthoredValuesFact | None = None
     entitlement_tables: tuple[EntitlementTableFact, ...] = ()
     protected_tables: AuthoredValuesFact | None = None
     public_tables: AuthoredValuesFact | None = None
+    #: Local names of the retired DD-113 placeholder terms authored on the policy
+    #: (``entitlementSource``, ``identityMapping``, ``filterDirection``,
+    #: ``securityBinding``); any of them is refused.
+    retired_terms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1028,6 +1029,9 @@ class GoldProductFact:
     #: ``kairos-ext:calculationGroup`` links and every authored group (#1113).
     calculation_group_refs: AuthoredValuesFact | None = None
     calculation_groups: tuple[CalculationGroupFact, ...] = ()
+    #: Security terms found in ``<domain>-gold-ext.ttl``. Security is read only from
+    #: ``<domain>-security-ext.ttl`` (DD-263), so any of them is refused.
+    misplaced_security: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1202,20 +1206,17 @@ class EntitlementTableSpec:
 
 @dataclass(frozen=True, slots=True)
 class SecurityPolicySpec:
+    """A normalized DD-263 policy: row filters generated from entitlement tables."""
+
     resource_uri: str
-    entitlement_source: EffectiveValue[str]
-    identity_mapping: EffectiveValue[str]
     role_policies: EffectiveValue[tuple[str, ...]]
-    filter_direction: EffectiveValue[str]
-    bindings: EffectiveValue[tuple[str, ...]]
     positive_tests: EffectiveValue[tuple[str, ...]]
     negative_tests: EffectiveValue[tuple[str, ...]]
     test_evidence: EffectiveValue[tuple[str, ...]]
     fail_closed: EffectiveValue[bool]
-    #: DD-263 dynamic RLS. Empty for a pre-DD-263 policy, which renders as before.
-    identity_expression: IdentityExpression | None = None
+    identity_expression: IdentityExpression
+    entitlement_tables: tuple[EntitlementTableSpec, ...]
     wildcard: str = "*"
-    entitlement_tables: tuple[EntitlementTableSpec, ...] = ()
     protected_tables: tuple[str, ...] = ()
     #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
     public_tables: tuple[tuple[str, str], ...] = ()

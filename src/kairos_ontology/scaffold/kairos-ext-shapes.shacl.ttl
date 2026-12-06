@@ -709,20 +709,18 @@ kairos-ext:CalendarProfileShape a sh:NodeShape ;
         """ ;
     ] .
 
-# DD-263: entitlementSource, identityMapping, filterDirection and securityBinding are
-# required only for a policy without entitlement tables (the FALSE() placeholder); the
-# normalizer enforces that conditional rule. A dynamic policy needs identityExpression.
+# DD-263: a policy generates its row filters from entitlement tables. The retired DD-113
+# placeholder terms (entitlementSource, identityMapping, filterDirection, securityBinding)
+# are refused by the normalizer with security.retired-term.
 kairos-ext:SecurityPolicyShape a sh:NodeShape ;
     sh:targetClass kairos-ext:SecurityPolicy ;
     sh:targetObjectsOf kairos-ext:securityPolicy ;
-    sh:property [ sh:path kairos-ext:entitlementSource ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:identityMapping ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:rolePolicy ; sh:minCount 1 ] ;
-    sh:property [ sh:path kairos-ext:filterDirection ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:identityExpression ; sh:maxCount 1 ;
+    sh:property [ sh:path kairos-ext:identityExpression ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:in ( "upn" "objectId" "upnOrObjectId" ) ] ;
     sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementTable ; sh:node kairos-ext:EntitlementTableShape ] ;
+    sh:property [ sh:path kairos-ext:entitlementTable ; sh:minCount 1 ;
+                  sh:node kairos-ext:EntitlementTableShape ] ;
     sh:property [ sh:path kairos-ext:positiveSecurityTest ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:negativeSecurityTest ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:securityTestEvidence ; sh:minCount 1 ] ;

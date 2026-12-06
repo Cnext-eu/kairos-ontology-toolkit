@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import Protocol
 
 from .bpa_profile import BpaIgnore
@@ -40,11 +39,6 @@ class GoldContractError(ValueError):
         self.resource_uri = resource_uri
         self.blocking_rules = ((rule_id, message),)
         super().__init__(f"{code}: {message}")
-
-
-class GoldSecurityKind(str, Enum):
-    RLS = "RLS"
-    OLS = "OLS"
 
 
 class GoldProductLogicalSpec(Protocol):
@@ -289,29 +283,18 @@ class GoldCalendarSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class GoldSecurityBindingSpec:
-    table_name: str
-    column_name: str
-    role_name: str
-    kind: GoldSecurityKind
-
-
-@dataclass(frozen=True, slots=True)
 class GoldSecuritySpec:
+    """A DD-263 policy resolved against the shaped Gold tables."""
+
     resource_uri: str
-    entitlement_source: str
-    identity_mapping: str
     roles: tuple[str, ...]
-    filter_direction: str
-    bindings: tuple[GoldSecurityBindingSpec, ...]
     positive_tests: tuple[str, ...]
     negative_tests: tuple[str, ...]
     test_evidence: tuple[str, ...]
     fail_closed: bool
-    #: DD-263 dynamic RLS. Empty for a pre-DD-263 policy, which renders as before.
-    identity_expression: str = ""
+    identity_expression: str
+    entitlement_tables: tuple["GoldEntitlementTableSpec", ...]
     wildcard: str = "*"
-    entitlement_tables: tuple["GoldEntitlementTableSpec", ...] = ()
     #: Dimensions the policy secures too (``securityProtectedTable``), as model names.
     protected_tables: tuple[str, ...] = ()
     #: Facts and bridges exempt from coverage (``securityPublicTable``), as

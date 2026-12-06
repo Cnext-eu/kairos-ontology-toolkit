@@ -40,11 +40,24 @@ author it, and the other projections (Silver, dbt, MDM, reports) must not depend
 (`tests/test_gold_security_boundary.py`). A hub that authors no security produces
 byte-identical output.
 
-**2. An optional overlay file.** A domain may carry `model/extensions/<domain>-security-ext.ttl`.
-It is read into the same policy graph as `<domain>-gold-ext.ttl`, it is a provenance input
-(editing it changes `provenance_hash`), and a `security.*` diagnostic points at it when it
-exists. A policy in the Gold extension stays fully supported, with no warning; the docs
-recommend the overlay so that security can have its own reviewers (CODEOWNERS).
+**2. Security lives in its own file, and only there.** A domain may carry
+`model/extensions/<domain>-security-ext.ttl`. It is the only file security is read from: the
+`securityPolicy` link, the `SecurityPolicy` and its entitlement tables, and the
+`securityNotRequired` waiver. It is a provenance input (editing it changes `provenance_hash`),
+and a `security.*` diagnostic points at it. Security terms in `<domain>-gold-ext.ttl` are not
+read; they fail with `security.policy-in-gold-extension`, pointing at the Gold extension,
+because a policy dropped silently would ship the product with no row filter. One file gives
+security its own reviewers (CODEOWNERS) and one place to look.
+
+**2a. The DD-113 placeholder is retired.** Before this decision a `SecurityPolicy` in the Gold
+extension rendered static `securityBinding "Table.column=Role:RLS|OLS"` values: `RLS` a
+deny-all `FALSE()` role, `OLS` a hidden column per role, plus the free-text
+`entitlementSource`, `identityMapping` and `filterDirection`. No hub used it for access
+control. Every policy now generates its row filters from entitlement tables: it needs at least
+one `entitlementTable` (`security.entitlement-table-missing`) and an `identityExpression`. The
+four placeholder terms are refused with `security.retired-term` and marked `owl:deprecated` in
+the vocabulary. Object-level security goes with them; a column that must stay out of Power BI
+is excluded from Gold (`goldExcludeColumn`, DD-217) or published in a separate product.
 
 **3. Entitlement tables, declared as structured resources.** A `SecurityPolicy` names an
 `identityExpression` (`upn`, `objectId`, `upnOrObjectId`), an optional `entitlementWildcard`
@@ -73,8 +86,7 @@ The semantics:
 
 **4. Strict only when enabled.** A hub enables the module by having any `*-security-ext.ttl` or
 by setting `gold.security: required` in `kairos.yaml`. Then every Gold product must declare a
-policy or "not required" with a reason (`security.product-undeclared`). A policy in a Gold
-extension does not enable the module, so hubs that use the placeholder see no change.
+policy or "not required" with a reason (`security.product-undeclared`).
 
 **5. Security findings block.** Unlike the advisory model-shape practices, `security.*`
 findings fail `emit-gold` always, and fail `compile` on a whole product when all its domains are
@@ -87,10 +99,10 @@ Compile checks (blocking): `security.identity-expression-missing`,
 `security.invalid-target`, `security.invalid-lookup`, `security.duplicate-entitlement-table`,
 `security.invalid-wildcard`, `security.unlinked-policy`, `security.unknown-target-column`,
 `security.surrogate-target`, `security.key-type-mismatch`, `security.lookup-column-unknown`,
-`security.entitlement-name-collision`, `security.double-rls`; and, with coverage,
-`security.uncovered-table`, `security.protected-dimension-conflict`,
-`security.userelationship-conflict`, `security.product-undeclared`; warning
-`security.mixed-rls-ols-roles`.
+`security.entitlement-name-collision`, `security.policy-in-gold-extension`,
+`security.retired-term`; and, with coverage, `security.uncovered-table`,
+`security.protected-dimension-conflict`, `security.userelationship-conflict`,
+`security.product-undeclared`.
 
 A fact or bridge no access rule is about (exchange rates, public calendars) is declared
 `securityPublicTable "<table>: <reason>"`: it is exempt from the coverage proof, the reason is
@@ -109,19 +121,23 @@ surrogate would compile and silently show nothing.
 - The entitlement tables must live in the same OneLake item as Gold, or behind a shortcut, and
   their schema name must be identical in every environment: `parameter.yml` rewrites the OneLake
   URL, not `schemaName`.
-- OLS `columnPermission` is now nested under its table's `tablePermission`. TOM refuses it at
-  role level, so models with OLS bindings failed to deploy before this decision; their
-  `roles/security.tmdl` changes once.
+- A hub with security in its Gold extension, or with a placeholder policy, fails `compile`
+  until it moves the policy to `<domain>-security-ext.ttl` and declares entitlement tables.
+  The diagnostics say which file and which terms. A hub with no security emits what it emitted
+  before. The product report's `security` block loses `entitlement_source`,
+  `identity_mapping`, `filter_direction` and `bindings`; roles lose the matching annotations.
 - Compile checks prove the policy is declared consistently; they cannot prove the engine filters
   as intended. A synthetic dataset with an independent oracle and a dev Fabric run per persona
   and identity path is the evidence for that.
 - The emitted entitlement dbt source tests each grant: `not_null` on user and key, uniqueness
   (warn), and a `relationships` test to the dimension a direct single-column target filters
   (warn, wildcard excluded), which finds grants for keys that do not exist.
-- `entitlementSource`, `identityMapping`, `filterDirection` and `securityBinding` become
-  optional. A policy with RLS bindings and no entitlement table renders exactly as before.
 - **Rejected:** filtering role bridges with bidirectional security filtering (#1177's first
   proposal), for the leak and performance reasons above. A string mini-language for targets.
-  Turning on strictness whenever a policy exists, which would break every hub that uses the
-  placeholder. Putting the per-table filter summary in `ExplainReport`, which would add a key to
-  every hub: it goes into `<product>-gold-product.json` only when entitlement tables exist.
+  Reading a policy from either file, or keeping the placeholder beside the new policy: two
+  places and two shapes for one concern, and a placeholder that hid everything was never
+  real access control. Keeping OLS: per-role column hiding breaks every visual that uses the
+  column for the roles that cannot see it, and nobody asked for it; it can return as its own
+  term in the security extension when a hub needs it. Putting the per-table filter summary in
+  `ExplainReport`, which would add a key to every hub: it goes into
+  `<product>-gold-product.json` only.

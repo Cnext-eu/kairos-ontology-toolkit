@@ -16,8 +16,14 @@ from pathlib import Path
 import pytest
 
 from tests.rls_synthetic import dax_eval, generate, oracle
-from tests.rls_synthetic.fixtures import ROLES, entitlement_ttl, policy_block, with_policy
-from tests.test_gold_projector import _generate, _write_gold
+from tests.rls_synthetic.fixtures import (
+    ROLES,
+    entitlement_ttl,
+    policy_block,
+    with_policy,
+    write_client,
+)
+from tests.test_gold_projector import _generate
 
 _TABLE = "dim_client"
 
@@ -61,7 +67,7 @@ def _emit(tmp_path: Path, shape: str, identity: str) -> str:
         + entitlement_ttl("CountryPermissions", "country_reference", country)
         + entitlement_ttl("CityPermissions", "city_reference", city)
     )
-    return _generate("client", gold_path=_write_gold(tmp_path, "client", with_policy(block)))[ROLES]
+    return _generate("client", gold_path=write_client(tmp_path, with_policy(block)))[ROLES]
 
 
 @pytest.fixture(scope="module")
