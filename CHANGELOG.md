@@ -5,25 +5,25 @@ All notable changes to the Kairos Ontology Toolkit are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Release status.** **5.35.0** is the latest GA release (2026-12-06). A minor release
-> that adds row-level security to Gold products (DD-263), plus one `validate` fix:
+> **Release status.** **5.36.0** is the latest GA release (2026-12-06). A minor release on
+> top of 5.35.0's row-level security (DD-263):
 >
-> - **Row-level security from entitlement tables.** A product's policy lives in
->   `model/security/<product>.ttl` and names its product with `kairos-ext:securesProduct`.
->   `emit-gold` writes the role's row filters (wildcards, multi-valued lookups through a
->   bridge, UPN or object ID) and ships each entitlement table as a hidden Direct Lake table.
->   Coverage is proven on the whole product, and every finding is reported in one run.
-> - **`compile --emit` writes the entitlement tables as a dbt source**,
->   `models/gold/security/_<product>_entitlements__sources.yml`, with warn-level tests for
->   uniqueness, unknown keys and keys that differ only by case (#1181).
-> - **The DD-113 placeholder security terms are retired** and fail with
->   `security.retired-term`; a security term in a domain's `-gold-ext.ttl` fails with
->   `security.policy-in-domain-extension`. No hub used them.
-> - **`validate` no longer reports imported Fabric-layout Power BI exports as
->   `[unimported]`** (#1184).
+> - **The security coverage check is fixed and can no longer pass silently** (#1188). It
+>   crashed when the route to an uncovered fact ran through the calendar, and `compile
+>   --check` reported that crash as a note and exited 0. A product that requires security now
+>   fails with `security.coverage-unchecked` when its coverage cannot be proven.
+> - **A lookup target can test several columns, ORed** (#1189), like a direct target.
+> - **The hub MCP server is opt-in (DD-264)**, and a failed Windows install rolls back
+>   instead of leaving the hub pinned and broken (#1180).
 >
-> **What to expect on the first run after upgrading from 5.34.0.** A hub that authors no
-> security emits the same Gold output as before. `compile --all --emit` adds the macro file
+> **What to expect on the first run after upgrading from 5.35.0.** A hub with security
+> enabled should re-run `compile --all --check`: facts that passed on 5.35.0 may now be
+> reported as `security.uncovered-table`, and each needs a target, a relationship fix or a
+> `securityPublicTable` with a reason. `update` removes an unchanged `.mcp.json` and
+> `.vscode/mcp.json`; run `kairos-ontology mcp install` once to keep the server.
+>
+> **Upgrading from 5.34.0?** Read the 5.35.0 entry as well. A hub that authors no security
+> emits the same Gold output as before. `compile --all --emit` adds the macro file
 > `kairos_security_tests.sql`; commit it. `update --upgrade` refreshes the dataplatform's
 > `KairosModelBpa` notebook (BPA profile version 4) and `CICD.md`. A hub that adopts
 > security follows `docs/toolkit/how-to/secure-a-gold-product.md`; its dataplatform must
@@ -393,6 +393,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CHANGELOG.md edit in a PR that does not bump __version__.
 -->
 ## [Unreleased]
+
+## [5.36.0] — 2026-12-06
+
+A minor release on the 5.35 security line: a fix that makes the Gold security coverage
+check trustworthy (#1188), lookup targets over several columns (#1189), and the hub MCP
+server made opt-in (DD-264) with a safer Windows install (#1180).
+
+### Added
+- **A Gold security lookup target can test several columns, ORed.** An `EntitlementTarget`
+  with a lookup may now list several `targetColumn` values on one table, like a direct target.
+  The lookup's returned values are computed once, and a row is visible when any of the
+  columns holds one of them. This covers an account manager who should see a job when the
+  customer they manage is its local client **or** its controlling customer, without an extra
+  dbt model and Gold bridge that pre-join staff to jobs. Before, such a target failed with
+  `security.invalid-lookup: a lookup target has exactly one targetColumn`. Every target column
+  must have the lookup return column's type (`security.key-type-mismatch`), and a protected
+  dimension that filters such a table is refused, as for a direct OR target
+  (`security.protected-dimension-conflict`). DD-263 is amended. (#1189)
+
+### Changed
+- **The hub MCP server is opt-in (DD-264).** `init` and `new-repo` no longer write
+  `.mcp.json` and `.vscode/mcp.json`. `kairos-ontology mcp install` writes them and records
+  `[tool.kairos] mcp = true`; the hub `pyproject.toml` template declares the `mcp` extra.
+  Without the flag, `update` removes a registration nobody changed, so IDE sessions stop
+  starting a server that held the environment on Windows and, without the `[mcp]` extra, failed
+  at every start. A registration with other edits is kept, with an advisory. To keep the
+  server in an existing hub, run `kairos-ontology mcp install` once.
+
+### Fixed
+- **A failed Windows install no longer leaves the hub pinned and broken.** On Windows,
+  `update --test-ref`, `--restore` and `--upgrade` pin the new toolkit and install it in a
+  detached window after the command exits, because the running executable cannot replace
+  itself. That window ignored a failed `uv sync`: `pyproject.toml` and `uv.lock` stayed
+  rewritten, every `uv run` (the agent read hook included) retried the sync and failed, and
+  `update --restore` could not repair it. Now:
+  - `update` stops before changing anything when another process runs from the hub's
+    `.venv`, and lists the processes, typically `kairos-ontology mcp serve` started by each IDE
+    session;
+  - the detached window checks the sync and that the installed toolkit is the one requested
+    (the commit for `--test-ref`, the version for `--upgrade`). On a failure it puts
+    `pyproject.toml` and `uv.lock` back and skips the managed-file refresh;
+  - the next `update` prints why the install failed;
+  - on Windows the command says the toolkit installs once it exits, instead of a success tick
+    for an install that has not run yet (#1180).
+- **The Gold security coverage check no longer crashes on the generated calendar, and a
+  coverage proof that did not run now fails `compile --check`.** In 5.35.0 the coverage check
+  raised `KeyError: 'dim_date'` when the shortest route from an entitlement table to an
+  uncovered fact ran through the calendar, which is related to the product's facts but is
+  not one of its tables. `compile --all --check` and `--emit` reduced that crash to a note
+  and exited 0, so a hub with `gold.security: required` and uncovered facts passed the check
+  and CI. The check now names the route through the calendar and reports every
+  `security.uncovered-table` finding. When a product requires security and its shape pass
+  fails or raises, the run now fails with the new `security.coverage-unchecked` error,
+  because a skipped proof is not a pass. A product that does not require security still
+  gets a note, as before. Hubs on 5.35.0 with security enabled should re-run
+  `compile --all --check` after upgrading: facts that passed before may now be reported as
+  uncovered. (#1188)
 
 ## [5.35.0] — 2026-12-06
 
