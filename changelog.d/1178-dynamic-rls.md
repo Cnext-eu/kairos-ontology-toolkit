@@ -24,7 +24,8 @@
   the path (inactive, or pointing the wrong way). The product report records each fact's reach
   path. `compile --check` and `compile --emit` fail on a `security.*` error found when the
   whole product is shaped; other shape findings stay advisory. The guide says how a filter
-  travels down a chain of dimensions, and that a fact row with no parent is shown to nobody.
+  travels down a chain of dimensions, and that a fact row with no parent is shown only to a
+  user who sees every row of its dimension (verified in Fabric).
 - **Secure by design, once enabled (DD-263).** `gold.security: required` in `kairos.yaml`, or
   any file in `model/security/`, enables the security module: every Gold product must then
   have a policy or a reasoned waiver in `kairos.yaml` (`security: {required: false, reason:
@@ -33,7 +34,9 @@
 - **Entitlement tables are a dbt source (DD-263).** `compile --emit` writes each passing
   product's `models/gold/security/_<product>_entitlements__sources.yml` (source
   `<product>_entitlements`) under its own manifest, with `not_null`, uniqueness and, per direct
-  dimension target, a warn-level `relationships` test, logical only.
+  dimension target, a warn-level `relationships` test, logical only. A warn-level
+  `kairos_case_collision` test (new macro `kairos_security_tests.sql`) lists the values of each
+  filtered text column that differ only by case, which Power BI treats as one key (#1181).
   `validate-source-bindings` also reads Gold catalogs, so it fails until the dataplatform
   rebinds the source in `_sources.yml`. The dataplatform `CICD.md` gains an "Entitlement
   tables" section: its deploy builds dbt before the model, so a missing entitlement table

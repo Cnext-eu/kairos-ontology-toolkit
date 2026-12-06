@@ -30,12 +30,16 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from dataclasses import dataclass
 from itertools import chain, repeat
 from pathlib import Path
 
 import yaml
 
+from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
+    entitlement_sources_path,
+)
 from tests.rls_synthetic import generate, rls_hub
 
 HERE = Path(__file__).parent
@@ -123,16 +127,20 @@ def persona_grants(
 
 
 def compare(expected: dict, actual: dict) -> list[str]:
-    """Problems between an expectation and what the engine showed; empty when they agree."""
+    """Problems between an expectation and what the engine showed; empty when they agree.
+
+    Keys are compared case-folded and counted: the engine stores text case-insensitively,
+    so rows ``BE`` and ``be`` both come back with one spelling (#1181).
+    """
     problems = []
     for table, keys in expected["tables"].items():
-        shown, want = set(actual["tables"][table]), set(keys)
-        if shown - want:
-            problems.append(f"LEAK {table}: {sorted(shown - want)[:10]} ({len(shown - want)})")
-        if want - shown:
-            problems.append(
-                f"OVER-BLOCKED {table}: {sorted(want - shown)[:10]} ({len(want - shown)})"
-            )
+        shown = Counter(key.casefold() for key in actual["tables"][table])
+        want = Counter(key.casefold() for key in keys)
+        leaked, blocked = sorted((shown - want).elements()), sorted((want - shown).elements())
+        if leaked:
+            problems.append(f"LEAK {table}: {leaked[:10]} ({len(leaked)})")
+        if blocked:
+            problems.append(f"OVER-BLOCKED {table}: {blocked[:10]} ({len(blocked)})")
     for table, rows in expected["entitlements"].items():
         want = sorted([user.casefold(), key.casefold()] for user, key in rows)
         if actual["entitlements"][table] != want:
@@ -265,10 +273,7 @@ def prepare(config: Config) -> None:
     # them in its _sources.yml with `overrides:` instead.
     for relative, schema in (
         ("models/silver/_erp__sources.yml", "erp"),
-        (
-            f"models/gold/{rls_hub.PRODUCT}/_{rls_hub.PRODUCT}_entitlements__sources.yml",
-            "permissions",
-        ),
+        (entitlement_sources_path(rls_hub.PRODUCT), "permissions"),
     ):
         path = project / relative
         sources = yaml.safe_load(path.read_text(encoding="utf-8"))

@@ -162,8 +162,10 @@ surrogate would compile and silently show nothing.
   entitlement table fails the build rather than the Direct Lake refresh.
 - Power BI compares text case-insensitively, so keys differing only by case are one key to the
   filter. A uniqueness test on `lower(column)` would be wrong for a non-key target (a country
-  is not unique in a client dimension); a correct check compares distinct counts with and
-  without case, and is a follow-up.
+  is not unique in a client dimension). Instead the entitlement source carries a warn-level
+  `kairos_case_collision` test (#1181) on every compared column of a text key: a direct
+  target's columns and a lookup's key column, each once per product. It returns each value
+  spelled more than one way. The macro ships in the package's macro pack.
 - **Rejected:** filtering role bridges with bidirectional security filtering (#1177's first
   proposal), for the leak and performance reasons above. A string mini-language for targets.
   Reading a policy from either file, or keeping the placeholder beside the new policy: two

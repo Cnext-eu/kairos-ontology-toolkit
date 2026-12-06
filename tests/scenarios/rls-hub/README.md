@@ -10,7 +10,7 @@ One domain, `sales`, one source system, `erp`:
 |---|---|---|
 | `dim_country` | dimension | filtered: `CountryPermissions` on `country_code`; one country no client has |
 | `dim_client` | dimension, many-to-one to `dim_country` (a deliberate outrigger) | filtered: `CityPermissions` through a lookup on `city`, limited to `CORPORATE` and `SME` clients; and reached by `CountryPermissions` through `dim_country` |
-| `fact_invoice` | fact, many-to-one to `dim_client` | no filter of its own; reached through the relationship, so `CountryPermissions` reaches it two hops away. Four orphan invoices name no client: they hang off the blank row and no persona sees them |
+| `fact_invoice` | fact, many-to-one to `dim_client` | no filter of its own; reached through the relationship, so `CountryPermissions` reaches it two hops away. Four orphan invoices name no client: they hang off the blank row, which only `global` (every row of every table) sees |
 | `fact_exchange_rate` | fact, unrelated | `securityPublicTable`: every persona sees every row |
 
 Identity expression `upnOrObjectId`, so personas stored by UPN and by object ID both match.

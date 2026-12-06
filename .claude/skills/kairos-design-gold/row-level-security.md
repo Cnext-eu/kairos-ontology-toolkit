@@ -12,7 +12,7 @@ full authoring example is `docs/toolkit/how-to/secure-a-gold-product.md`.
 | Wildcard (`*` by default) | Grants every row of that dimension. An integer key has one only when its entitlement table declares an integer wildcard. |
 | One role per product | Power BI unions a user's roles, so a second role would need every filter too and could never differ. Several groups go into the one role. |
 | Entitlement tables are hidden **and** filtered | The role filters each entitlement table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
-| Filters travel down chains; orphans are hidden | A target on `dim_country` reaches a fact through `dim_client`. A fact row with no parent hangs off the blank row, which a filtered table does not show: nobody sees it, wildcard included. |
+| Filters travel down chains; orphans follow the blank row | A target on `dim_country` reaches a fact through `dim_client`. A fact row with no parent hangs off the blank row, which survives only a filter keeping every real row: a user seeing every row sees orphans, a restricted user never does. |
 | Lookups read a hidden copy | `security_lookup_<table>`, same Delta table, no relationships, so the lookup is never filtered by the security it computes. |
 
 ## Role-specific columns, not role bridges
@@ -65,7 +65,8 @@ The same shape covers a one-hop link: customer → account manager in a link tab
 - A missing entitlement table takes the whole Direct Lake model down at refresh, so they are
   loaded before the first deploy.
 - Power BI compares text case-insensitively: keys that differ only by case are one key, so a
-  grant for one shows the other. Ask whether that can happen in the client's keys.
+  grant for one shows the other. Ask whether that can happen in the client's keys; the
+  `kairos_case_collision` warning in `dbt build` lists the values it happens to.
 - Keys are **business keys** matching the Gold column's values and type
   (`entitlementKeyType "integer"` for numeric keys). A surrogate target is refused.
 

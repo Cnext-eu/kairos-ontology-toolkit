@@ -615,9 +615,14 @@ def test_entitlement_key_is_tested_against_the_dimension_it_filters(
         "not_null",
         {
             "relationships": {
-                "to": "ref('dim_customer')",
-                "field": "customer_id",
+                "arguments": {"to": "ref('dim_customer')", "field": "customer_id"},
                 "config": {"severity": "warn", "where": "customer_reference <> '*'"},
+            }
+        },
+        {
+            "kairos_case_collision": {
+                "arguments": {"to": "ref('dim_customer')", "field": "customer_id"},
+                "config": {"severity": "warn"},
             }
         },
     ]
@@ -675,6 +680,75 @@ def test_key_relationships_skip_facts_lookups_and_or_targets():
         tables,
     )
     assert minus_one["relationships"]["config"] == {"severity": "warn", "where": "key <> -1"}
+
+
+def _collision_columns(*entitlements) -> list[tuple[str, str]]:
+    from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
+        _case_collisions,
+    )
+
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for item in entitlements:
+        for test in _case_collisions(item, seen):
+            arguments = test["kairos_case_collision"]["arguments"]
+            assert test["kairos_case_collision"]["config"] == {"severity": "warn"}
+            out.append((arguments["to"], arguments["field"]))
+    return out
+
+
+def _entitlement(name, *targets, key_type="string"):
+    from kairos_ontology.core.projections.dbt.gold_specs import GoldEntitlementTableSpec
+
+    return GoldEntitlementTableSpec(
+        f"entitlement_{name}", "permissions", name, "user_reference", "key", key_type, targets
+    )
+
+
+def test_case_collision_covers_every_compared_column_once():
+    """#1181: direct target columns (ORed ones too) and a lookup's key, each once."""
+    from kairos_ontology.core.projections.dbt.gold_specs import (
+        GoldEntitlementLookupSpec,
+        GoldEntitlementTargetSpec,
+    )
+
+    lookup = GoldEntitlementLookupSpec("dim_client", "city", "client_id", "client_type", ("SME",))
+    country = _entitlement(
+        "Country",
+        GoldEntitlementTargetSpec("dim_country", ("country_code",)),
+        GoldEntitlementTargetSpec("fact_job", ("origin", "destination")),
+    )
+    city = _entitlement(
+        "City", GoldEntitlementTargetSpec("dim_client", ("client_id",), lookup)
+    )
+    again = _entitlement("Again", GoldEntitlementTargetSpec("dim_country", ("country_code",)))
+    assert _collision_columns(country, city, again) == [
+        ("ref('dim_country')", "country_code"),
+        ("ref('fact_job')", "origin"),
+        ("ref('fact_job')", "destination"),
+        ("ref('dim_client')", "city"),  # the lookup's key, not the column it returns into
+    ]
+
+
+def test_case_collision_skips_integer_keys():
+    from kairos_ontology.core.projections.dbt.gold_specs import GoldEntitlementTargetSpec
+
+    integer = _entitlement(
+        "Branch", GoldEntitlementTargetSpec("dim_branch", ("branch_id",)), key_type="int64"
+    )
+    assert _collision_columns(integer) == []
+
+
+def test_case_collision_macro_ships_in_every_emit(tmp_path: Path, monkeypatch):
+    """The generic test the source calls must be in the package, or dbt fails to parse."""
+    from kairos_ontology.core.hub_utils import publish_root
+
+    hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
+    assert _compile_emit(hub, monkeypatch).exit_code == 0
+    macro = publish_root(hub) / "medallion/dbt/macros/kairos_security_tests.sql"
+    text = macro.read_text(encoding="utf-8")
+    assert "{% macro test_kairos_case_collision(model, column_name, to, field) %}" in text
+    assert "having count(distinct" in text
 
 
 # --- #1178 review 1: security is scoped to the Gold product, not the domain ------------

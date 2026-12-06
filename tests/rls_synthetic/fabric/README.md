@@ -60,7 +60,7 @@ uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.fabric
 |---|---|
 | `prepare` | copies the hub, binds `kairos.yaml` to the warehouse, runs `compile --emit` and `emit-gold`, writes `profiles.yml`, the dataplatform's `generate_schema_name` macro and the source bindings |
 | `load` | creates and fills `erp.*` and `permissions.*` in the warehouse |
-| `build` | `dbt deps` and `dbt build` (expect one warning: a grant for a key no client has) |
+| `build` | `dbt deps` and `dbt build`. Expect three warnings: a grant for a country no row has, and `kairos_case_collision` on `dim_country.country_code` (`BE`/`be`) and `dim_client.city` (`Antwerp`/`ANTWERP`) |
 | `deploy` | creates or updates the semantic model, with the runner as the one member of `Reader`, and refreshes it |
 | `personas` | per persona: rewrite the entitlement tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
 

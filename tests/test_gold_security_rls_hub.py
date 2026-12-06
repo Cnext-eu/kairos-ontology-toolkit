@@ -63,6 +63,24 @@ def test_the_entitlement_tables_are_declared_as_a_dbt_source(hub: Path, monkeypa
     assert (dbt / ".kairos-compile-manifest.gold-security.json").is_file()
     (source,) = yaml.safe_load(text)["sources"]
     assert sorted(table["name"] for table in source["tables"]) == sorted(rls_hub.ENTITLEMENT_KEYS)
+    collisions = sorted(
+        (
+            test["kairos_case_collision"]["arguments"]["to"],
+            test["kairos_case_collision"]["arguments"]["field"],
+        )
+        for table in source["tables"]
+        for column in table["columns"]
+        for test in column["tests"]
+        if isinstance(test, dict) and "kairos_case_collision" in test
+    )
+    # dbt 1.10+ (#789): a generic test's arguments nest under `arguments`, never top level.
+    for table in source["tables"]:
+        for test in [*table["tests"], *(t for c in table["columns"] for t in c["tests"])]:
+            if isinstance(test, dict):
+                ((_name, body),) = test.items()
+                assert set(body) <= {"arguments", "config"}, test
+    # Both are adversarial in the seeds: BE/be and Antwerp/ANTWERP. The Fabric build warns.
+    assert collisions == [("ref('dim_client')", "city"), ("ref('dim_country')", "country_code")]
 
 
 def test_the_emitted_relationships_are_the_ones_the_oracle_follows(definition: Path):
@@ -119,7 +137,7 @@ def test_generated_filters_match_the_committed_expectation(roles: str, persona):
         table: dax_eval.visible(filters[table], table, ctx) if table in filters else rows[table]
         for table in rows
     }
-    shown = oracle.propagate(own, rls_hub.RELATIONSHIPS)
+    shown = oracle.propagate(own, rls_hub.RELATIONSHIPS, rows)
     for table in (rls_hub.DIM_COUNTRY, rls_hub.DIM_CLIENT, rls_hub.FACT_INVOICE):
         keys = sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])
         assert keys == expectation["tables"][table], table
@@ -155,22 +173,19 @@ def test_expectations_exercise_every_outcome():
     expected = rls_hub.expected()
     every = rls_hub.product_rows()
     invoices = {name: len(item["tables"][rls_hub.FACT_INVOICE]) for name, item in expected.items()}
-    orphans = [
-        row for row in every[rls_hub.FACT_INVOICE] if row["client_id"] in generate.ORPHAN_CLIENTS
-    ]
-    assert orphans
-    assert invoices["global"] == len(every[rls_hub.FACT_INVOICE]) - len(orphans)
+    assert invoices["global"] == len(every[rls_hub.FACT_INVOICE])  # orphans included
     assert invoices["nobody"] == 0
     assert 0 < invoices["be-antwerp"] < invoices["global"]
     rates = len(every[rls_hub.FACT_RATE])
     assert all(len(item["tables"][rls_hub.FACT_RATE]) == rates for item in expected.values())
 
 
-def test_orphan_invoices_are_visible_to_nobody():
-    """An invoice whose client does not exist hangs off the blank row, which RLS hides.
+def test_orphan_invoices_are_visible_only_to_whoever_sees_every_client():
+    """An invoice whose client does not exist hangs off dim_client's blank row.
 
-    The wildcard does not grant it: a wildcard grants every *row* of the dimension, and the
-    blank row is not one. The dev Fabric run checks this against the engine.
+    The engine keeps a table's blank row only under a filter that keeps every real row
+    (dev Fabric run, 2026-12-06): ``global`` sees the orphans; ``by-upn``, whose own
+    dim_client filter is the city wildcard but whose countries are cut, does not.
     """
     every = rls_hub.product_rows()
     orphans = {
@@ -180,8 +195,26 @@ def test_orphan_invoices_are_visible_to_nobody():
     }
     client_ids = {row["client_id"] for row in every[rls_hub.DIM_CLIENT]}
     assert orphans and not set(generate.ORPHAN_CLIENTS) & client_ids
+    seeing = {
+        name
+        for name, item in rls_hub.expected().items()
+        if orphans & set(item["tables"][rls_hub.FACT_INVOICE])
+    }
+    assert seeing == {"global"}
     for name, item in rls_hub.expected().items():
-        assert not orphans & set(item["tables"][rls_hub.FACT_INVOICE]), name
+        whole = len(item["tables"][rls_hub.DIM_CLIENT]) == len(every[rls_hub.DIM_CLIENT])
+        assert whole == (name in seeing), name
+
+
+def test_the_blank_row_survives_only_a_filter_that_keeps_every_row():
+    one = [{"k": "a"}, {"k": "b"}]
+    many = [{"id": "1", "k": "a"}, {"id": "2", "k": "zz"}]  # 2 is an orphan
+    edge = (oracle.Relationship("many", "k", "one", "k"),)
+    tables = {"one": one, "many": many}
+    kept_all = oracle.propagate({"one": one, "many": many}, edge, tables)
+    assert [row["id"] for row in kept_all["many"]] == ["1", "2"]
+    cut = oracle.propagate({"one": one[:1], "many": many}, edge, tables)
+    assert [row["id"] for row in cut["many"]] == ["1"]
 
 
 def test_a_country_no_client_has_is_still_a_row_the_wildcard_shows():

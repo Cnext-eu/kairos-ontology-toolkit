@@ -6,7 +6,8 @@ The semantic model reads the entitlement tables straight from the warehouse, so 
 builds them. Declaring them as a source still matters: the dataplatform rebinds it to the
 physical schema in its own ``_sources.yml`` (``validate-source-bindings`` checks that), and
 dbt runs the tests below before the model is refreshed, so an empty key or a missing table
-fails the build instead of every user's report.
+fails the build instead of every user's report, and a filtered column whose values differ
+only by case is reported (``kairos_case_collision``, shipped in the macro pack).
 
 Logical only, like the Silver catalogs: the dataplatform owns database and schema; the
 authored schema rides along in ``meta`` so whoever binds it can see what the hub expects.
@@ -68,9 +69,45 @@ def _key_relationships(
         tests.append(
             {
                 "relationships": {
-                    "to": f"ref('{target.table_name}')",
-                    "field": target.columns[0],
+                    "arguments": {
+                        "to": f"ref('{target.table_name}')",
+                        "field": target.columns[0],
+                    },
                     "config": config,
+                }
+            }
+        )
+    return tests
+
+
+def _case_collisions(item: GoldEntitlementTableSpec, seen: set[tuple[str, str]]) -> list[dict]:
+    """A warn-level ``kairos_case_collision`` test per column the filter compares (#1181).
+
+    Power BI compares text case-insensitively, so values of a filtered column that differ
+    only by case are one key to the row filter: a grant ``BE`` also shows the rows with
+    ``be``. The test returns each value spelled more than one way. It covers a direct
+    target's columns and a lookup's key column, of a text key only (an integer cannot
+    collide), and each column once per product: *seen* is shared across the product's
+    entitlement tables. A uniqueness test would be wrong here: a target need not be a key.
+    """
+    if item.key_tmdl_type != "string":
+        return []
+    columns: list[tuple[str, str]] = []
+    for target in item.targets:
+        if target.lookup is not None:
+            columns.append((target.lookup.table_name, target.lookup.key_column))
+        else:
+            columns.extend((target.table_name, column) for column in target.columns)
+    tests = []
+    for table, column in columns:
+        if (table, column) in seen:
+            continue
+        seen.add((table, column))
+        tests.append(
+            {
+                "kairos_case_collision": {
+                    "arguments": {"to": f"ref('{table}')", "field": column},
+                    "config": {"severity": "warn"},
                 }
             }
         )
@@ -86,6 +123,7 @@ def entitlement_sources_yaml(
     if security is None or not security.entitlement_tables:
         return None
     tables = []
+    seen: set[tuple[str, str]] = set()
     for item in sorted(security.entitlement_tables, key=lambda entry: entry.table_name):
         tables.append(
             {
@@ -113,13 +151,16 @@ def entitlement_sources_yaml(
                         "tests": [
                             "not_null",
                             *_key_relationships(item, gold_tables),
+                            *_case_collisions(item, seen),
                         ],
                     },
                 ],
                 "tests": [
                     {
                         "dbt_utils.unique_combination_of_columns": {
-                            "combination_of_columns": [item.user_column, item.key_column],
+                            "arguments": {
+                                "combination_of_columns": [item.user_column, item.key_column]
+                            },
                             "config": {"severity": "warn"},
                         }
                     }

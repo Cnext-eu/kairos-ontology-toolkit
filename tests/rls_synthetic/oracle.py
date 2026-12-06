@@ -6,8 +6,10 @@ Independent of the renderer: it never sees DAX. It models the engine facts the s
 rest on: string comparison is case-insensitive; a policy has one role, so its visibility
 is the answer for a user in it; a filter flows from the one side of an active relationship
 to the many side, through as many tables as the chain has; and a many-side row whose key
-matches no one-side row hangs off the blank row, which a filtered table does not show, so
-it is visible to nobody (wildcard included) once the one side carries a row filter.
+matches no one-side row hangs off the one side's blank row, which survives only a filter that
+keeps every real row of that table. So an orphan is visible to a user who sees every row of
+the dimension (the full wildcard) and to nobody else. The dev Fabric run established that on
+2026-12-06 (#1178): ``global`` saw the orphan invoices, every restricted persona did not.
 """
 
 from __future__ import annotations
@@ -88,18 +90,22 @@ def visible_product(
         name: visible(policy, name, rows, entitlement_rows, upn, object_id)
         for name, rows in tables.items()
     }
-    return propagate(shown, relationships)
+    return propagate(shown, relationships, tables)
 
 
 def propagate(
-    shown: dict[str, list[dict[str, str]]], relationships: tuple[Relationship, ...]
+    shown: dict[str, list[dict[str, str]]],
+    relationships: tuple[Relationship, ...],
+    tables: dict[str, list[dict[str, str]]],
 ) -> dict[str, list[dict[str, str]]]:
     """Carry each table's visible rows down every relationship chain, top first.
 
-    A row on the many side survives only if the one-side row it points at is visible; an
-    orphan points at none. Keys are surrogate-like here, so the join is exact, not
-    case-folded.
+    A row on the many side survives only if the one-side row it points at is visible. An
+    orphan points at the blank row, visible only when the one side kept every real row.
+    Keys are surrogate-like here, so the join is exact, not case-folded. *tables* holds
+    every table's rows before any filter.
     """
+    whole = {name: len(rows) for name, rows in tables.items()}
     shown = dict(shown)
     pending = list(relationships)
     while pending:
@@ -112,8 +118,13 @@ def propagate(
             raise ValueError("relationships form a cycle")
         for item in ready:
             keys = {row[item.one_column] for row in shown[item.one_table]}
+            every = {row[item.one_column] for row in tables[item.one_table]}
+            blank_row = len(shown[item.one_table]) == whole[item.one_table]
             shown[item.many_table] = [
-                row for row in shown[item.many_table] if row[item.many_column] in keys
+                row
+                for row in shown[item.many_table]
+                if row[item.many_column] in keys
+                or (blank_row and row[item.many_column] not in every)
             ]
             pending.remove(item)
     return shown

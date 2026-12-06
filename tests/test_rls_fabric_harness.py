@@ -72,12 +72,20 @@ def test_compare_accepts_an_exact_match():
     assert fabric_run.compare(_expectation(), actual) == []
 
 
+def test_compare_counts_keys_the_engine_folds_to_one_spelling():
+    """#1181: Direct Lake returns rows BE and be both as BE; each row still counts."""
+    expectation = {"tables": {"dim_country": ["BE", "be", "NL"]}, "entitlements": {}}
+    assert fabric_run.compare(expectation, {"tables": {"dim_country": ["BE", "NL", "BE"]}}) == []
+    (problem,) = fabric_run.compare(expectation, {"tables": {"dim_country": ["BE", "NL"]}})
+    assert problem == "OVER-BLOCKED dim_country: ['be'] (1)"
+
+
 def test_compare_reports_leaks_over_blocking_and_entitlement_rows():
     actual = {
         "tables": {"dim_client": ["C001", "C999"]},
         "entitlements": {"entitlement_X": []},
     }
     problems = fabric_run.compare(_expectation(), actual)
-    assert problems[0].startswith("LEAK dim_client: ['C999']")
-    assert problems[1].startswith("OVER-BLOCKED dim_client: ['C002']")
+    assert problems[0].startswith("LEAK dim_client: ['c999']")
+    assert problems[1].startswith("OVER-BLOCKED dim_client: ['c002']")
     assert problems[2].startswith("ENTITLEMENT entitlement_X")

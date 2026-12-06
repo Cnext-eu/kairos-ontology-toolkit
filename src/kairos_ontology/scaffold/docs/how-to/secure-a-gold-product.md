@@ -210,10 +210,11 @@ whole-product check fails the run on any `security.*` error.
 A filter travels down as many relationships as the chain has: a target on `dim_country`
 reaches `fact_invoice` through `dim_client` when `dim_client` points at `dim_country` and the
 fact at `dim_client`. A fact row whose key matches no dimension row (an orphan, loaded with
-`missingParent: "null"`) hangs off Power BI's blank row, and a table with a row filter does not
-show its blank row: no user sees an orphan, not even one with the wildcard. If someone must
-see such rows, give them a parent upstream (`missingParent: unknown-member`, or fix the
-source).
+`missingParent: "null"`) hangs off Power BI's blank row. The blank row survives only a filter
+that keeps every real row of its table, so a user who sees every row of the dimension (the
+wildcard on every entitlement table) also sees the orphans, and any user restricted in any
+way does not. Verified in Fabric. If a restricted user must see such rows, give them a parent
+upstream (`missingParent: unknown-member`, or fix the source) and grant it.
 
 ### A fact nobody's access depends on: `securityPublicTable`
 
@@ -248,8 +249,12 @@ rewrites the OneLake URL, not the schema.
 
 Keep each table to the user column, the key column and nothing else; one row per user and key;
 `*` for "all". Power BI compares text **case-insensitively**: a grant for `be` also shows `BE`
-rows, and two business keys that differ only by case are one key to the filter. If your keys
-can collide that way, make them unique ignoring case before they reach Gold.
+rows, and two business keys that differ only by case are one key to the filter. The
+entitlement source carries a warn-level `kairos_case_collision` test for every column a filter
+compares (a target column, or a lookup's key column): `dbt build` lists each value spelled more
+than one way. If those spellings are different things, make them unique ignoring case before
+they reach Gold. On a warehouse with a case-insensitive collation the test cannot see them, and
+neither can a join there.
 
 A missing table fails the refresh of the whole Direct Lake model. The dataplatform's deploy
 catches it earlier: it runs the target environment's `dbt build`, which tests the entitlement
