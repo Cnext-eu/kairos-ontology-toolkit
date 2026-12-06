@@ -88,7 +88,13 @@ def _why_unreached(
 
     The path is found over every relationship, either way and active or not; the first
     hop that does not carry a filter from its one side to its many side is the break.
+    A table on the path need not be in *names*: the generated calendar is related to the
+    product's tables but is not one of them (#1188), so it is shown as the edge names it.
     """
+
+    def label(name: str) -> str:
+        return names.get(name, name)
+
     undirected: dict[str, set[str]] = {}
     for item in relationships:
         many, one = item.source_table.casefold(), item.target_table.casefold()
@@ -116,12 +122,12 @@ def _why_unreached(
         else:
             edge = between[0]
             problem = (
-                f"points the wrong way: {names[here]!r} is its many side, and a filter only "
+                f"points the wrong way: {label(here)!r} is its many side, and a filter only "
                 "flows from the one side to the many side"
             )
-        route = " -> ".join(names[name] for name in path)
+        route = " -> ".join(label(name) for name in path)
         return (
-            f"The filter reaches {names[here]!r} (path {route}); relationship "
+            f"The filter reaches {label(here)!r} (path {route}); relationship "
             f"{edge.source_table}.{edge.source_column} -> "
             f"{edge.target_table}.{edge.target_column} {problem}"
         )
@@ -164,6 +170,9 @@ def check_security_coverage(
     """Raise every coverage hole together; return the warnings (none today)."""
     by_name = {table.name.casefold(): table for table in tables}
     names = {key: table.name for key, table in by_name.items()}
+    for item in relationships:  # the calendar is related but not a product table (#1188)
+        names.setdefault(item.source_table.casefold(), item.source_table)
+        names.setdefault(item.target_table.casefold(), item.target_table)
     findings: list[GoldContractError] = []
     edges = _downstream(relationships)
     protected = {name.casefold() for name in security.protected_tables}

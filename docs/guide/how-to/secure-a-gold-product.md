@@ -310,6 +310,7 @@ The common ones:
 | `security.invalid-wildcard` | one wildcard per policy or table; an integer key's must be an integer |
 | `security.entitlement-table-missing` | a policy needs at least one `entitlementTable`; with none, record a waiver instead |
 | `security.uncovered-table` | fix the relationship the message names, or target the fact (or a dimension related to it by an active relationship) in the entitlement table it names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
+| `security.coverage-unchecked` | the product does not shape, or the shape pass failed, so coverage could not be proven; fix the error the message carries (run `emit-gold <product>` to see it in full), or report a toolkit bug if it is an internal error |
 | `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
 | `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
 

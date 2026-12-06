@@ -439,3 +439,62 @@ class TestCompileCheckProductPass:
         (product,) = payload["gold_products"]
         assert product["product"] == "billing"
         assert [item["code"] for item in product["diagnostics"]] == ["gold.unconnected-table"]
+
+
+class TestCompileCheckSecurityUnproven:
+    """#1188: when a product requires security, a shape pass that does not finish is not a
+    pass. Without security it stays a note, as before."""
+
+    @staticmethod
+    def _require_security(monkeypatch):
+        from dataclasses import replace
+
+        from kairos_ontology.core.projections.dbt import gold_connection
+
+        declared = gold_connection.load_gold_products
+        implicit = gold_connection.implicit_gold_product
+        monkeypatch.setattr(
+            gold_connection,
+            "load_gold_products",
+            lambda hub: [replace(item, security_required=True) for item in declared(hub)],
+        )
+        monkeypatch.setattr(
+            gold_connection,
+            "implicit_gold_product",
+            lambda hub, domain: replace(implicit(hub, domain), security_required=True),
+        )
+
+    @staticmethod
+    def _crash_shaping(monkeypatch):
+        from kairos_ontology.core.projections import medallion_gold_projector
+
+        def crash(*_args, **_kwargs):
+            raise KeyError("dim_date")
+
+        monkeypatch.setattr(medallion_gold_projector, "plan_gold_from_compile_plans", crash)
+
+    def test_a_crash_fails_the_run_when_security_is_required(self, tmp_path, monkeypatch):
+        self._require_security(monkeypatch)
+        self._crash_shaping(monkeypatch)
+        result = TestCompileCheckProductPass._run(tmp_path, monkeypatch, "--all")
+        assert result.exit_code != 0, result.output
+        assert "security.coverage-unchecked" in result.output
+        assert "KeyError: 'dim_date'" in result.output
+        assert "not shape-checked" not in result.output
+
+    def test_a_product_that_does_not_shape_fails_when_security_is_required(
+        self, tmp_path, monkeypatch
+    ):
+        """party cannot shape in this hub (its bridge's other end is in billing)."""
+        self._require_security(monkeypatch)
+        result = TestCompileCheckProductPass._run(tmp_path, monkeypatch, "--all")
+        assert result.exit_code != 0, result.output
+        assert "security.coverage-unchecked" in result.output
+        assert "Gold product party: not shape-checked" not in result.output
+
+    def test_a_crash_stays_a_note_without_security(self, tmp_path, monkeypatch):
+        self._crash_shaping(monkeypatch)
+        result = TestCompileCheckProductPass._run(tmp_path, monkeypatch, "--all")
+        assert result.exit_code == 0, result.output
+        assert "not shape-checked: KeyError: 'dim_date'" in result.output
+        assert "security.coverage-unchecked" not in result.output

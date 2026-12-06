@@ -392,6 +392,7 @@ the path:
 | Code | Raised when |
 |---|---|
 | `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every entitlement table, or a protected dimension by none, through active one-to-many relationships |
+| `security.coverage-unchecked` | the product requires security, but it does not shape or its shape pass fails, so coverage was never proven; a skipped proof fails the run instead of becoming a note |
 | `security.protected-dimension-conflict` | a protected dimension filters a table whose own target ORs several columns |
 | `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |
 | `security.product-undeclared` | the hub enabled security (`gold.security: required` or a file in `model/security/`) and the product has neither a policy nor a waiver |
