@@ -825,3 +825,104 @@ def test_the_report_records_coverage_and_the_policy_file(tmp_path: Path):
     assert report["role"] == "ClientReader"
     assert report["entitlement_tables"][0]["wildcard"] == "*"
     assert isinstance(report["coverage"], list)
+
+
+# --- #1178 review 10: an integer key can have its own integer wildcard -------------------
+
+
+def _load(tmp_path: Path, table_extra: str):
+    from kairos_ontology.core.projections.dbt.policy_bind import load_product_security
+
+    folder = tmp_path / "security"
+    folder.mkdir()
+    (folder / "client.ttl").write_text(
+        with_policy(
+            policy_block()
+            + entitlement_ttl(
+                "CountryPermissions",
+                "country_id",
+                'kairos-ext:targetColumn "Client.country_id"',
+                extra='    kairos-ext:entitlementKeyType "integer" ;\n' + table_extra,
+            )
+        ),
+        encoding="utf-8",
+    )
+    return load_product_security(folder)
+
+
+def test_an_integer_key_has_no_wildcard_unless_its_table_declares_one(tmp_path: Path):
+    loaded = _load(tmp_path, "")
+    assert loaded.findings == ()
+    (table,) = loaded.policies["client"].entitlement_tables
+    assert table.wildcard == ""
+
+
+def test_an_integer_key_takes_an_integer_table_wildcard(tmp_path: Path):
+    loaded = _load(tmp_path, '    kairos-ext:entitlementWildcard "-1" ;\n')
+    (table,) = loaded.policies["client"].entitlement_tables
+    assert table.wildcard == "-1"
+
+
+def test_a_text_wildcard_on_an_integer_key_is_refused(tmp_path: Path):
+    loaded = _load(tmp_path, '    kairos-ext:entitlementWildcard "ALL" ;\n')
+    assert [item.code for item in loaded.findings] == ["security.invalid-wildcard"]
+    assert loaded.findings[0].source_path.endswith("client.ttl")
+
+
+def test_an_integer_wildcard_renders_unquoted():
+    from kairos_ontology.core.projections.dbt.gold_security.security_render import table_filters
+    from kairos_ontology.core.projections.dbt.gold_specs import (
+        GoldEntitlementTableSpec,
+        GoldEntitlementTargetSpec,
+        GoldSecuritySpec,
+    )
+
+    def security(wildcard: str) -> GoldSecuritySpec:
+        return GoldSecuritySpec(
+            resource_uri="urn:test#S",
+            identity_expression="upn",
+            entitlement_tables=(
+                GoldEntitlementTableSpec(
+                    "entitlement_CountryPermissions",
+                    "permissions",
+                    "CountryPermissions",
+                    "user_reference",
+                    "country_id",
+                    "int64",
+                    (GoldEntitlementTargetSpec("dim_country", ("country_id",)),),
+                    wildcard=wildcard,
+                ),
+            ),
+        )
+
+    (with_wildcard,) = table_filters(security("-1")).values()
+    assert "-1 IN __allowed_1" in with_wildcard
+    assert '"-1"' not in with_wildcard
+    (without,) = table_filters(security("")).values()
+    assert " IN __allowed_1" in without and "-1" not in without
+
+
+def test_policies_of_several_products_report_their_own_errors(tmp_path: Path):
+    """Normalization keeps going: each broken policy is reported, not only the first."""
+    from kairos_ontology.core.projections.dbt.policy_bind import load_product_security
+
+    folder = tmp_path / "security"
+    folder.mkdir()
+    for product, identity in (("a", "email"), ("b", "phone")):
+        block = policy_block(identity=identity).replace('"client"', f'"{product}"')
+        block = block.replace("acme:ClientSecurity", f"acme:Security_{product}")
+        (folder / f"{product}.ttl").write_text(
+            with_policy(block)
+            + entitlement_ttl(
+                "CountryPermissions", "country_reference", 'kairos-ext:targetColumn "C.x"'
+            ),
+            encoding="utf-8",
+        )
+    loaded = load_product_security(folder)
+    assert sorted((item.product, item.code) for item in loaded.findings) == [
+        ("a", "security.identity-expression-unknown"),
+        ("b", "security.identity-expression-unknown"),
+    ]
+    assert [item.code for item in loaded.findings_for("a")] == [
+        "security.identity-expression-unknown"
+    ]
