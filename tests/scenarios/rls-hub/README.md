@@ -14,8 +14,9 @@ One domain, `sales`, one source system, `erp`:
 
 Identity expression `upnOrObjectId`, so personas stored by UPN and by object ID both match.
 
-Unlike the other scenario hubs, the Gold and security extensions are **committed**
-(`model/extensions/`), because the Fabric run deploys this hub as it is.
+Unlike the other scenario hubs, the Gold extension (`model/extensions/`) and the product's
+security policy (`model/security/sales.ttl`) are **committed**, because the Fabric run
+deploys this hub as it is.
 
 ## The data and the expectations
 
@@ -34,7 +35,7 @@ ones the oracle follows, and the committed expectations have not drifted.
 
 ## Changing the hub
 
-Change the policy in `sales-security-ext.ttl` **and** its transcription in
+Change the policy in `model/security/sales.ttl` **and** its transcription in
 `rls_hub.POLICY_TARGETS`, then run
 `uv run python -m tests.rls_synthetic.rls_hub --expected` and review the diff of
 `expected/`. A changed expectation is a changed promise about who sees what.

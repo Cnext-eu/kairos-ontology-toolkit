@@ -709,22 +709,20 @@ kairos-ext:CalendarProfileShape a sh:NodeShape ;
         """ ;
     ] .
 
-# DD-263: a policy generates its row filters from entitlement tables. The retired DD-113
-# placeholder terms (entitlementSource, identityMapping, filterDirection, securityBinding)
-# are refused by the normalizer with security.retired-term.
+# DD-263: a policy in model/security/ secures one Gold product and generates its row
+# filters from entitlement tables. Role, test labels, evidence and failClosed are
+# optional. The retired terms (entitlementSource, identityMapping, filterDirection,
+# securityBinding, securityPolicy, securityNotRequired) are refused by the normalizer.
 kairos-ext:SecurityPolicyShape a sh:NodeShape ;
     sh:targetClass kairos-ext:SecurityPolicy ;
-    sh:targetObjectsOf kairos-ext:securityPolicy ;
-    sh:property [ sh:path kairos-ext:rolePolicy ; sh:minCount 1 ] ;
+    sh:property [ sh:path kairos-ext:securesProduct ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:rolePolicy ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:identityExpression ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:in ( "upn" "objectId" "upnOrObjectId" ) ] ;
     sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:entitlementTable ; sh:minCount 1 ;
                   sh:node kairos-ext:EntitlementTableShape ] ;
-    sh:property [ sh:path kairos-ext:positiveSecurityTest ; sh:minCount 1 ] ;
-    sh:property [ sh:path kairos-ext:negativeSecurityTest ; sh:minCount 1 ] ;
-    sh:property [ sh:path kairos-ext:securityTestEvidence ; sh:minCount 1 ] ;
-    sh:property [ sh:path kairos-ext:failClosed ; sh:minCount 1 ; sh:hasValue true ] .
+    sh:property [ sh:path kairos-ext:failClosed ; sh:maxCount 1 ; sh:in ( true ) ] .
 
 kairos-ext:EntitlementTableShape a sh:NodeShape ;
     sh:targetClass kairos-ext:EntitlementTable ;
@@ -734,6 +732,7 @@ kairos-ext:EntitlementTableShape a sh:NodeShape ;
     sh:property [ sh:path kairos-ext:entitlementKeyColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:entitlementKeyType ; sh:maxCount 1 ;
                   sh:in ( "string" "integer" ) ] ;
+    sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:entitlementTarget ; sh:minCount 1 ;
                   sh:node kairos-ext:EntitlementTargetShape ] .
 

@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import re
 import warnings
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping
 
@@ -465,6 +465,9 @@ class GoldProductConfig:
     security_required: bool = False
     #: The ``security: {required: false, reason: ...}`` reason from ``kairos.yaml``.
     security_waiver: str = ""
+    #: The hub the product belongs to: its policy is read from ``model/security/`` there
+    #: (DD-263). None for a product built outside a hub, which then has no policy.
+    hub_root: Path | None = field(default=None, compare=False)
 
     def owns(self, domain: str) -> bool:
         """Whether this product's emit is where *domain*'s tables are actually built."""
@@ -610,11 +613,11 @@ def _parse_product_security(name: str, raw: object) -> tuple[bool | None, str]:
 
 
 def security_module_enabled(hub_root: Path | None) -> bool:
-    """The hub has a ``*-security-ext.ttl`` overlay or sets ``gold.security: required``."""
+    """The hub has a ``model/security/*.ttl`` policy or sets ``gold.security: required``."""
     if hub_root is None:
         return False
     root = Path(hub_root)
-    if any((root / "model" / "extensions").glob("*-security-ext.ttl")):
+    if any((root / "model" / "security").glob("*.ttl")):
         return True
     config_path = root / "kairos.yaml"
     if not config_path.is_file():
@@ -633,6 +636,7 @@ def implicit_gold_product(hub_root: Path | None, domain: str) -> GoldProductConf
         domains=(domain,),
         declared=False,
         security_required=security_module_enabled(hub_root),
+        hub_root=Path(hub_root) if hub_root is not None else None,
     )
 
 
@@ -677,10 +681,24 @@ def load_gold_products(hub_root: Path | None) -> tuple[GoldProductConfig, ...]:
         config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise _product_invalid(f"{config_path} could not be read ({exc})") from exc
-    products = parse_gold_products(config)
+    products = tuple(replace(item, hub_root=Path(hub_root)) for item in parse_gold_products(config))
     if products and security_module_enabled(hub_root):
         products = tuple(replace(item, security_required=True) for item in products)
     return products
+
+
+def all_gold_products(
+    hub_root: Path | None, gold_domains: tuple[str, ...]
+) -> tuple[GoldProductConfig, ...]:
+    """Every Gold product of the hub: the declared ones, then each Gold domain no declared
+    product claims, standing alone under its own name."""
+    declared = load_gold_products(hub_root)
+    claimed = {domain for product in declared for domain in product.domains}
+    return declared + tuple(
+        implicit_gold_product(hub_root, domain)
+        for domain in gold_domains
+        if domain not in claimed
+    )
 
 
 def resolve_gold_product(

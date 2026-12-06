@@ -24,7 +24,12 @@ from .policy_specs import (
     MedallionPolicyFacts,
     ParameterFact,
 )
-from .gold_security.security_bind import bind_security, misplaced_security_terms
+from .gold_security.security_bind import (
+    bind_security,
+    misplaced_security_terms,
+    retired_links,
+)
+from .gold_security.security_normalize import ProductSecurity, normalize_product_policies
 from .policy_rdf import EXT, _required, _subjects_of_type, _values
 
 
@@ -353,14 +358,37 @@ def _data_quality_rules(
     return tuple(sorted(rules, key=lambda rule: rule.resource_uri))
 
 
-def security_extension_beside(gold_extension: str | None) -> str | None:
-    """``<domain>-security-ext.ttl`` next to a ``<domain>-gold-ext.ttl`` (DD-263)."""
+def load_product_security(folder: Path) -> ProductSecurity:
+    """Every Gold product's security policy, from ``model/security/*.ttl`` (DD-263).
+
+    The files are read as one graph, so a policy can link an ``EntitlementTable`` declared
+    in another file. Every policy is normalized, so each authoring error is reported, not
+    only the first; a missing folder means no product has a policy.
+    """
+    files = sorted(folder.glob("*.ttl")) if folder.is_dir() else []
+    graph = Graph()
+    sources: dict[str, str] = {}
+    retired: list[tuple[str, str]] = []
+    for path in files:
+        own = Graph().parse(path, format="turtle")
+        graph += own
+        for policy in _subjects_of_type(own, EXT.SecurityPolicy):
+            sources.setdefault(str(policy), str(path))
+        links = retired_links(own)
+        if links:
+            retired.append((str(path), ", ".join(links)))
+    return normalize_product_policies(bind_security(graph, sources), retired=tuple(retired))
+
+
+def _security_extension_beside(gold_extension: str | None) -> Path | None:
+    """A stale ``<domain>-security-ext.ttl`` next to ``<domain>-gold-ext.ttl``."""
     if not gold_extension:
         return None
     path = Path(gold_extension)
     if not path.name.endswith("-gold-ext.ttl"):
         return None
-    return str(path.with_name(path.name.removesuffix("-gold-ext.ttl") + "-security-ext.ttl"))
+    beside = path.with_name(path.name.removesuffix("-gold-ext.ttl") + "-security-ext.ttl")
+    return beside if beside.is_file() else None
 
 
 def bind_policy_facts(
@@ -369,13 +397,12 @@ def bind_policy_facts(
     ontology_uri: str,
     gold_extension: str | None,
     dq_entity_uris: frozenset[str] | None = None,
-    security_extension: str | None = None,
 ) -> MedallionPolicyFacts:
     """Read retained extension authoring and emit graph-free immutable facts.
 
-    *security_extension* is the optional ``<domain>-security-ext.ttl`` (DD-263), the only
-    place security is read from. Security terms in the Gold extension are not read; they
-    are reported in ``gold.misplaced_security`` so normalization refuses them.
+    Security is authored per product in ``model/security/`` (DD-263) and read by
+    :func:`load_product_security`. Security left in a domain file is not read; it is
+    reported in ``gold.misplaced_security`` so normalization refuses it.
     """
     policy_graph = Graph()
     policy_graph += graph
@@ -387,17 +414,12 @@ def bind_policy_facts(
         policy_graph += extension
         subjects += _extension_ontologies(extension, ontology)
         misplaced = misplaced_security_terms(extension)
-    security_graph = Graph()
-    security_subjects: tuple[URIRef, ...] = (ontology,)
-    if security_extension and Path(security_extension).is_file():
-        security_graph.parse(Path(security_extension), format="turtle")
-        security_subjects += _extension_ontologies(security_graph, ontology)
+    stale = _security_extension_beside(gold_extension)
+    if stale is not None:
+        misplaced = tuple(sorted({*misplaced, stale.name}))
 
     def product(predicate: URIRef) -> AuthoredValuesFact | None:
         return _product_values(policy_graph, subjects, predicate)
-
-    def security(predicate: URIRef) -> AuthoredValuesFact | None:
-        return _product_values(security_graph, security_subjects, predicate)
 
     gold = GoldProductFact(
         ontology_uri=ontology_uri,
@@ -405,16 +427,13 @@ def bind_policy_facts(
         schema=product(EXT.goldSchema),
         measure_refs=product(EXT.measure),
         calendar_refs=product(EXT.calendarProfile),
-        security_refs=security(EXT.securityPolicy),
         tables=_gold_tables(policy_graph),
         measures=_measures(policy_graph),
         calendars=_calendars(policy_graph),
-        security_policies=bind_security(security_graph),
         excluded_columns=product(EXT.goldExcludeColumn),
         hidden_columns=product(EXT.goldHideColumn),
         primary_relationships=product(EXT.goldPrimaryRelationship),
         excluded_relationships=product(EXT.goldExcludeRelationship),
-        security_not_required=security(EXT.securityNotRequired),
         bpa_ignore_rules=product(EXT.bpaIgnoreRule),
         practice_exceptions=product(EXT.practiceException),
         relationship_cross_filters=product(EXT.goldRelationshipCrossFilter),

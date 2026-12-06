@@ -284,22 +284,29 @@ class GoldCalendarSpec:
 
 @dataclass(frozen=True, slots=True)
 class GoldSecuritySpec:
-    """A DD-263 policy resolved against the shaped Gold tables."""
+    """A DD-263 policy resolved against one shaped Gold product."""
 
     resource_uri: str
-    roles: tuple[str, ...]
-    positive_tests: tuple[str, ...]
-    negative_tests: tuple[str, ...]
-    test_evidence: tuple[str, ...]
-    fail_closed: bool
     identity_expression: str
     entitlement_tables: tuple["GoldEntitlementTableSpec", ...]
+    #: The one role the policy generates. Roles are unioned, so a second role would have
+    #: to carry every filter too and could never differ.
+    role: str = "Reader"
+    #: The ``model/security/`` file that declares the policy.
+    source_path: str = ""
+    positive_tests: tuple[str, ...] = ()
+    negative_tests: tuple[str, ...] = ()
+    test_evidence: tuple[str, ...] = ()
     wildcard: str = "*"
     #: Dimensions the policy secures too (``securityProtectedTable``), as model names.
     protected_tables: tuple[str, ...] = ()
     #: Facts and bridges exempt from coverage (``securityPublicTable``), as
     #: ``(model name, reason)``.
     public_tables: tuple[tuple[str, str], ...] = ()
+    #: How each fact and bridge is reached, for review: ``(table, entitlement model name,
+    #: path)``, the path being the model tables from a target to the table, or
+    #: ``("public",)`` for a ``securityPublicTable``.
+    coverage: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +345,8 @@ class GoldEntitlementTableSpec:
     #: The TMDL data type of the key column: ``string`` or ``int64``.
     key_tmdl_type: str
     targets: tuple[GoldEntitlementTargetSpec, ...]
+    #: The key value granting every row, or empty when this table has none.
+    wildcard: str = ""
 
 
 @dataclass(frozen=True, slots=True)

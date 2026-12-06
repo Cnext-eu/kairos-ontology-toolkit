@@ -2,13 +2,14 @@
 # Copyright 2026 Cnext.eu
 """Shared hub and policy builders for the DD-263 security tests.
 
-Two small bases, each mutated per test:
+Security is authored per Gold product in ``model/security/*.ttl`` (DD-263). Two small
+bases, each mutated per test:
 
-- the acme ``client`` gold extension (``tests/scenarios/acme-hub``), with a
-  ``client-security-ext.ttl`` written beside it: :func:`client_policy`,
-  :func:`write_client`, :func:`with_policy`;
-- a copy of ``tests/scenarios/v5-hub`` with a ``party`` Gold product and, optionally, a
-  ``party-security-ext.ttl`` overlay: :func:`party_hub`.
+- the acme ``client`` gold extension (``tests/scenarios/acme-hub``) in a scratch hub whose
+  ``model/security/client.ttl`` secures product ``client``: :func:`client_policy`,
+  :func:`write_client`, :func:`with_policy`, :func:`generate_client`;
+- a copy of ``tests/scenarios/v5-hub`` with a ``party`` Gold product and, optionally,
+  ``model/security/party.ttl``: :func:`party_hub`.
 
 The committed end-to-end hub, the one the Fabric run deploys, is ``tests/scenarios/rls-hub``.
 Test modules import from here, never from each other.
@@ -23,7 +24,7 @@ import yaml
 
 from kairos_ontology.core.projections.dbt.gold_specs import GoldTableSpec
 from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole
-from tests.test_gold_projector import _gold_text, _write_gold
+from tests.test_gold_projector import _DIRECT_LAKE_HUB_ROOT, _generate, _gold_text, _write_gold
 
 # --- acme `client` product ------------------------------------------------------------
 
@@ -32,12 +33,10 @@ TABLES = "client/Client.SemanticModel/definition/tables"
 MODEL = "client/Client.SemanticModel/definition/model.tmdl"
 REPORT = "client/client-gold-product.json"
 
-#: Prefixes and the ontology's link to ``acme:ClientSecurity``, the head of every
-#: ``client-security-ext.ttl`` :func:`with_policy` writes.
+#: The prefixes at the head of every ``model/security/client.ttl`` :func:`with_policy`
+#: writes.
 SECURITY_HEADER = """@prefix acme: <https://acme.example/ontology/client#> .
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
-
-<https://acme.example/ontology/client> kairos-ext:securityPolicy acme:ClientSecurity .
 
 """
 
@@ -51,6 +50,7 @@ def policy_block(
     """A dynamic ``acme:ClientSecurity`` policy over the named entitlement tables."""
     linked = " , ".join(f"acme:{name}" for name in tables)
     return f"""acme:ClientSecurity a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "client" ;
     kairos-ext:rolePolicy "ClientReader" ;
     kairos-ext:identityExpression "{identity}" ;
 {extra}    kairos-ext:entitlementTable {linked} ;
@@ -74,18 +74,36 @@ acme:{name} a kairos-ext:EntitlementTable ;
 
 
 def with_policy(block: str) -> str:
-    """A ``client-security-ext.ttl`` linking and declaring *block*."""
+    """A ``model/security/client.ttl`` declaring *block*."""
     return SECURITY_HEADER + block
 
 
-def write_client(tmp_path: Path, security: str, *, gold: str | None = None) -> Path:
-    """Write ``client-security-ext.ttl`` (*security*) beside a ``client-gold-ext.ttl``.
+def client_security_file(hub: Path) -> Path:
+    return hub / "model" / "security" / "client.ttl"
 
-    The gold extension is the acme one unless *gold* is given. Returns its path, which is
-    what ``_generate(gold_path=...)`` takes; the security extension next to it is read.
+
+def write_client(tmp_path: Path, security: str, *, gold: str | None = None) -> Path:
+    """Make *tmp_path* a scratch hub: ``model/security/client.ttl`` (*security*), the
+    Direct Lake ``kairos.yaml`` and a ``client-gold-ext.ttl``.
+
+    The gold extension is the acme one unless *gold* is given. Returns its path; pass it
+    to :func:`generate_client`, which uses its folder as the hub.
     """
-    (tmp_path / "client-security-ext.ttl").write_text(security, encoding="utf-8")
+    policy = client_security_file(tmp_path)
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    policy.write_text(security, encoding="utf-8")
+    config = tmp_path / "kairos.yaml"
+    if not config.is_file():
+        config.write_text(
+            (_DIRECT_LAKE_HUB_ROOT / "kairos.yaml").read_text(encoding="utf-8"), encoding="utf-8"
+        )
     return _write_gold(tmp_path, "client", _gold_text("client") if gold is None else gold)
+
+
+def generate_client(gold_path: Path, **kwargs) -> dict[str, str]:
+    """The acme ``client`` product, its policy read from the hub beside *gold_path*."""
+    kwargs.setdefault("hub_root", gold_path.parent)
+    return _generate("client", gold_path=gold_path, **kwargs)
 
 
 def client_policy(
@@ -124,13 +142,12 @@ party:Customer
   kairos-ext:dimensionVersionBinding "current" .
 """
 
-PARTY_SECURITY_EXT = """
+PARTY_SECURITY = """
 @prefix party: <https://example.test/ontology/party#> .
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
 
-<https://example.test/ontology/party> kairos-ext:securityPolicy party:PartySecurity .
-
 party:PartySecurity a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "party" ;
     kairos-ext:rolePolicy "Reader" ;
     kairos-ext:identityExpression "{identity}" ;
     kairos-ext:positiveSecurityTest "authorized-reader" ;
@@ -151,6 +168,10 @@ party:CustomerPermissions a kairos-ext:EntitlementTable ;
 """
 
 
+def party_security_file(hub: Path) -> Path:
+    return hub / "model" / "security" / "party.ttl"
+
+
 def party_hub(
     tmp_path: Path,
     *,
@@ -162,9 +183,10 @@ def party_hub(
 ) -> Path:
     """A ``v5-hub`` copy at ``tmp_path/hub`` with a ``party`` Gold product.
 
-    *security*: ``None`` (no overlay), ``"overlay"`` (a policy without entitlement table,
-    which fails closed) or ``"entitled"`` (the overlay plus ``CustomerPermissions`` on
-    *target*). *gold* is merged into ``kairos.yaml``'s ``gold`` section.
+    *security*: ``None`` (no policy), ``"overlay"`` (a policy without entitlement table,
+    which fails closed) or ``"entitled"`` (the policy plus ``CustomerPermissions`` on
+    *target*), written to ``model/security/party.ttl``. *gold* is merged into
+    ``kairos.yaml``'s ``gold`` section.
     """
     if security not in (None, "overlay", "entitled"):
         raise ValueError(f"security must be None, 'overlay' or 'entitled', not {security!r}")
@@ -176,10 +198,11 @@ def party_hub(
         PARTY_GOLD_EXT + gold_ext_extra, encoding="utf-8"
     )
     if security is not None:
-        overlay = PARTY_SECURITY_EXT.format(identity=identity)
+        policy = PARTY_SECURITY.format(identity=identity)
         if security == "entitled":
-            overlay += PARTY_ENTITLEMENT.format(target=target)
-        (extensions / "party-security-ext.ttl").write_text(overlay, encoding="utf-8")
+            policy += PARTY_ENTITLEMENT.format(target=target)
+        party_security_file(hub).parent.mkdir(parents=True, exist_ok=True)
+        party_security_file(hub).write_text(policy, encoding="utf-8")
     if gold:
         config_path = hub / "kairos.yaml"
         config = yaml.safe_load(config_path.read_text(encoding="utf-8"))

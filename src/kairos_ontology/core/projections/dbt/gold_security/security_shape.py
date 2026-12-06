@@ -23,9 +23,9 @@ from ..policy_specs import (
     EntitlementTableSpec,
     EntitlementTargetSpec,
     GoldTableRole,
-    MedallionPolicySpec,
     SecurityPolicySpec,
 )
+
 
 def _fail(
     code: str,
@@ -219,6 +219,7 @@ def _shape_entitlement_table(
         key_column=table.key_column,
         key_tmdl_type=_KEY_TMDL[table.key_type],
         targets=tuple(sorted(targets, key=lambda item: item.table_name)),
+        wildcard=table.wildcard,
     )
 
 
@@ -315,30 +316,25 @@ def _shape_public(
 
 
 def shape_security(
-    policy: MedallionPolicySpec,
+    source: SecurityPolicySpec,
     tables: tuple[GoldTableSpec, ...],
     aliases: dict[str, GoldTableSpec],
-    deferred: list[tuple[str, str]] | None = None,
-) -> GoldSecuritySpec | None:
-    """Resolve the policy against the shaped tables.
+) -> GoldSecuritySpec:
+    """Resolve a product's policy against that product's shaped tables (DD-263).
 
-    *deferred* is a list on a single-domain compile: an entitlement target on another
-    domain's table is recorded there instead of failing, and the whole-product shaping
-    checks it (#1003).
+    Always called on the whole product, so every table a policy names is known.
     """
-    source = policy.gold.security
-    if source is None:
-        return None
+    deferred = None
     entitlements = _shape_entitlements(source, tables, aliases, deferred)
     return GoldSecuritySpec(
         resource_uri=source.resource_uri,
-        roles=tuple(sorted(frozenset(source.role_policies.value))),
-        positive_tests=source.positive_tests.value,
-        negative_tests=source.negative_tests.value,
-        test_evidence=source.test_evidence.value,
-        fail_closed=source.fail_closed.value,
         identity_expression=source.identity_expression.value,
         entitlement_tables=entitlements,
+        role=source.role,
+        source_path=source.source_path,
+        positive_tests=source.positive_tests,
+        negative_tests=source.negative_tests,
+        test_evidence=source.test_evidence,
         wildcard=source.wildcard,
         protected_tables=_shape_protected(source, aliases, deferred),
         public_tables=_shape_public(source, aliases, deferred, entitlements),

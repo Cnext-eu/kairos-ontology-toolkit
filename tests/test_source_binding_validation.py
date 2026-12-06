@@ -769,11 +769,6 @@ def _entitlement_catalog(project_root: Path) -> None:
 
     security = GoldSecuritySpec(
         resource_uri="urn:test#Security",
-        roles=("Reader",),
-        positive_tests=("p",),
-        negative_tests=("n",),
-        test_evidence=("e",),
-        fail_closed=True,
         identity_expression="objectId",
         entitlement_tables=(
             GoldEntitlementTableSpec(

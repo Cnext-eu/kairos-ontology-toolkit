@@ -186,7 +186,9 @@ def _report_deferred_bridges(domain: str, result) -> None:
             click.echo(f"      {item['term']} {item['value']}")
 
 
-def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, list, str]]:
+def _gold_product_checks(
+    hub: Path, plans: dict[str, Any], shaped_out: dict[str, Any] | None = None
+) -> list[tuple[str, list, str]]:
     """Shape every Gold product whose domains all compiled here; return its findings.
 
     DD-240. Per-domain shaping sees one domain of a product, so a route between two
@@ -200,6 +202,9 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
     note names. The exception is security (DD-263): a ``security.*`` failure on a whole
     product becomes an error diagnostic, and so fails the run, because an uncovered table
     is visible to every user of the role.
+
+    *shaped_out*, when given, receives every product that shaped, by name: the emit
+    product step renders their entitlement sources from it.
     """
     from ..core.compiler.result import (
         CompileDiagnostic,
@@ -314,11 +319,87 @@ def _gold_product_checks(hub: Path, plans: dict[str, Any]) -> list[tuple[str, li
             _log_gold_product_check(entry)
         checked.append(entry)
     stale = _exclusions_applied_nowhere(gold_plans, products, shaped)
+    stale += _policies_for_unknown_products(hub, declared)
     if stale:
         entry = ("hub", stale, "")
         _log_gold_product_check(entry)
         checked.append(entry)
+    if shaped_out is not None:
+        shaped_out.update(shaped)
     return checked
+
+
+def _policies_for_unknown_products(hub: Path, declared) -> list:
+    """Fail a ``model/security/`` policy whose product the hub does not have (DD-263).
+
+    A typo in ``securesProduct`` would otherwise secure nothing, and the product it meant
+    would ship unfiltered, or fail as undeclared with no hint at the misspelled policy.
+    A product is a declared one, or a domain of the hub standing alone.
+    """
+    from ..core.compiler.result import CompileDiagnostic, DiagnosticSeverity, SourceLocation
+    from ..core.projections.dbt.policy_bind import load_product_security
+
+    try:
+        loaded = load_product_security(hub / "model" / "security")
+    except Exception:  # noqa: BLE001 - a parse error is reported by the product itself
+        return []
+    known = {product.name for product in declared} | set(_hub_domains(hub))
+    return [
+        CompileDiagnostic(
+            code="security.unknown-product",
+            message=(
+                f"security policy {policy.resource_uri} secures Gold product "
+                f"{name!r}, which this hub does not have; name a declared product or a "
+                f"domain ({', '.join(sorted(known))})"
+            ),
+            severity=DiagnosticSeverity.ERROR,
+            location=SourceLocation(path=policy.source_path or "model/security"),
+            rule_id="DD-263-security",
+        )
+        for name, policy in sorted(loaded.policies.items())
+        if name not in known
+    ]
+
+
+#: The manifest of the product step on ``compile --emit``: every product's entitlement
+#: source catalog (DD-263), in one folder no domain emit touches.
+_SECURITY_MANIFEST_NAME = ".kairos-compile-manifest.gold-security.json"
+
+
+def _emit_product_security(hub: Path, shaped: dict[str, Any]) -> None:
+    """Write ``models/gold/security/_<product>_entitlements__sources.yml`` per product.
+
+    The policy belongs to the product, so its dbt source is named and written per product,
+    never by a domain. Products shaped in this run are rendered afresh; a product this run
+    did not shape (a partial run, or a product that failed) keeps its previous file, and a
+    product that shaped without a policy loses it.
+    """
+    from ..core.compiler.emit import EmitPart, emit_artifact_batch
+    from ..core.projections.dbt.gold_security.security_sources import (
+        ENTITLEMENT_SOURCES_DIR,
+        entitlement_sources_path,
+        entitlement_sources_yaml,
+    )
+
+    target = (publish_root(hub) / _DBT_EMIT_SUBPATH).resolve(strict=False)
+    suffix = "_entitlements__sources.yml"
+    rendered: dict[str, str] = {}
+    folder = target / ENTITLEMENT_SOURCES_DIR
+    if folder.is_dir():
+        for path in sorted(folder.glob(f"_*{suffix}")):
+            if path.name[1 : -len(suffix)] not in shaped:
+                rendered[f"{ENTITLEMENT_SOURCES_DIR}/{path.name}"] = path.read_text(
+                    encoding="utf-8"
+                )
+    for name, logical in sorted(shaped.items()):
+        text = entitlement_sources_yaml(
+            name, getattr(logical, "security", None), getattr(logical, "tables", ())
+        )
+        if text is not None:
+            rendered[entitlement_sources_path(name)] = text
+    if not rendered and not (target / _SECURITY_MANIFEST_NAME).is_file():
+        return  # a hub without security gets no manifest for it
+    emit_artifact_batch([EmitPart(rendered, _SECURITY_MANIFEST_NAME)], target)
 
 
 def _exclusions_applied_nowhere(
@@ -603,7 +684,10 @@ def _existing_gold_domains(
     domains = set(planned)
     if gold.is_dir():
         domains.update(
-            path.name for path in gold.iterdir() if path.is_dir() and path.name != "shared"
+            path.name
+            for path in gold.iterdir()
+            # `security` holds the product step's entitlement sources (DD-263).
+            if path.is_dir() and path.name not in ("shared", "security")
         )
     domains.intersection_update(current_domains)
     return tuple(sorted(domains))
@@ -1288,7 +1372,9 @@ def compile_cmd(
                     output_format=output_format,
                     whole_hub=all_domains,
                     quiet=quiet,
-                    plans=plans if check_mode else None,
+                    # Emit keeps them too: the product step checks every product
+                    # and writes its entitlement source (DD-263).
+                    plans=plans if check_mode or emit_mode else None,
                     # #1083: the domains this whole-hub run has still to emit, this one
                     # included (its own recorded state is replaced by this emit).
                     pending_domains=(
@@ -1318,9 +1404,13 @@ def compile_cmd(
         with spans.task_span("stage", "erd"):
             _regenerate_master_silver_erd(hub)
     product_errors = False
-    if check_mode:
-        checked_products = _gold_product_checks(hub, plans)
+    if check_mode or emit_mode:
+        shaped_products: dict[str, Any] = {}
+        checked_products = _gold_product_checks(hub, plans, shaped_products)
         _report_gold_product_checks(checked_products, payloads, output_format)
+        if emit_mode:
+            with spans.task_span("stage", "gold-security"):
+                _emit_product_security(hub, shaped_products)
         # #1168: the one product-level finding that fails the run -- an exclusion that
         # applies in no product is the fail-closed check no single product can make.
         product_errors = any(

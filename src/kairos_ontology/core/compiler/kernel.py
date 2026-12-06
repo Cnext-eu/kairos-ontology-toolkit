@@ -136,21 +136,21 @@ logger = logging.getLogger(__name__)
 
 
 def security_extension_path(hub_root: str | Path, domain: str) -> Path:
-    """The optional ``<domain>-security-ext.ttl`` overlay (DD-263)."""
+    """The retired ``<domain>-security-ext.ttl``: security now lives in ``model/security/``
+    (DD-263), so this file, when it still exists, is only refused."""
     return Path(hub_root) / "model" / "extensions" / f"{domain}-security-ext.ttl"
 
 
 def _gold_stage_file(hub_root: str | Path, domain: str, code: str) -> Path:
     """The file an author edits to fix a Gold-stage diagnostic.
 
-    A ``security.*`` finding points at the security overlay when the domain has one
-    (DD-263); everything else, security in a hub without an overlay, and security left
-    in the Gold extension, at the Gold extension.
+    Security left in a domain file points at the retired ``<domain>-security-ext.ttl``
+    when it exists; everything else at the Gold extension.
     """
-    if code.startswith("security.") and code != "security.policy-in-gold-extension":
-        overlay = security_extension_path(hub_root, domain)
-        if overlay.is_file():
-            return overlay
+    if code == "security.policy-in-domain-extension":
+        stale = security_extension_path(hub_root, domain)
+        if stale.is_file():
+            return stale
     return Path(hub_root) / "model" / "extensions" / f"{domain}-gold-ext.ttl"
 
 
@@ -1338,16 +1338,6 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
                 gold_extension.read_text(encoding="utf-8"),
             )
         )
-    # DD-263: the optional security overlay changes the plan exactly as the Gold
-    # extension does, so editing it must change `provenance_hash`.
-    security_extension = root / "model" / "extensions" / f"{domain}-security-ext.ttl"
-    if security_extension.is_file():
-        inputs.append(
-            ProvenanceInput(
-                security_extension.relative_to(root).as_posix(),
-                security_extension.read_text(encoding="utf-8"),
-            )
-        )
     relations.extend(dbt_relations)
     inputs.extend(dbt_provenance)
     for path_text in ontology_paths:
@@ -1963,8 +1953,8 @@ def merge_bound_sources(
             Graph(),
             ontology_uri=context.ontology_iri,
             gold_extension=str(gold_extension),
-            security_extension=str(security_extension),
         )
+        # A retired security extension alone is still bound, so it is refused.
         if gold_extension.is_file() or security_extension.is_file()
         else None
     )

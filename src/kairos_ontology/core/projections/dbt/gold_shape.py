@@ -42,6 +42,7 @@ from .policy_specs import (
     MeasureLifecycle,
     MedallionPolicySpec,
     ParameterKind,
+    SecurityPolicySpec,
     ScdType,
     SilverColumnRole,
 )
@@ -2643,17 +2644,6 @@ def _shape_dimensional_product(
     # Again with the directions just decided: an edge that filters both ways reaches
     # further, so it can make a route ambiguous that was not before (#1012).
     relationships = _resolve_ambiguous_paths(relationships, declared_primary)
-    security_owner = _sole(
-        members,
-        lambda member: member.policy.gold.security,
-        code="gold.product-security-unsupported",
-        what="security policy",
-    )
-    security = (
-        shape_security(security_owner.policy, ordered, _table_aliases(ordered), deferred=deferred)
-        if security_owner is not None
-        else None
-    )
 
     base_parameters = _product_parameters(members)
     parameter_map = {item.parameter_id.casefold(): item for item in base_parameters}
@@ -2766,12 +2756,6 @@ def _shape_dimensional_product(
             measures=ordered_measures,
             calendar_table=CALENDAR_TABLE if calendar is not None and calendar.approved else "",
         )
-        # DD-263: coverage is a whole-product property, like the shape practices, but it
-        # blocks: an unreached fact is visible to every user of the role.
-        if security is not None:
-            advisories += check_security_coverage(
-                security, ordered, relationships, ordered_measures
-            )
     registry_names: list[tuple[str, str]] = []
     registry_columns: list[tuple[str, frozenset[str]]] = []
     for member in members:
@@ -2789,7 +2773,7 @@ def _shape_dimensional_product(
         relationships=relationships,
         measures=ordered_measures,
         calendar=calendar,
-        security=security,
+        security=None,
         perspectives=tuple(sorted(perspectives)),
         silver_registry_names=tuple(sorted(set(registry_names))),
         silver_registry_columns=tuple(sorted(set(registry_columns))),
@@ -2945,3 +2929,23 @@ def shape_gold_products(
             rule_id="DD-112-profile",
         )
     return _shape_dimensional_product(members, product_name)
+
+
+def with_security(spec: DimensionalGoldSpec, policy: SecurityPolicySpec) -> DimensionalGoldSpec:
+    """Apply a product's security policy to the shaped product (DD-263).
+
+    Security is authored per product in ``model/security/``, so it is applied here, once
+    the product is whole: every table a policy names is known, and coverage is judged on
+    the relationships the product actually has. An unreached fact blocks, because it
+    would be visible to every user of the role.
+    """
+    security = shape_security(policy, spec.tables, _table_aliases(spec.tables))
+    advisories = check_security_coverage(
+        security, spec.tables, spec.relationships, spec.measures
+    )
+    return replace(
+        spec,
+        security=security,
+        advisories=spec.advisories
+        + tuple((item.code, item.message, item.resource_uri) for item in advisories),
+    )

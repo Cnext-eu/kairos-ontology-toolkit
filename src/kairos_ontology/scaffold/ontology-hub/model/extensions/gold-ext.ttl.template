@@ -182,6 +182,7 @@
 # Row-level security
 # ---------------------------------------------------------------------------
 #
-# Not authored here. Row-level security lives in {domain}-security-ext.ttl (see
-# security-ext.ttl.template); a securityPolicy, a SecurityPolicy or securityNotRequired in
-# this file fails compile with security.policy-in-gold-extension (DD-263).
+# Not authored here. Row-level security is authored per Gold product in
+# model/security/<product>.ttl (see model/security/product-security.ttl.template); any
+# security term in this file fails compile with security.policy-in-domain-extension
+# (DD-263).

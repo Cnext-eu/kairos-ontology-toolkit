@@ -19,7 +19,7 @@ import yaml
 from click.testing import CliRunner
 
 from kairos_ontology.cli.main import cli
-from kairos_ontology.core.compiler import CompileMode, build_compile_plan, compile_plan_result
+from kairos_ontology.core.compiler import build_compile_plan
 from kairos_ontology.core.hub_utils import publish_root
 from tests.rls_synthetic import dax_eval, generate, rls_hub
 
@@ -54,10 +54,13 @@ def test_the_hub_compiles_as_committed(hub: Path):
     assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
 
 
-def test_the_entitlement_tables_are_declared_as_a_dbt_source(hub: Path):
-    plan = build_compile_plan(hub, rls_hub.PRODUCT)
-    artifacts = dict(compile_plan_result(plan, CompileMode.EMIT).artifacts)
-    text = artifacts["models/gold/sales/_sales_entitlements__sources.yml"]
+def test_the_entitlement_tables_are_declared_as_a_dbt_source(hub: Path, monkeypatch):
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["compile", "--all", "--emit", "--confirm-emit"])
+    assert result.exit_code == 0, result.output
+    dbt = publish_root(hub) / "medallion" / "dbt"
+    text = (dbt / "models/gold/security/_sales_entitlements__sources.yml").read_text("utf-8")
+    assert (dbt / ".kairos-compile-manifest.gold-security.json").is_file()
     (source,) = yaml.safe_load(text)["sources"]
     assert sorted(table["name"] for table in source["tables"]) == sorted(rls_hub.ENTITLEMENT_KEYS)
 

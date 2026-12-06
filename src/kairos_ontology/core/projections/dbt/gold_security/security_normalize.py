@@ -1,18 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Normalize a bound security fact into an effective, fail-closed security policy (DD-263).
+"""Normalize bound security facts into one fail-closed policy per Gold product (DD-263).
 
-Every policy generates its row filters from entitlement tables, so it needs at least one
-``entitlementTable`` and an ``identityExpression``. The DD-113 placeholder terms
-(``entitlementSource``, ``identityMapping``, ``filterDirection``, ``securityBinding``)
-are refused with ``security.retired-term``.
+A policy in ``model/security/`` names its product with ``securesProduct`` and generates
+its row filters from entitlement tables, so it needs at least one ``entitlementTable``
+and an ``identityExpression``. The DD-113 placeholder terms (``entitlementSource``,
+``identityMapping``, ``filterDirection``, ``securityBinding``) and the old domain links
+(``securityPolicy``, ``securityNotRequired``) are refused with ``security.retired-term``.
+
+:func:`normalize_product_policies` normalizes every policy of the hub and keeps going
+after a failure, so each policy's authoring error is reported, not only the first.
 """
 
 from __future__ import annotations
 
 import re
 
-from ..policy_common import PolicyNormalizationError, _bool, _texts
+from dataclasses import dataclass
+
+from ..policy_common import PolicyNormalizationError
 from ..policy_specs import (
     AuthoredValuesFact,
     EntitlementKeyType,
@@ -41,7 +47,7 @@ def _public_tables(fact: SecurityFact) -> tuple[tuple[str, str], ...]:
             raise _fail(
                 "security.invalid-public-table",
                 (
-                    f"securityPublicTable {value!r} must read \"<table>: <reason>\": "
+                    f'securityPublicTable {value!r} must read "<table>: <reason>": '
                     "say why every user of the policy may see all of its rows"
                 ),
                 fact.resource_uri,
@@ -156,7 +162,7 @@ def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> Entitlemen
     )
 
 
-def _normalize_table(fact: EntitlementTableFact) -> EntitlementTableSpec:
+def _normalize_table(fact: EntitlementTableFact, policy_wildcard: str) -> EntitlementTableSpec:
     uri = fact.resource_uri
     code = "security.invalid-entitlement-table"
     schema = _identifier(_one(fact.schema, "entitlementSchema", uri, code), "schema", uri)
@@ -201,7 +207,33 @@ def _normalize_table(fact: EntitlementTableFact) -> EntitlementTableSpec:
         key_column=key,
         key_type=key_type,
         targets=targets,
+        wildcard=_table_wildcard(fact, key_type, policy_wildcard, uri),
     )
+
+
+def _table_wildcard(
+    fact: EntitlementTableFact, key_type: EntitlementKeyType, policy_wildcard: str, uri: str
+) -> str:
+    """The table's own wildcard, else the policy's for a text key; an integer key has none
+    unless the table declares an integer one."""
+    own = _values(fact.wildcard)
+    if len(own) > 1:
+        raise _fail(
+            "security.invalid-wildcard",
+            f"entitlementWildcard has several values {list(own)!r}",
+            uri,
+        )
+    if key_type is EntitlementKeyType.INTEGER:
+        if not own:
+            return ""
+        if not re.fullmatch(r"-?[0-9]+", own[0]):
+            raise _fail(
+                "security.invalid-wildcard",
+                f"entitlementWildcard {own[0]!r} on an integer key must be an integer, such as -1",
+                uri,
+            )
+        return own[0]
+    return own[0] if own else policy_wildcard
 
 
 def _identity(fact: SecurityFact) -> IdentityExpression:
@@ -244,34 +276,93 @@ def _refuse_retired(fact: SecurityFact) -> None:
     )
 
 
-def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
-    _refuse_retired(fact)
-    fail_closed = _bool(fact.fail_closed, "security fail-closed flag", _RULE)
-    if not fail_closed.value:
+def _product(fact: SecurityFact) -> str:
+    values = _values(fact.products)
+    if not values:
         raise _fail(
-            "security.not-fail-closed",
-            "a security policy must set failClosed true",
+            "security.policy-without-product",
+            'a security policy must name its Gold product: kairos-ext:securesProduct "<product>"',
             fact.resource_uri,
         )
+    if len(values) > 1:
+        raise _fail(
+            "security.policy-without-product",
+            (
+                f"a security policy secures one Gold product, not {list(values)!r}; declare "
+                "one policy per product (they can share entitlement tables)"
+            ),
+            fact.resource_uri,
+        )
+    return values[0]
+
+
+def _role(fact: SecurityFact) -> str:
+    values = _values(fact.role_policies)
+    if len(values) > 1:
+        raise _fail(
+            "security.several-roles",
+            (
+                f"rolePolicy names {list(values)!r}; a policy generates one role. Power BI "
+                "unions a user's roles, so every role must carry every filter and a second "
+                "role could never differ. Assign several groups to the one role instead"
+            ),
+            fact.resource_uri,
+        )
+    if values and not _IDENTIFIER.fullmatch(values[0].replace(" ", "_")):
+        raise _fail(
+            "security.invalid-role",
+            f"rolePolicy {values[0]!r} is not a valid name",
+            fact.resource_uri,
+        )
+    return values[0] if values else "Reader"
+
+
+def check_security_placement(misplaced: tuple[str, ...], ontology_uri: str) -> None:
+    """Refuse security authored in a domain file (DD-263).
+
+    Security is read only from ``model/security/``. A policy left in
+    ``<domain>-gold-ext.ttl`` or the retired ``<domain>-security-ext.ttl`` would otherwise
+    be dropped without a word, and the product would ship with no row filter.
+    """
+    if not misplaced:
+        return
+    raise _fail(
+        "security.policy-in-domain-extension",
+        (
+            f"security is authored in a domain file ({', '.join(misplaced)}), but it is "
+            "read only from model/security/*.ttl, one policy per Gold product named with "
+            'kairos-ext:securesProduct "<product>". Move the policy there; a product that '
+            "needs no security is waived in kairos.yaml"
+        ),
+        ontology_uri,
+    )
+
+
+def _fail_closed(fact: SecurityFact) -> None:
+    values = {value.casefold() for value in _values(fact.fail_closed)}
+    if values - {"true", "1"}:
+        raise _fail(
+            "security.not-fail-closed",
+            "failClosed is optional and can only be true: a generated policy always fails closed",
+            fact.resource_uri,
+        )
+
+
+def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
+    _refuse_retired(fact)
+    product = _product(fact)
+    _fail_closed(fact)
     if not fact.entitlement_tables:
         raise _fail(
             "security.entitlement-table-missing",
             (
                 "a security policy declares no entitlementTable, so no row filter would be "
-                "generated; add one, or record why the product needs no security "
-                "(securityNotRequired)"
+                "generated; add one, or waive the product in kairos.yaml "
+                "(gold.products[].security: {required: false, reason: ...})"
             ),
             fact.resource_uri,
         )
     identity = _identity(fact)
-    tables = tuple(_normalize_table(item) for item in fact.entitlement_tables)
-    locations = [f"{item.schema}.{item.table_name}".casefold() for item in tables]
-    if len(set(locations)) != len(locations):
-        raise _fail(
-            "security.duplicate-entitlement-table",
-            "the same warehouse entitlement table is declared twice",
-            fact.resource_uri,
-        )
     wildcard_values = _values(fact.wildcard)
     if len(wildcard_values) > 1:
         raise _fail(
@@ -279,61 +370,112 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
             f"entitlementWildcard has several values {list(wildcard_values)!r}",
             fact.resource_uri,
         )
-    result = SecurityPolicySpec(
+    wildcard = wildcard_values[0] if wildcard_values else "*"
+    tables = tuple(_normalize_table(item, wildcard) for item in fact.entitlement_tables)
+    locations = [f"{item.schema}.{item.table_name}".casefold() for item in tables]
+    if len(set(locations)) != len(locations):
+        raise _fail(
+            "security.duplicate-entitlement-table",
+            "the same warehouse entitlement table is declared twice",
+            fact.resource_uri,
+        )
+    return SecurityPolicySpec(
         resource_uri=fact.resource_uri,
-        role_policies=_texts(fact.role_policies, "security role policies", _RULE),
-        positive_tests=_texts(fact.positive_tests, "positive security tests", _RULE),
-        negative_tests=_texts(fact.negative_tests, "negative security tests", _RULE),
-        test_evidence=_texts(fact.test_evidence, "security test evidence", _RULE),
-        fail_closed=fail_closed,
+        product=product,
+        role=_role(fact),
         identity_expression=identity,
         entitlement_tables=tables,
-        wildcard=wildcard_values[0] if wildcard_values else "*",
+        positive_tests=_values(fact.positive_tests),
+        negative_tests=_values(fact.negative_tests),
+        test_evidence=_values(fact.test_evidence),
+        source_path=fact.source_path,
+        wildcard=wildcard,
         protected_tables=tuple(sorted(set(_values(fact.protected_tables)))),
         public_tables=_public_tables(fact),
     )
-    if not result.test_evidence.value:
-        raise _fail(
-            "security.test-evidence-missing",
-            "security policy requires positive/negative test evidence",
-            fact.resource_uri,
+
+
+@dataclass(frozen=True, slots=True)
+class SecurityFinding:
+    """A policy authoring error: its code, message, policy IRI and file."""
+
+    code: str
+    message: str
+    resource_uri: str
+    source_path: str
+    #: The product the policy names, or empty when it names none (it then blocks all).
+    product: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ProductSecurity:
+    """Every product's policy, and every authoring error, of one hub (DD-263)."""
+
+    policies: dict[str, SecurityPolicySpec]
+    findings: tuple[SecurityFinding, ...] = ()
+
+    def findings_for(self, product: str) -> tuple[SecurityFinding, ...]:
+        """The errors that block *product*: its own, and those of policies naming none."""
+        return tuple(item for item in self.findings if item.product in ("", product))
+
+
+def _named_product(fact: SecurityFact) -> str:
+    values = _values(fact.products)
+    return values[0] if len(values) == 1 else ""
+
+
+def normalize_product_policies(
+    facts: tuple[SecurityFact, ...],
+    *,
+    retired: tuple[tuple[str, str], ...] = (),
+) -> ProductSecurity:
+    """Normalize every policy; one per product. *retired* is ``(file, terms)`` per file
+    that still uses a domain link (``securityPolicy``, ``securityNotRequired``)."""
+    findings = [
+        SecurityFinding(
+            "security.retired-term",
+            (
+                f"{terms} no longer link security to a domain: a policy names its product "
+                'with kairos-ext:securesProduct "<product>", and a product that needs no '
+                "security is waived in kairos.yaml"
+            ),
+            "",
+            path,
         )
-    return result
-
-
-def check_security_placement(misplaced: tuple[str, ...], ontology_uri: str) -> None:
-    """Refuse security authored in ``<domain>-gold-ext.ttl`` (DD-263).
-
-    Security is read only from ``<domain>-security-ext.ttl``. A policy left in the Gold
-    extension would otherwise be dropped without a word, and the product would ship with
-    no row filter.
-    """
-    if not misplaced:
-        return
-    raise _fail(
-        "security.policy-in-gold-extension",
-        (
-            f"the Gold extension authors security ({', '.join(misplaced)}), which is read "
-            "only from <domain>-security-ext.ttl. Move the policy, its links and any "
-            "securityNotRequired there"
-        ),
-        ontology_uri,
-    )
-
-
-def check_security_linked(linked: SecurityFact | None, policies: tuple) -> None:
-    """Refuse a policy that no domain ontology links (DD-263).
-
-    A policy only applies through ``kairos-ext:securityPolicy`` on the ontology; an
-    unlinked one means the author expects row filtering that would never be generated.
-    """
-    if linked is not None:
-        return
-    for policy in policies:
-        if isinstance(policy, SecurityFact):
-            raise _fail(
-                "security.unlinked-policy",
-                "this security policy is not linked from the ontology with "
-                "kairos-ext:securityPolicy, so no role would be generated",
-                policy.resource_uri,
+        for path, terms in retired
+    ]
+    policies: dict[str, SecurityPolicySpec] = {}
+    owners: dict[str, list[SecurityFact]] = {}
+    for fact in facts:
+        owners.setdefault(_named_product(fact), []).append(fact)
+    for product, declared in sorted(owners.items()):
+        if product and len(declared) > 1:
+            names = ", ".join(sorted(item.resource_uri for item in declared))
+            findings.extend(
+                SecurityFinding(
+                    "security.duplicate-product-policy",
+                    (
+                        f"Gold product {product!r} has {len(declared)} security policies "
+                        f"({names}); declare one"
+                    ),
+                    item.resource_uri,
+                    item.source_path,
+                    product,
+                )
+                for item in declared
             )
+            continue
+        for fact in declared:
+            try:
+                policies[product] = normalize_security(fact)
+            except PolicyNormalizationError as exc:
+                findings.append(
+                    SecurityFinding(
+                        exc.code,
+                        str(exc).removeprefix(f"{exc.code}: "),
+                        fact.resource_uri,
+                        fact.source_path,
+                        product,
+                    )
+                )
+    return ProductSecurity(policies=dict(sorted(policies.items())), findings=tuple(findings))

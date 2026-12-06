@@ -58,15 +58,9 @@ def _entitlement(name: str, *targets: tuple[str, tuple[str, ...]]) -> GoldEntitl
 def _security(
     *entitlements: GoldEntitlementTableSpec,
     protected: tuple[str, ...] = (),
-    roles: tuple[str, ...] = ("Reader",),
 ) -> GoldSecuritySpec:
     return GoldSecuritySpec(
         resource_uri="urn:test#Security",
-        roles=roles,
-        positive_tests=("p",),
-        negative_tests=("n",),
-        test_evidence=("e",),
-        fail_closed=True,
         identity_expression="objectId",
         entitlement_tables=entitlements,
         protected_tables=protected,

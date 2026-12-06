@@ -27,13 +27,23 @@ def entitlement_source_name(product_name: str) -> str:
     return re.sub(r"[^a-z0-9_]", "_", product_name.lower()) + "_entitlements"
 
 
+#: Where the product step writes every product's entitlement catalog: one folder for all
+#: products, so a declared product's name never becomes a Gold domain folder.
+ENTITLEMENT_SOURCES_DIR = "models/gold/security"
+
+
 def entitlement_sources_path(product_name: str) -> str:
-    return f"models/gold/{product_name}/_{product_name}_entitlements__sources.yml"
+    return f"{ENTITLEMENT_SOURCES_DIR}/_{product_name}_entitlements__sources.yml"
+
+
+def _wildcard_where(item: GoldEntitlementTableSpec) -> str:
+    if item.key_tmdl_type == "string":
+        return f"{item.key_column} <> '{item.wildcard.replace(chr(39), chr(39) * 2)}'"
+    return f"{item.key_column} <> {item.wildcard}"
 
 
 def _key_relationships(
     item: GoldEntitlementTableSpec,
-    wildcard: str,
     tables: tuple[GoldTableSpec, ...],
 ) -> list[dict]:
     """A warn-level ``relationships`` test from the granted key to each dimension it filters.
@@ -53,8 +63,8 @@ def _key_relationships(
         ):
             continue
         config: dict = {"severity": "warn"}
-        if item.key_tmdl_type == "string":
-            config["where"] = f"{item.key_column} <> '{wildcard.replace(chr(39), chr(39) * 2)}'"
+        if item.wildcard:
+            config["where"] = _wildcard_where(item)
         tests.append(
             {
                 "relationships": {
@@ -82,8 +92,9 @@ def entitlement_sources_yaml(
                 "name": item.table_name,
                 "description": (
                     f"Entitlement table read by the {product_name} semantic model's "
-                    "row-level security: one row per user and granted key "
-                    f"({security.wildcard!r} grants all). Loaded by the dataplatform."
+                    "row-level security: one row per user and granted key"
+                    + (f" ({item.wildcard!r} grants all)" if item.wildcard else "")
+                    + ". Loaded by the dataplatform."
                 ),
                 "meta": {
                     "kairos_entitlement_schema": item.schema,
@@ -101,7 +112,7 @@ def entitlement_sources_yaml(
                         "description": "The business key granted to the user.",
                         "tests": [
                             "not_null",
-                            *_key_relationships(item, security.wildcard, gold_tables),
+                            *_key_relationships(item, gold_tables),
                         ],
                     },
                 ],

@@ -71,7 +71,11 @@ from enum import Enum
 #: (presence of ``{domain}-security-ext.ttl``) and ``HubInputSnapshot.security_required``
 #: (the hub enabled the security module), with an optional ``review-security`` action
 #: routed to kairos-design-gold.
-SCHEMA_VERSION = 11
+#: v12 moves the security observation to the hub (DD-263): policies are authored per Gold
+#: product in ``model/security/``, so ``DomainSnapshot.security_policy`` is gone and
+#: ``HubInputSnapshot.security_policy_files`` lists that folder's files; one hub-level
+#: ``review-security`` action replaces the per-domain ones.
+SCHEMA_VERSION = 12
 
 
 class InputStatus(str, Enum):
@@ -208,9 +212,6 @@ class DomainSnapshot:
     canonical_count: int = 0
     #: Presence of this domain's tactical DDD overlay, ``{domain}-ddd-ext.ttl`` (DD-229).
     ddd_overlay: InputStatus = InputStatus.MISSING
-    #: Presence of this domain's row-level security overlay, ``{domain}-security-ext.ttl``
-    #: (DD-263). A policy may also live in the Gold extension; this observes the file only.
-    security_policy: InputStatus = InputStatus.MISSING
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,8 +383,10 @@ class HubInputSnapshot:
     #: action -- same precedent as ``bi_concept_mappings``.
     registered_concepts_unbound: int = 0
     #: DD-263: the hub enabled the security module (``gold.security: required`` or any
-    #: ``*-security-ext.ttl``), so every Gold product must declare a policy or a waiver.
+    #: ``model/security/*.ttl``), so every Gold product must declare a policy or a waiver.
     security_required: bool = False
+    #: DD-263: the ``model/security/*.ttl`` files, hub-relative. Empty is no observation.
+    security_policy_files: tuple[str, ...] = ()
     #: Source tables with no recorded outcome (DD-164). All-zero is the no-observation
     #: state; ``validate`` fails on a non-zero undecided count.
     source_dispositions: SourceDispositionObservation = SourceDispositionObservation()
@@ -779,6 +782,22 @@ def _hub_level_actions(snapshot: HubInputSnapshot) -> list[NextAction]:
                 priority=60,
             )
         )
+    if snapshot.security_policy_files:
+        actions.append(
+            _action(
+                "review-security",
+                ActionStatus.OPTIONAL,
+                rationale=(
+                    "Row-level security policies exist "
+                    f"({', '.join(snapshot.security_policy_files)}). "
+                    "Optionally review each product's entitlement tables and targets; "
+                    "`compile --check` and `emit-gold` prove coverage, not that the business "
+                    "rules are right."
+                ),
+                command="kairos-ontology (invoke kairos-design-gold)",
+                priority=62,
+            )
+        )
     if snapshot.registered_concepts_unbound:
         actions.append(
             _action(
@@ -975,21 +994,6 @@ def _domain_actions(domain: DomainSnapshot, compile_ran: bool) -> list[NextActio
                 ),
                 command=f"kairos-ontology (invoke kairos-design-gold) [{name}]",
                 priority=base + 40,
-                domain=name,
-            )
-        )
-    if domain.security_policy is InputStatus.PRESENT:
-        actions.append(
-            _action(
-                "review-security",
-                ActionStatus.OPTIONAL,
-                rationale=(
-                    f"A row-level security overlay exists for '{name}'. Optionally review its "
-                    "entitlement tables and targets; `emit-gold` proves coverage, not that the "
-                    "business rules are right."
-                ),
-                command=f"kairos-ontology (invoke kairos-design-gold) [{name}]",
-                priority=base + 42,
                 domain=name,
             )
         )

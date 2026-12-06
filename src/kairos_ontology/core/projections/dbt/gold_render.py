@@ -22,7 +22,6 @@ from .gold_connection import (
     GoldDirectLakeConnectionSpec,
     GoldDirectLakeEnvironmentSpec,
 )
-from .gold_security.security_sources import entitlement_sources_path, entitlement_sources_yaml
 from .gold_security.security_render import (
     security_report,
     security_table_names,
@@ -453,8 +452,6 @@ def gold_dbt_artifact_paths(spec, physical) -> set[str]:
                 "models/gold/shared/_shared__gold_models.yml",
             }
         )
-    if entitlement_sources_yaml(spec.ontology_name, spec.security, spec.tables) is not None:
-        paths.add(entitlement_sources_path(spec.ontology_name))
     return paths
 
 
@@ -512,9 +509,6 @@ def render_gold_dbt_artifacts(
         )
     artifacts[physical.dbt_schema_artifact_path] = _schema_yaml(spec, physical)
     artifacts[physical.exposures_artifact_path] = _exposures_yaml(spec, physical)
-    entitlements = entitlement_sources_yaml(spec.ontology_name, spec.security, spec.tables)
-    if entitlements is not None:
-        artifacts[entitlement_sources_path(spec.ontology_name)] = entitlements
     return dict(sorted(artifacts.items()))
 
 
@@ -1993,11 +1987,6 @@ def gold_product_report(
         ),
         "security": (
             {
-                "fail_closed": spec.security.fail_closed,
-                "roles": list(spec.security.roles),
-                "positive_tests": list(spec.security.positive_tests),
-                "negative_tests": list(spec.security.negative_tests),
-                "test_evidence": list(spec.security.test_evidence),
                 "runtime_enforcement_claimed": False,
                 **security_report(spec.security),
             }

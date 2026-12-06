@@ -967,18 +967,24 @@ class EntitlementTableFact:
     key_column: AuthoredValuesFact
     key_type: AuthoredValuesFact
     targets: tuple[EntitlementTargetFact, ...]
+    #: A table-level ``entitlementWildcard``; the only wildcard an integer key can have.
+    wildcard: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class SecurityFact:
-    """One ``kairos-ext:SecurityPolicy`` read from ``<domain>-security-ext.ttl`` (DD-263)."""
+    """One ``kairos-ext:SecurityPolicy`` read from ``model/security/`` (DD-263)."""
 
     resource_uri: str
-    role_policies: AuthoredValuesFact
-    positive_tests: AuthoredValuesFact
-    negative_tests: AuthoredValuesFact
-    test_evidence: AuthoredValuesFact
-    fail_closed: AuthoredValuesFact
+    role_policies: AuthoredValuesFact | None = None
+    positive_tests: AuthoredValuesFact | None = None
+    negative_tests: AuthoredValuesFact | None = None
+    test_evidence: AuthoredValuesFact | None = None
+    fail_closed: AuthoredValuesFact | None = None
+    #: ``kairos-ext:securesProduct``: the Gold product the policy secures.
+    products: AuthoredValuesFact | None = None
+    #: The ``model/security/`` file that declares the policy, for diagnostics.
+    source_path: str = ""
     identity_expression: AuthoredValuesFact | None = None
     wildcard: AuthoredValuesFact | None = None
     entitlement_tables: tuple[EntitlementTableFact, ...] = ()
@@ -997,11 +1003,9 @@ class GoldProductFact:
     schema: AuthoredValuesFact | None
     measure_refs: AuthoredValuesFact | None
     calendar_refs: AuthoredValuesFact | None
-    security_refs: AuthoredValuesFact | None
     tables: tuple[GoldTablePolicyFact, ...]
     measures: tuple[MeasureFact, ...]
     calendars: tuple[CalendarFact, ...]
-    security_policies: tuple[SecurityFact, ...]
     #: ``kairos-ext:goldExcludeColumn`` values, each ``"Table.column"`` (#703).
     excluded_columns: AuthoredValuesFact | None = None
     #: ``kairos-ext:goldHideColumn`` values, each ``"Table.column"`` (#744).
@@ -1012,8 +1016,6 @@ class GoldProductFact:
     #: ``kairos-ext:goldExcludeRelationship`` values, each
     #: ``"Table.column -> Table.column"`` (#1012).
     excluded_relationships: AuthoredValuesFact | None = None
-    #: ``kairos-ext:securityNotRequired`` reason(s) (DD-263).
-    security_not_required: AuthoredValuesFact | None = None
     #: ``kairos-ext:bpaIgnoreRule`` values, each
     #: ``"<RULE_ID> on <kind> [<target>]: <reason>"`` (DD-238).
     bpa_ignore_rules: AuthoredValuesFact | None = None
@@ -1029,8 +1031,9 @@ class GoldProductFact:
     #: ``kairos-ext:calculationGroup`` links and every authored group (#1113).
     calculation_group_refs: AuthoredValuesFact | None = None
     calculation_groups: tuple[CalculationGroupFact, ...] = ()
-    #: Security terms found in ``<domain>-gold-ext.ttl``. Security is read only from
-    #: ``<domain>-security-ext.ttl`` (DD-263), so any of them is refused.
+    #: Security authored in a domain file: the security terms found in
+    #: ``<domain>-gold-ext.ttl``, plus ``<domain>-security-ext.ttl`` when that file exists.
+    #: Security is read only from ``model/security/`` (DD-263), so any of them is refused.
     misplaced_security: tuple[str, ...] = ()
 
 
@@ -1202,20 +1205,25 @@ class EntitlementTableSpec:
     key_column: str
     key_type: EntitlementKeyType
     targets: tuple[EntitlementTargetSpec, ...]
+    #: The effective wildcard of this table: its own ``entitlementWildcard``, else the
+    #: policy's for a string key. Empty when the table has none (an integer key without
+    #: its own integer wildcard).
+    wildcard: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class SecurityPolicySpec:
-    """A normalized DD-263 policy: row filters generated from entitlement tables."""
+    """A normalized DD-263 policy for one Gold product: row filters from entitlement tables."""
 
     resource_uri: str
-    role_policies: EffectiveValue[tuple[str, ...]]
-    positive_tests: EffectiveValue[tuple[str, ...]]
-    negative_tests: EffectiveValue[tuple[str, ...]]
-    test_evidence: EffectiveValue[tuple[str, ...]]
-    fail_closed: EffectiveValue[bool]
+    product: str
+    role: str
     identity_expression: IdentityExpression
     entitlement_tables: tuple[EntitlementTableSpec, ...]
+    positive_tests: tuple[str, ...] = ()
+    negative_tests: tuple[str, ...] = ()
+    test_evidence: tuple[str, ...] = ()
+    source_path: str = ""
     wildcard: str = "*"
     protected_tables: tuple[str, ...] = ()
     #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
@@ -1255,7 +1263,6 @@ class GoldProductSpec:
     tables: tuple[GoldTablePolicySpec, ...]
     measures: tuple[MeasureSpec, ...]
     calendar: CalendarProfileSpec | None
-    security: SecurityPolicySpec | None
     perspectives: tuple[PerspectiveSpec, ...]
     #: ``kairos-ext:goldExcludeColumn`` values, each ``"Table.column"`` (#703). Carried
     #: verbatim: the emitted column set they are checked against only exists once the
@@ -1272,9 +1279,6 @@ class GoldProductSpec:
     #: ``"Table.column -> Table.column"`` (#1012). Carried verbatim for the same reason as
     #: ``primary_relationships``.
     excluded_relationships: tuple[str, ...] = ()
-    #: ``kairos-ext:securityNotRequired`` reasons (DD-263): this domain's product needs no
-    #: security policy. Judged per product, where only one domain may say it.
-    security_not_required: tuple[str, ...] = ()
     #: ``kairos-ext:bpaIgnoreRule`` and ``kairos-ext:practiceException`` values (DD-238,
     #: DD-240), one list: they are one mechanism under two names. Carried verbatim: the
     #: objects they name only exist once the product has been shaped.

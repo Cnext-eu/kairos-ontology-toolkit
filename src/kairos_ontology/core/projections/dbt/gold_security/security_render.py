@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Render a shaped security policy as TMDL roles and hidden security tables.
+"""Render a shaped security policy as one TMDL role and hidden security tables.
 
-Every role carries, for each filtered Gold table, one filter that ANDs a lookup per
+The role carries, for each filtered Gold table, one filter that ANDs a lookup per
 entitlement table (DD-263), plus a filter on each entitlement table that keeps only the
 user's own rows -- hidden is not secured, and a user with Build access could otherwise
 read everyone's grants.
@@ -13,7 +13,6 @@ from __future__ import annotations
 from ..gold_connection import GoldDatabricksConnectionSpec
 from ..gold_specs import (
     DimensionalGoldSpec,
-    GoldContractError,
     GoldEntitlementTableSpec,
     GoldEntitlementTargetSpec,
     GoldPhysicalPlan,
@@ -46,12 +45,17 @@ def _identity_filter(security: GoldSecuritySpec, table: GoldEntitlementTableSpec
     )
 
 
-def _wildcard_test(
-    security: GoldSecuritySpec, table: GoldEntitlementTableSpec, variable: str
-) -> list[str]:
-    if table.key_tmdl_type != "string":
+def _wildcard_literal(table: GoldEntitlementTableSpec) -> str:
+    """The table's wildcard as a DAX literal: a string, or an integer for an integer key."""
+    if table.key_tmdl_type == "string":
+        return _dax_string(table.wildcard)
+    return table.wildcard
+
+
+def _wildcard_test(table: GoldEntitlementTableSpec, variable: str) -> list[str]:
+    if not table.wildcard:
         return []
-    return [f"{_dax_string(security.wildcard)} IN {variable}"]
+    return [f"{_wildcard_literal(table)} IN {variable}"]
 
 
 def _target_lines(
@@ -69,7 +73,7 @@ def _target_lines(
         f"        {_identity_filter(security, table)}",
         "    )",
     ]
-    tests = _wildcard_test(security, table, allowed)
+    tests = _wildcard_test(table, allowed)
     if target.lookup is None:
         tests.extend(
             f"{_dax_column(target.table_name, column)} IN {allowed}" for column in target.columns
@@ -122,36 +126,8 @@ def _fenced(header: str, expression: str) -> list[str]:
     return [f"{header} = ```", *body, "\t\t\t```", ""]
 
 
-_DEFERRED_TERMS = frozenset({"entitlementTarget", "lookupTable"})
-
-
-def _refuse_deferred(spec: DimensionalGoldSpec) -> None:
-    """Never render a role while an entitlement target is still unresolved.
-
-    A single-domain shaping defers a target on another domain's table (#1003). Rendering
-    roles from it would silently drop that filter and leave the table unfiltered, so the
-    roles are only ever rendered from a shaping that resolved every target.
-    """
-    pending = sorted(value for term, value in spec.deferred_references if term in _DEFERRED_TERMS)
-    if pending:
-        raise GoldContractError(
-            "security.unknown-target-column",
-            (
-                f"entitlement targets {pending!r} name no Gold table of this domain; if they "
-                "belong to another domain of the product, emit the whole product "
-                "(emit-gold), otherwise fix the table name"
-            ),
-            rule_id="DD-263-security",
-            resource_uri=spec.security.resource_uri if spec.security else "",
-        )
-
-
 def _role_permissions(security: GoldSecuritySpec, filters: dict[str, str]) -> list[str]:
-    """One ``tablePermission`` per filtered table and per entitlement table.
-
-    Every role carries every entitlement filter: Power BI unions a user's roles, so a role
-    without a fact filter would grant all rows to whoever holds it.
-    """
+    """One ``tablePermission`` per filtered table and per entitlement table."""
     row_filters = dict(filters)
     for entitlement in security.entitlement_tables:
         row_filters[entitlement.model_name] = _identity_filter(security, entitlement)
@@ -169,25 +145,14 @@ def security_tmdl(spec: DimensionalGoldSpec) -> str:
     security = spec.security
     if security is None:
         return ""
-    _refuse_deferred(spec)
     filters = table_filters(security)
-    lines: list[str] = []
-    for role in security.roles:
-        lines.extend(
-            [
-                f"role '{role}'",
-                "\tmodelPermission: read",
-                *(
-                    f'\tannotation {name} = "{value}"'
-                    for name, value in (
-                        ("Kairos_IdentityExpression", security.identity_expression),
-                    )
-                    if value
-                ),
-                "",
-            ]
-        )
-        lines.extend(_role_permissions(security, filters))
+    lines = [
+        f"role '{security.role}'",
+        "\tmodelPermission: read",
+        f'\tannotation Kairos_IdentityExpression = "{security.identity_expression}"',
+        "",
+        *_role_permissions(security, filters),
+    ]
     return "\n".join(lines)
 
 
@@ -296,8 +261,9 @@ def security_report(security: GoldSecuritySpec) -> dict:
     """The DD-263 part of the product report: what each filter reads and where it lands."""
     filters = table_filters(security)
     return {
+        "role": security.role,
+        "source": security.source_path,
         "identity_expression": security.identity_expression,
-        "wildcard": security.wildcard,
         "entitlement_tables": [
             {
                 "model_table": table.model_name,
@@ -306,6 +272,7 @@ def security_report(security: GoldSecuritySpec) -> dict:
                 "user_column": table.user_column,
                 "key_column": table.key_column,
                 "key_type": table.key_tmdl_type,
+                "wildcard": table.wildcard or None,
                 "targets": [
                     {
                         "table": target.table_name,
@@ -333,4 +300,17 @@ def security_report(security: GoldSecuritySpec) -> dict:
         "public_tables": [
             {"table": name, "reason": reason} for name, reason in security.public_tables
         ],
+        "coverage": [
+            {"table": table, "entitlement_table": entitlement, "path": list(path)}
+            for table, entitlement, path in security.coverage
+        ],
+        **{
+            key: list(values)
+            for key, values in (
+                ("positive_tests", security.positive_tests),
+                ("negative_tests", security.negative_tests),
+                ("test_evidence", security.test_evidence),
+            )
+            if values
+        },
     }

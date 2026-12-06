@@ -2,7 +2,7 @@
 # Copyright 2026 Cnext.eu
 """The ``tests/scenarios/rls-hub`` product as the oracle sees it, its seeds and expectations.
 
-The policy below is transcribed from ``model/extensions/sales-security-ext.ttl`` by hand,
+The policy below is transcribed from ``model/security/sales.ttl`` by hand,
 on purpose: the oracle reads what was *authored*, never what the renderer made of it.
 
 - :func:`product_rows` gives every Gold table's synthetic rows, keyed by business key.

@@ -475,7 +475,7 @@ def bind_sources(inputs: "DbtInputs") -> BoundSources:
     )
     from ..shared import merge_ext_graph
     from .builders import metadata_context, outcome_from_context
-    from .policy_bind import bind_policy_facts, security_extension_beside
+    from .policy_bind import bind_policy_facts
 
     ontology_uri = detect_ontology_uri(inputs.graph, inputs.namespace)
     ontology_metadata = replace(
@@ -541,7 +541,6 @@ def bind_sources(inputs: "DbtInputs") -> BoundSources:
         graph,
         ontology_uri=str(ontology_uri),
         gold_extension=inputs.gold_extension,
-        security_extension=security_extension_beside(inputs.gold_extension),
         dq_entity_uris=frozenset(item.uri for item in bound_classes),
     )
     ontology_base = str(ontology_uri).rstrip("#/")

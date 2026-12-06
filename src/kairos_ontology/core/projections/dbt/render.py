@@ -689,17 +689,6 @@ def render_project(
                 if shaped.policy.gold.profile is not None
                 else None
             ),
-            "security": (
-                "not-applicable"
-                if shaped.policy.gold.profile is None
-                # DD-263: values only a hub that authors them can see.
-                else "waived"
-                if shaped.policy.gold.security is None
-                and shaped.policy.gold.security_not_required
-                else "not-applicable"
-                if shaped.policy.gold.security is None
-                else "dynamic"
-            ),
             "calendar": (
                 "not-applicable"
                 if shaped.policy.gold.profile is None or shaped.policy.gold.calendar is None

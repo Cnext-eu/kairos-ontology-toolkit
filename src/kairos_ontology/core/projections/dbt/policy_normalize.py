@@ -127,7 +127,6 @@ from .policy_specs import (
     SchemaEvolutionSpec,
     Scd2TimeBasis,
     ScdType,
-    SecurityFact,
     SilverColumnAuthoritySpec,
     SilverColumnRole,
     SilverModelAuthoritySpec,
@@ -144,11 +143,7 @@ from .policy_specs import (
     TimestampSemanticSpec,
     TimestampSourceSpec,
 )
-from .gold_security.security_normalize import (
-    check_security_linked,
-    check_security_placement,
-    normalize_security,
-)
+from .gold_security.security_normalize import check_security_placement
 from .policy_common import (
     PolicyNormalizationError,
     _bool,
@@ -3568,7 +3563,6 @@ def _normalize_gold(
         fact.tables
         or fact.measures
         or fact.calendars
-        or fact.security_policies
         or fact.parameters
         or fact.calculation_groups
     ):
@@ -3612,12 +3606,6 @@ def _normalize_gold(
         "calendar profile",
     )
     check_security_placement(fact.misplaced_security, fact.ontology_uri)
-    security_fact = _one_linked(
-        fact.security_refs,
-        fact.security_policies,
-        "security policy",
-    )
-    check_security_linked(security_fact, fact.security_policies)
     parameters, calculation_groups = _normalize_report_objects(
         fact, profile_declared=profile is not None
     )
@@ -3651,11 +3639,6 @@ def _normalize_gold(
             if fact.excluded_relationships is not None
             else ()
         ),
-        security_not_required=(
-            tuple(value.strip() for value in fact.security_not_required.values if value.strip())
-            if fact.security_not_required is not None
-            else ()
-        ),
         relationship_cross_filters=(
             tuple(fact.relationship_cross_filters.values)
             if fact.relationship_cross_filters is not None
@@ -3672,9 +3655,6 @@ def _normalize_gold(
         measures=measures,
         calendar=(
             _normalize_calendar(calendar_fact) if isinstance(calendar_fact, CalendarFact) else None
-        ),
-        security=(
-            normalize_security(security_fact) if isinstance(security_fact, SecurityFact) else None
         ),
         perspectives=tuple(
             PerspectiveSpec(name, tuple(sorted(set(resources))))
@@ -3794,8 +3774,6 @@ def _capability_requirements(
     if gold.profile is not None:
         required.add((AdapterCapability.PHYSICAL_LAYOUT, "gold", "DD-111-layout"))
         required.add((AdapterCapability.TMDL, "gold", "DD-113-tmdl"))
-    if gold.security is not None:
-        required.add((AdapterCapability.SECURITY_RLS_OLS, "gold", "DD-113-security"))
     return tuple(
         CapabilityRequirementSpec(capability, scope, rule_id)
         for capability, scope, rule_id in sorted(
@@ -4856,7 +4834,6 @@ def normalize_medallion_policy(
             tables=(),
             measures=(),
             calendar=None,
-            security=None,
             perspectives=(),
         )
         gold_result = EvaluationResult(
