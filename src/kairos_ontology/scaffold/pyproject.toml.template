@@ -58,6 +58,11 @@ otel = [
 langfuse = [
     "kairos-ontology-toolkit[langfuse]",
 ]
+# The MCP server for IDE agents is opt-in (DD-264): `kairos-ontology mcp install`, then
+# `uv sync --extra mcp`.
+mcp = [
+    "kairos-ontology-toolkit[mcp]",
+]
 
 [tool.kairos]
 # Channel controls which toolkit version is installed on `kairos-ontology update --upgrade`.

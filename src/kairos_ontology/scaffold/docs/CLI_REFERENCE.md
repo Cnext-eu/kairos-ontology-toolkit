@@ -17,7 +17,7 @@ see [CLI behaviour notes](https://github.com/Cnext-eu/kairos-ontology-toolkit/bl
 not reasoning.
 
 
-113 commands.
+114 commands.
 
 ## Index
 
@@ -92,7 +92,8 @@ not reasoning.
 | [`list-patterns`](#list-patterns) | Surface the reference-models pattern library for the design-domain skill (#262 §3). |
 | [`logs`](#logs) | Read the run logs that writing commands keep in <repo>/.kairos/logs/. |
 | [`logs show`](#logs-show) | Show one run log: how the run ended, its tasks and durations, and its diagnostics. |
-| [`mcp`](#mcp) | Serve the closure-aware inspection commands as MCP tools (DD-245). |
+| [`mcp`](#mcp) | Serve the closure-aware inspection commands as MCP tools (DD-245, opt-in: DD-264). |
+| [`mcp install`](#mcp-install) | Register the hub's MCP server for Claude Code and Copilot (opt-in, DD-264). |
 | [`mcp serve`](#mcp-serve) | Start the Kairos MCP server on stdio. |
 | [`mdm-validate`](#mdm-validate) | Validate MDM extension policy (``*-mdm-ext.ttl``) for each domain. |
 | [`migrate`](#migrate) | Move an existing ontology hub from the flat layout to the grouped layout. |
@@ -1282,16 +1283,29 @@ kairos-ontology logs show [OPTIONS] [PATH]
 
 ## mcp
 
-Serve the closure-aware inspection commands as MCP tools (DD-245).
+Serve the closure-aware inspection commands as MCP tools (DD-245, opt-in: DD-264).
 
 ```
 kairos-ontology mcp [OPTIONS] COMMAND [ARGS]...
 ```
 
 
+## mcp install
+
+Register the hub's MCP server for Claude Code and Copilot (opt-in, DD-264). Writes `.mcp.json` and `.vscode/mcp.json`, and sets `[tool.kairos] mcp = true` in the hub's `pyproject.toml` so `update` keeps them. Each IDE session on the hub then starts `kairos-ontology mcp serve` from the hub's environment; on Windows, close those sessions before `update --test-ref` or `--upgrade`, which refuse while the environment is in use. To opt out again, remove the key and run `kairos-ontology update`.
+
+```
+kairos-ontology mcp install [OPTIONS]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--force` |  | Overwrite existing registration files. |
+
+
 ## mcp serve
 
-Start the Kairos MCP server on stdio. Register it once in the hub (`.mcp.json` for Claude Code, `.vscode/mcp.json` for Copilot; the scaffold ships both) and the IDE starts it from the hub's environment. Tools: show_class_inventory, list_class_properties, explain_term, find_term, resolve_ontology, compile_check, compile_explain, logs_show. Needs the `[mcp]` extra.
+Start the Kairos MCP server on stdio. Register it once with `kairos-ontology mcp install` (`.mcp.json` for Claude Code, `.vscode/mcp.json` for Copilot; opt-in, DD-264) and the IDE starts it from the hub's environment. Tools: show_class_inventory, list_class_properties, explain_term, find_term, resolve_ontology, compile_check, compile_explain, logs_show. Needs the `[mcp]` extra.
 
 ```
 kairos-ontology mcp serve [OPTIONS]

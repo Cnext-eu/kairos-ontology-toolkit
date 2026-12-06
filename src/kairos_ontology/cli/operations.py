@@ -74,6 +74,12 @@ from .shared import (
     _refmodels_whl_url,
     _report_claude_memory_without_agents_import,
     _single_toolkit_dependency_source,
+    _snapshot_dependency_files,
+    mcp_opted_in,
+    registers_kairos_server,
+    registration_is_untouched,
+    refuse_when_venv_is_held,
+    report_failed_deferred_install,
     _stamp_managed,
     _tag_to_version,
     _toolkit_git_sha_source,
@@ -527,6 +533,8 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
     # refresh further down agree on which repo kind they're operating on.
     repo_root = Path.cwd()
     is_dataplatform = (repo_root / "dbt_project.yml").is_file()
+    if managed_root is not None:
+        report_failed_deferred_install(repo_root)
 
     # --- Temporarily test or restore an exact toolkit dependency source --------
     if test_ref is not None or restore:
@@ -538,7 +546,9 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
             raise SystemExit(1)
 
         action = "restore" if restore else "test-ref"
+        refuse_when_venv_is_held(repo_root)
         snapshot: _DependencyFilesSnapshot | None = None
+        expect: str | None = None
         try:
             with (
                 _dependency_files_transaction(Path.cwd()) as snapshot,
@@ -570,10 +580,13 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
                     )
                     new_content = _add_toolkit_test_ref_state(new_content, state)
                     installed_ref = sha
+                    expect = f"sha:{sha}"
 
                 snapshot.pyproject.write_bytes(new_content.encode("utf-8"))
                 _lock_and_sync_dependency()
-                refresh_code = _refresh_with_installed_toolkit(False, installed_ref)
+                refresh_code = _refresh_with_installed_toolkit(
+                    False, installed_ref, rollback=snapshot, expect=expect
+                )
                 if refresh_code != 0:
                     raise RuntimeError(f"managed-file refresh exited with status {refresh_code}")
         except (OSError, UnicodeError, ValueError, RuntimeError) as exc:
@@ -587,7 +600,14 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
             )
             raise SystemExit(1)
 
-        if restore:
+        if sys.platform == "win32":
+            # The install has not happened yet: it runs after this process exits and can
+            # still fail and roll back (#1180). Say so instead of a success tick.
+            what = "prior toolkit dependency source" if restore else (
+                f"toolkit test ref {test_ref!r} ({installed_ref})"
+            )
+            print(f"   Pinned the {what} in pyproject.toml; it installs once this process exits.")
+        elif restore:
             print("   ✓ Restored the exact prior toolkit dependency source")
         else:
             print(f"   ✓ Toolkit test ref {test_ref!r} pinned to {installed_ref}")
@@ -606,6 +626,7 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
                 "   migration steps for a repo scaffolded before this existed."
             )
             raise SystemExit(1)
+        refuse_when_venv_is_held(repo_root)
         channel = _read_hub_channel()
         ref = _resolve_channel(channel)
         if ref is None:
@@ -665,6 +686,8 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
             else:
                 print("❌ pyproject.toml not found and cannot generate it")
                 raise SystemExit(1)
+        # The state the Windows deferred install puts back if it fails (#1180).
+        prior_dependencies = _snapshot_dependency_files(Path.cwd())
         if pyproject.is_file():
             content = pyproject.read_text(encoding="utf-8")
             whl_url = _whl_url(ref)
@@ -691,9 +714,12 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
             print(f"❌ uv lock failed:\n{result.stderr}")
             raise SystemExit(1)
         if sys.platform == "win32":
-            # On Windows the running .exe is locked and uv sync cannot replace it.
-            # uv run auto-syncs when the lock file is newer.
-            print(f"   ✓ Upgraded to {ref}")
+            # On Windows the running .exe is locked and uv sync cannot replace it: the
+            # install runs after this process exits (below) and can still roll back (#1180).
+            if version != _toolkit_version:
+                print(f"   Pinned {ref} in pyproject.toml; it installs once this process exits.")
+            else:
+                print(f"   ✓ Upgraded to {ref}")
         else:
             from .shared import uv_sync_command
 
@@ -728,7 +754,9 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
         # refresh under the NEW version's scaffold and version stamp.
         if version != _toolkit_version:
             try:
-                refresh_code = _refresh_with_installed_toolkit(check, ref)
+                refresh_code = _refresh_with_installed_toolkit(
+                    check, ref, rollback=prior_dependencies, expect=f"version:{version}"
+                )
             except RuntimeError as exc:
                 print(
                     f"⚠  Could not auto-refresh managed files ({exc}).\n"
@@ -948,20 +976,46 @@ def update(check, upgrade, test_ref, restore, allow_downgrade, refresh_workflows
                     claude_settings_dst, claude_settings_src
                 )
 
-    # --- MCP server registrations (DD-245) ---------------------------------
-    # Created when absent, never overwritten, never a --check failure: the files are the
-    # operator's to extend with other servers. Hub-only (#1033): the server serves a hub's
-    # ontology, and a dataplatform has none to serve.
+    # --- MCP server registrations (DD-245; opt-in since DD-264) ---------------
+    # Opted in (`[tool.kairos] mcp = true`, set by `kairos-ontology mcp install`): created
+    # when absent, never overwritten. Not opted in: a registration still exactly as the
+    # scaffold shipped it is removed -- every IDE session started a server that held the
+    # hub's environment, and on Windows that broke `update --test-ref`/`--upgrade`
+    # (#1180). A file with other edits is the operator's and stays, with an advisory.
+    # Never a --check failure. Hub-only (#1033): a dataplatform has no ontology to serve.
     from .setup import MCP_REGISTRATIONS
 
     hub_registrations = {} if is_dataplatform else MCP_REGISTRATIONS
+    mcp_wanted = bool(hub_registrations) and mcp_opted_in(repo_root)
     for source_name, destination in hub_registrations.items():
         source = _SCAFFOLD_DIR / source_name
         target = repo_root / destination
-        if source.is_file() and not target.exists() and not check:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-            print(f"  ✓ {destination} (Kairos MCP server registration)")
+        if not source.is_file():
+            continue
+        if mcp_wanted:
+            if not target.exists() and not check:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                print(f"  ✓ {destination} (Kairos MCP server registration)")
+            continue
+        if not target.is_file():
+            continue
+        if registration_is_untouched(target, source):
+            if check:
+                print(f"  ↺ {destination} would be removed (the MCP server is opt-in, DD-264)")
+            else:
+                target.unlink()
+                print(
+                    f"  ✓ Removed {destination}: the MCP server is opt-in (DD-264); "
+                    "`kairos-ontology mcp install` adds it back"
+                )
+        elif registers_kairos_server(target):
+            print(
+                f"  ⚠  {destination} registers the Kairos MCP server and has other edits, so "
+                "it is kept.\n"
+                "     The server is opt-in (DD-264): remove its \"kairos\" entry, or run "
+                "`kairos-ontology mcp install` to keep it."
+            )
 
     # --- CLAUDE.md that switches AGENTS.md off (DD-246) ----------------------
     # Advisory only: the file is the repository's, and the fix is one line in it.

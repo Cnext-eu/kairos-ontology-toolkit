@@ -71,10 +71,11 @@ inverse relations live in the modules it `owl:imports`. Inspect meaning with
 `kairos-ontology show-class-inventory --domain <domain>`,
 `list-class-properties <IRI> --domain <domain>` and `explain-term <IRI> --domain <domain>`,
 which resolve that closure; never read the file as text to answer a semantic question
-(DD-103). The same holds for an AI agent working in the hub: the scaffold registers the
-hub's MCP server (`kairos-ontology mcp serve`, `[mcp]` extra) for Claude Code and Copilot,
-so those commands are tools, and on Claude Code a read of a domain `.ttl` is followed by
-a note naming what the file does not contain (DD-245).
+(DD-103). The same holds for an AI agent working in the hub: it is told to run those
+commands, and on Claude Code a read of a domain `.ttl` is followed by a note naming what the
+file does not contain (DD-245). `kairos-ontology mcp install` also registers the hub's MCP
+server for Claude Code and Copilot, so the commands become tools; it is opt-in (DD-264),
+because every IDE session then keeps a server running from the hub's environment.
 
 ## 3. Configure the adapter
 

@@ -565,7 +565,7 @@ def init(
             claude_settings_dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(claude_settings_src, claude_settings_dst)
             print("  ✓ Installed .claude/settings.json (TTL access boundary)")
-    _install_mcp_registrations(cwd, force=force)
+    # The MCP server registration is opt-in (DD-264): `kairos-ontology mcp install`.
 
     # 4e-bis. Copy .env.example into repo root
     env_example_src = _SCAFFOLD_DIR / ".env.example"
@@ -1435,7 +1435,7 @@ def new_repo(
         claude_settings_dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(claude_settings_src, claude_settings_dst)
         print("  ✓ .claude/settings.json (TTL access boundary)")
-    _install_mcp_registrations(repo_dir, force=False)
+    # The MCP server registration is opt-in (DD-264): `kairos-ontology mcp install`.
 
     # Stamp every toolkit-owned document, whatever route wrote it. The per-directory
     # READMEs arrive with the bulk `ontology-hub/` copy, which does not stamp, so
@@ -2452,6 +2452,7 @@ MCP_REGISTRATIONS = {
 def _install_mcp_registrations(root: Path, *, force: bool) -> None:
     """Register the hub's MCP server for Claude Code and Copilot (DD-245).
 
+    Run by `kairos-ontology mcp install` only: the registration is opt-in (DD-264).
     Created when absent and otherwise left alone: both files are the operator's to extend
     with other servers, and `update` treats them the same way.
     """
@@ -2461,6 +2462,7 @@ def _install_mcp_registrations(root: Path, *, force: bool) -> None:
         if not source.is_file():
             continue
         if target.exists() and not force:
+            print(f"  ⏭  {destination} already exists (use --force to overwrite)")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)

@@ -28,7 +28,18 @@ kairos-ontology update --check
 
 Do it in an isolated PR. On Windows a version-changing `--upgrade` finishes in a detached
 process, because the running executable holds a lock on itself — wait for it, then check
-`.kairos/upgrade-refresh.log` at the repository root.
+`.kairos/upgrade-refresh.log` at the repository root. The same holds for `--test-ref` and
+`--restore`.
+
+On Windows, close the IDE sessions and terminals that run from the hub's environment first.
+`update` lists any process still running from `.venv` (typically `kairos-ontology mcp
+serve`, if you opted in to the MCP server) and stops before changing anything. If the
+detached install fails anyway, it puts `pyproject.toml` and `uv.lock` back as they were, and
+the next `kairos-ontology update` prints why (#1180).
+
+Hubs scaffolded by earlier toolkits registered the MCP server by default. The first `update` removes
+those registrations when nobody changed them; run `kairos-ontology mcp install` to keep the
+server (DD-264).
 
 ## Workflows
 

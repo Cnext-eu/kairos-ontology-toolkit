@@ -1,6 +1,6 @@
 # DD-245: Ontology semantics are served through one interface, and a raw read corrects itself
 
-**Status:** Accepted
+**Status:** Accepted; §2 amended by [DD-264](dd-264-the-hub-mcp-server-is-opt-in.md) (the registration is opt-in)
 **Date:** 2026-09-26
 **Affects:** the hub scaffold (`.mcp.json`, `.vscode/mcp.json`, `.claude/settings.json`), `kairos-ontology mcp serve`, `kairos-ontology hook read-context`, the `[mcp]` extra, the managed skills
 **Issue:** #937 (context)
