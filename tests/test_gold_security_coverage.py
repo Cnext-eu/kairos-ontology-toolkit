@@ -300,3 +300,23 @@ def test_coverage_paths_record_how_each_fact_is_reached():
         ("fact_job", "entitlement_CustomerPermissions", ("dim_customer", "fact_job")),
         ("fact_shipment", "entitlement_CustomerPermissions", ("public",)),
     )
+
+
+def test_an_uncovered_fact_reached_only_through_the_calendar_is_reported():
+    """#1188: the calendar is related to the facts but is not a product table, so naming
+    the path through it raised ``KeyError: 'dim_date'`` instead of reporting the hole."""
+    invoice = table_spec("fact_invoice", GoldTableRole.FACT)
+    rate = table_spec("fact_exchange_rate", GoldTableRole.FACT)
+    edges = (
+        _edge("fact_invoice", "dim_customer"),
+        _edge("fact_invoice", "dim_date"),
+        _edge("fact_exchange_rate", "dim_date"),
+    )
+    security = _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, (invoice, rate, CUSTOMER), edges, ())
+    (finding,) = caught.value.findings
+    assert finding.code == "security.uncovered-table"
+    assert finding.resource_uri == "urn:test#fact_exchange_rate"
+    assert "path dim_customer -> fact_invoice -> dim_date -> fact_exchange_rate" in str(finding)
+    assert "fact_invoice.dim_date_sk -> dim_date.dim_date_sk points the wrong way" in str(finding)

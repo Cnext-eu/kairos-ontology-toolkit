@@ -201,7 +201,9 @@ def _gold_product_checks(
     product that cannot be shaped here fails ``emit-gold`` with the same error, which the
     note names. The exception is security (DD-263): a ``security.*`` failure on a whole
     product becomes an error diagnostic, and so fails the run, because an uncovered table
-    is visible to every user of the role.
+    is visible to every user of the role. For the same reason a product that requires
+    security and does not shape, or whose shape pass raises, fails the run with
+    ``security.coverage-unchecked`` instead of a note (#1188).
 
     *shaped_out*, when given, receives every product that shaped, by name: the emit
     product step renders their entitlement sources from it.
@@ -239,6 +241,27 @@ def _gold_product_checks(
     shape_codes = set(CODES.values())
     shaped: dict[str, Any] = {}
 
+    def unproven(product, reason: str) -> tuple[str, list, str]:
+        # #1188: a product that must be secured and whose shape pass did not finish has no
+        # coverage proof. A skipped proof is not a pass, so it fails the run.
+        return (
+            product.name,
+            [
+                CompileDiagnostic(
+                    code="security.coverage-unchecked",
+                    message=(
+                        f"{reason}. Security is required for this product, and its "
+                        "entitlement coverage could not be proven; emit-gold fails the "
+                        "same way"
+                    ),
+                    severity=DiagnosticSeverity.ERROR,
+                    location=SourceLocation(path=f"gold product {product.name}"),
+                    rule_id="DD-263-security",
+                )
+            ],
+            "",
+        )
+
     def check(product) -> tuple[str, list, str]:
         missing = [domain for domain in product.domains if domain not in gold_plans]
         if missing:
@@ -269,6 +292,8 @@ def _gold_product_checks(
                     ],
                     "",
                 )
+            if product.security_required:
+                return unproven(product, f"the product does not shape ({exc})")
             return (
                 product.name,
                 [],
@@ -276,6 +301,8 @@ def _gold_product_checks(
                 "emit-gold fails the same way",
             )
         except Exception as exc:  # noqa: BLE001 - an advisory pass must not crash a check
+            if product.security_required:
+                return unproven(product, f"the shape pass failed: {type(exc).__name__}: {exc}")
             return (product.name, [], f"not shape-checked: {type(exc).__name__}: {exc}")
         shaped[product.name] = logical
         location = SourceLocation(path=f"gold product {product.name}")
