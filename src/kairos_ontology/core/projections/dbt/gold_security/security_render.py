@@ -98,7 +98,10 @@ def _target_lines(
                 "    )",
             ]
         )
-        tests.append(f"{_dax_column(target.table_name, target.columns[0])} IN {reached}")
+        # Several target columns are an OR, as for a direct target (#1189).
+        tests.extend(
+            f"{_dax_column(target.table_name, column)} IN {reached}" for column in target.columns
+        )
     return variables, "( " + "\n        || ".join(tests) + " )"
 
 

@@ -118,7 +118,7 @@ def _business_key(
 def _shape_lookup(
     target: EntitlementTargetSpec,
     table: EntitlementTableSpec,
-    target_column: GoldColumnSpec,
+    target_columns: tuple[GoldColumnSpec, ...],
     aliases: dict[str, GoldTableSpec],
 ) -> GoldEntitlementLookupSpec:
     lookup = target.lookup
@@ -136,17 +136,18 @@ def _shape_lookup(
     key = _column(source, lookup.key_column, lookup.key_column, table.resource_uri, code)
     _business_key(key, table.key_type, f"{source.name}.{key.name}", table.resource_uri)
     returned = _column(source, lookup.return_column, lookup.return_column, table.resource_uri, code)
-    if returned.canonical_type.kind is not target_column.canonical_type.kind:
-        _fail(
-            "security.key-type-mismatch",
-            (
-                f"lookupReturnColumn {source.name}.{returned.name} is "
-                f"{returned.canonical_type.kind.value} but target column "
-                f"{target_column.name} is {target_column.canonical_type.kind.value}"
-            ),
-            rule_id=_DYNAMIC_RULE,
-            resource_uri=table.resource_uri,
-        )
+    for target_column in target_columns:  # several columns are an OR (#1189)
+        if returned.canonical_type.kind is not target_column.canonical_type.kind:
+            _fail(
+                "security.key-type-mismatch",
+                (
+                    f"lookupReturnColumn {source.name}.{returned.name} is "
+                    f"{returned.canonical_type.kind.value} but target column "
+                    f"{target_column.name} is {target_column.canonical_type.kind.value}"
+                ),
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=table.resource_uri,
+            )
     if lookup.condition_column:
         _column(source, lookup.condition_column, lookup.condition_column, table.resource_uri, code)
     return GoldEntitlementLookupSpec(
@@ -173,7 +174,7 @@ def _shape_target(
             resource_uri=table.resource_uri,
         )
         raise AssertionError("unreachable")
-    columns: list[str] = []
+    columns: list[GoldColumnSpec] = []
     for value in target.columns:
         column = _column(
             gold_table,
@@ -184,19 +185,14 @@ def _shape_target(
         )
         if target.lookup is None:
             _business_key(column, table.key_type, value, table.resource_uri)
-        columns.append(column.name)
+        columns.append(column)
     lookup = None
     if target.lookup is not None:
-        target_column = _column(
-            gold_table,
-            columns[0],
-            target.columns[0],
-            table.resource_uri,
-            "security.unknown-target-column",
-        )
-        lookup = _shape_lookup(target, table, target_column, aliases)
+        lookup = _shape_lookup(target, table, tuple(columns), aliases)
     return GoldEntitlementTargetSpec(
-        table_name=gold_table.name, columns=tuple(columns), lookup=lookup
+        table_name=gold_table.name,
+        columns=tuple(column.name for column in columns),
+        lookup=lookup,
     )
 
 

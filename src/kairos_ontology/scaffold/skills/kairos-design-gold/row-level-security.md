@@ -53,6 +53,11 @@ kairos-ext:entitlementTarget [
 
 The same shape covers a one-hop link: customer → account manager in a link table.
 
+A lookup can test several columns of the target table: list them all in `targetColumn`, and a
+row is visible when any of them holds a returned value (an account manager who sees a job when
+the customer they manage is its local client **or** its controlling customer). Every column
+must have the return column's type.
+
 ## Entitlement tables
 
 - One table per access dimension: `user_reference`, the granted key, nothing else. One row per

@@ -82,6 +82,13 @@ another Gold table (`lookupTable`, `lookupKeyColumn`, `lookupReturnColumn`, opti
 `lookupConditionColumn`/`lookupConditionValue`), for a multi-valued role in a bridge or a
 one-hop link. No string mini-language: every part fails closed with its own code.
 
+*Amended 2026-12-06 (#1189).* A lookup target may list several target columns, all on one
+table, like a direct target. The lookup's returned values are computed once and each column
+is tested against them; the tests are ORed. Every target column must have the return column's
+type (`security.key-type-mismatch`). The first version allowed one column, so an OR over a
+looked-up key (a staff member who is a job's local client **or** its controlling customer)
+needed an extra dbt model and Gold bridge that pre-joined the two.
+
 The semantics:
 
 - A target table's filter is the **AND** of every entitlement table that targets it. Within one
