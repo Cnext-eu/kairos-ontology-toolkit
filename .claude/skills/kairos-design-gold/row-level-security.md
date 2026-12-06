@@ -9,9 +9,9 @@ full authoring example is `docs/toolkit/how-to/secure-a-gold-product.md`.
 |---|---|
 | AND across entitlement tables | A user needs a grant in every entitlement table that targets a table. Granted a customer but no country: sees nothing. |
 | OR across the columns of one target | `targetColumn "Job.local_client_code" , "Job.controlling_customer_code"`: either column matching shows the row. |
-| Wildcard (`*` by default) | Grants every row of that dimension. String keys only. |
-| Every role carries every filter | Power BI unions a user's roles, so one role without the filter would show everything. |
-| Entitlement tables are hidden **and** filtered | Each role filters each entitlement table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
+| Wildcard (`*` by default) | Grants every row of that dimension. An integer key has one only when its entitlement table declares an integer wildcard. |
+| One role per product | Power BI unions a user's roles, so a second role would need every filter too and could never differ. Several groups go into the one role. |
+| Entitlement tables are hidden **and** filtered | The role filters each entitlement table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
 | Lookups read a hidden copy | `security_lookup_<table>`, same Delta table, no relationships, so the lookup is never filtered by the security it computes. |
 
 ## Role-specific columns, not role bridges

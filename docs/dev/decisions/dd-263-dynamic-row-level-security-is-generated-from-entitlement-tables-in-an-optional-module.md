@@ -34,20 +34,33 @@ author it, and the other projections (Silver, dbt, MDM, reports) must not depend
 
 **1. An optional module.** Security code lives in the subpackage
 `core/projections/dbt/gold_security/` (`security_bind`, `security_normalize`, `security_shape`,
-`security_render`). It imports only spec modules and three leaf modules (`policy_common`,
-`policy_rdf`, `gold_tmdl`); only `policy_bind`, `policy_normalize`, `gold_shape`, `gold_render`,
-`gold_assert`, `render` and `cli/compile.py` may import it
+`security_render`, `security_coverage`, `security_sources`, `security_declared`). It imports only
+spec modules and three leaf modules (`policy_common`, `policy_rdf`, `gold_tmdl`); only the
+modules `tests/test_gold_security_boundary.py` lists may import it
 (`tests/test_gold_security_boundary.py`). A hub that authors no security produces
 byte-identical output.
 
-**2. Security lives in its own file, and only there.** A domain may carry
-`model/extensions/<domain>-security-ext.ttl`. It is the only file security is read from: the
-`securityPolicy` link, the `SecurityPolicy` and its entitlement tables, and the
-`securityNotRequired` waiver. It is a provenance input (editing it changes `provenance_hash`),
-and a `security.*` diagnostic points at it. Security terms in `<domain>-gold-ext.ttl` are not
-read; they fail with `security.policy-in-gold-extension`, pointing at the Gold extension,
-because a policy dropped silently would ship the product with no row filter. One file gives
-security its own reviewers (CODEOWNERS) and one place to look.
+**2. Security belongs to the Gold product, and lives in `model/security/`.** Security applies
+per product, and a domain may be read by several products (`gold.shared_domains`) that need
+different rules, so a policy cannot hang off a domain. Every `.ttl` under the hub-level folder
+`model/security/` is read as one graph; a `SecurityPolicy` names its product with
+`kairos-ext:securesProduct`: a product declared in `kairos.yaml`, or a domain standing alone
+as its own product. One policy per product (`security.duplicate-product-policy`); exactly one
+product per policy (`security.policy-without-product`); a name the hub has no product for is
+refused (`security.unknown-product`). `EntitlementTable`s are resources, so several products'
+policies can link one. Waivers live only in `kairos.yaml`. The folder is read by the product
+stage (`emit-gold`, and the product check of `compile --check` and `compile --emit`), not by a
+domain's compile, and a `security.*` diagnostic names the policy file. Security in a domain
+file is not read: any security term in `<domain>-gold-ext.ttl`, or a `<domain>-security-ext.ttl`
+left in place, fails with `security.policy-in-domain-extension`, because a policy dropped
+silently would ship the product with no row filter. One folder gives security its own
+reviewers (CODEOWNERS) and one place to look.
+
+*Amended 2026-12-06 (#1178 review).* The first version read a `<domain>-security-ext.ttl` in
+one domain of the product, linked with `securityPolicy`, with a `securityNotRequired` waiver.
+A hub with three products sharing most domains could not author a policy all of them accept.
+Both terms are retired (`owl:deprecated`, `security.retired-term`); the release that first
+ships DD-263 ships this form, so no hub has the old one.
 
 **2a. The DD-113 placeholder is retired.** Before this decision a `SecurityPolicy` in the Gold
 extension rendered static `securityBinding "Table.column=Role:RLS|OLS"` values: `RLS` a
@@ -61,7 +74,8 @@ is excluded from Gold (`goldExcludeColumn`, DD-217) or published in a separate p
 
 **3. Entitlement tables, declared as structured resources.** A `SecurityPolicy` names an
 `identityExpression` (`upn`, `objectId`, `upnOrObjectId`), an optional `entitlementWildcard`
-(default `"*"`) and one or more `EntitlementTable`s. Each table gives its schema, name, user
+(default `"*"`), one or more `EntitlementTable`s, and optionally its one role (`rolePolicy`,
+default `Reader`) and test labels and evidence, which only reach the product report. Each table gives its schema, name, user
 column, key column, key type (`string` or `integer`) and one or more `EntitlementTarget`s. A
 target lists `Table.column` references on one Gold table, and may look the key up through
 another Gold table (`lookupTable`, `lookupKeyColumn`, `lookupReturnColumn`, optional
@@ -71,12 +85,14 @@ one-hop link. No string mini-language: every part fails closed with its own code
 The semantics:
 
 - A target table's filter is the **AND** of every entitlement table that targets it. Within one
-  entitlement table, the target's columns are **OR**ed, and the wildcard grants every row
-  (string keys only).
-- Every role in the policy carries every entitlement filter: roles are unioned, so a role
-  without the filter would grant all rows to whoever holds it.
+  entitlement table, the target's columns are **OR**ed, and the wildcard grants every row. A
+  text key takes the policy's wildcard; an `EntitlementTable` may declare its own, and an
+  integer key has one only when its table declares an integer literal (`-1`).
+- A policy generates **one role**. Roles are unioned, so every role would have to carry every
+  filter and a second role could never differ; several groups are assigned to the one role
+  (`security.several-roles`). `failClosed` is optional and can only be `true`.
 - Each entitlement table is emitted as a hidden Direct Lake table with no relationships, and
-  every role filters it to the user's own rows. Hidden is not secured: a user with Build
+  the role filters it to the user's own rows. Hidden is not secured: a user with Build
   permission or an XMLA client can query a hidden table.
 - A lookup reads a hidden copy of its Gold table (`security_lookup_<table>`, same Delta entity,
   no relationships), so the lookup is never filtered by the security it computes.
@@ -84,25 +100,35 @@ The semantics:
   emitter never writes `securityFilteringBehavior: bothDirections`: propagating security through
   a role bridge ORs the roles, which leaks under the wildcard and is slow.
 
-**4. Strict only when enabled.** A hub enables the module by having any `*-security-ext.ttl` or
-by setting `gold.security: required` in `kairos.yaml`. Then every Gold product must declare a
-policy or "not required" with a reason (`security.product-undeclared`).
+**4. Strict only when enabled.** A hub enables the module by having any `model/security/*.ttl`
+or by setting `gold.security: required` in `kairos.yaml`. Then every Gold product must have a
+policy or a reasoned waiver in `kairos.yaml` (`security.product-undeclared`), not both
+(`security.conflicting-declaration`).
 
-**5. Security findings block.** Unlike the advisory model-shape practices, `security.*`
-findings fail `emit-gold` always, and fail `compile` on a whole product when all its domains are
-compiled in that run. A single-domain compile defers targets outside its shaping, as #1003 does
-for calendars, and the render refuses a target that is still deferred.
+**5. Security findings block, all of them at once.** Unlike the advisory model-shape practices,
+`security.*` findings fail `emit-gold` always, and fail `compile --check` and `compile --emit`
+on a whole product when all its domains are compiled in that run. Shaping, coverage and policy
+normalization check every item and report every finding together. An uncovered fact names the
+nearest table the filter reaches and the relationship that breaks the path (inactive, or
+pointing the wrong way), and the product report records each fact's reach path.
+
+**6. The entitlement source is the product's.** `compile --emit` writes each passing product's
+dbt source to `models/gold/security/_<product>_entitlements__sources.yml` under its own
+manifest (`.kairos-compile-manifest.gold-security.json`), so it is named after the product,
+never a domain, and goes when the product loses its policy.
 
 Compile checks (blocking): `security.identity-expression-missing`,
 `security.identity-expression-unknown`, `security.entitlement-table-missing`,
 `security.invalid-entitlement-table`, `security.entitlement-target-missing`,
 `security.invalid-target`, `security.invalid-lookup`, `security.duplicate-entitlement-table`,
-`security.invalid-wildcard`, `security.unlinked-policy`, `security.unknown-target-column`,
-`security.surrogate-target`, `security.key-type-mismatch`, `security.lookup-column-unknown`,
-`security.entitlement-name-collision`, `security.policy-in-gold-extension`,
-`security.retired-term`; and, with coverage, `security.uncovered-table`,
+`security.invalid-wildcard`, `security.unknown-target-column`, `security.surrogate-target`,
+`security.key-type-mismatch`, `security.lookup-column-unknown`,
+`security.entitlement-name-collision`, `security.policy-in-domain-extension`,
+`security.retired-term`, `security.policy-without-product`, `security.unknown-product`,
+`security.duplicate-product-policy`, `security.several-roles`, `security.invalid-role`,
+`security.not-fail-closed`; and, with coverage, `security.uncovered-table`,
 `security.protected-dimension-conflict`, `security.userelationship-conflict`,
-`security.product-undeclared`.
+`security.product-undeclared`, `security.conflicting-declaration`.
 
 A fact or bridge no access rule is about (exchange rates, public calendars) is declared
 `securityPublicTable "<table>: <reason>"`: it is exempt from the coverage proof, the reason is
@@ -121,8 +147,8 @@ surrogate would compile and silently show nothing.
 - The entitlement tables must live in the same OneLake item as Gold, or behind a shortcut, and
   their schema name must be identical in every environment: `parameter.yml` rewrites the OneLake
   URL, not `schemaName`.
-- A hub with security in its Gold extension, or with a placeholder policy, fails `compile`
-  until it moves the policy to `<domain>-security-ext.ttl` and declares entitlement tables.
+- A hub with security in a domain file, or with a placeholder policy, fails `compile` until it
+  moves the policy to `model/security/<product>.ttl` and declares entitlement tables.
   The diagnostics say which file and which terms. A hub with no security emits what it emitted
   before. The product report's `security` block loses `entitlement_source`,
   `identity_mapping`, `filter_direction` and `bindings`; roles lose the matching annotations.
@@ -131,13 +157,22 @@ surrogate would compile and silently show nothing.
   and identity path is the evidence for that.
 - The emitted entitlement dbt source tests each grant: `not_null` on user and key, uniqueness
   (warn), and a `relationships` test to the dimension a direct single-column target filters
-  (warn, wildcard excluded), which finds grants for keys that do not exist.
+  (warn, wildcard excluded), which finds grants for keys that do not exist. The dataplatform's
+  deploy runs the environment's `dbt build` before it deploys the model, so a missing
+  entitlement table fails the build rather than the Direct Lake refresh.
+- Power BI compares text case-insensitively, so keys differing only by case are one key to the
+  filter. A uniqueness test on `lower(column)` would be wrong for a non-key target (a country
+  is not unique in a client dimension); a correct check compares distinct counts with and
+  without case, and is a follow-up.
 - **Rejected:** filtering role bridges with bidirectional security filtering (#1177's first
   proposal), for the leak and performance reasons above. A string mini-language for targets.
   Reading a policy from either file, or keeping the placeholder beside the new policy: two
   places and two shapes for one concern, and a placeholder that hid everything was never
   real access control. Keeping OLS: per-role column hiding breaks every visual that uses the
   column for the roles that cannot see it, and nobody asked for it; it can return as its own
-  term in the security extension when a hub needs it. Putting the per-table filter summary in
+  term in a security policy when a hub needs it. Defaults for identity, schema and user column
+  in `kairos.yaml` (#1178 review): two sources of truth for one table, and the identity is per
+  product already. Several roles per policy: they could never differ. Putting the per-table
+  filter summary in
   `ExplainReport`, which would add a key to every hub: it goes into
   `<product>-gold-product.json` only.

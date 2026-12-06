@@ -61,11 +61,10 @@ are quoting.
 
 End with the proposal's recommended next action verbatim; do not compute your own.
 A clean report means only that current authored inputs pass the compiler check.
-In a compile plan's `gold_status`, `security` reads `dynamic` (entitlement-table RLS, DD-263),
-`ready` (placeholder or OLS policy), `waived` (`securityNotRequired`) or `not-applicable`.
-`security.product-undeclared` means the hub enabled row-level security and a product declares
-neither a policy nor a waiver: route it to `kairos-design-gold`. The `next` snapshot reports per
-domain `security_policy` (whether `model/extensions/<domain>-security-ext.ttl` exists) and hub-wide
+Row-level security (DD-263) is per Gold product, so a domain's compile plan carries no security
+status. `security.product-undeclared` means the hub enabled row-level security and a product
+declares neither a policy nor a waiver: route it to `kairos-design-gold`. The `next` snapshot
+reports hub-wide `security_policy_files` (the files in `model/security/`) and
 `security_required`; report both as returned.
 
 Scope boundary: this skill is the hub-wide input inventory, diagnostics, and next action. For a

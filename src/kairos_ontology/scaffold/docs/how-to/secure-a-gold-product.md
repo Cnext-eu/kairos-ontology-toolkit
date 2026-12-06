@@ -28,7 +28,8 @@ Before writing anything, agree on:
   table and nothing on the other sees nothing.
 - **Which columns one grant covers.** One grant may cover several columns with OR: a customer
   grant can match the job's local client *or* its controlling customer.
-- **The wildcard.** A key value of `*` (configurable) grants every row of that dimension.
+- **The wildcard.** A key value of `*` (configurable) grants every row of that dimension. An
+  integer key has none unless you give its entitlement table one, such as `-1`.
 - **The identity.** `objectId` (`USEROBJECTID()`, recommended for a portal that embeds reports
   with an effective identity), `upn` (`USERPRINCIPALNAME()`) or `upnOrObjectId` (either matches).
 
@@ -38,34 +39,29 @@ filtering ORs the roles together: a wildcard on shipper then shows every client'
 
 ## 2. Author the policy
 
-Create `model/extensions/<domain>-security-ext.ttl` in **one** domain of the product. It is
-the only file security is read from: the policy, its entitlement tables and the ontology's
-`kairos-ext:securityPolicy` link all go here, and the domain's `<domain>-gold-ext.ttl` keeps
-defining the product itself (tables, measures, calendar). Security written in the Gold
-extension fails with `security.policy-in-gold-extension` (see "Retired: security in the Gold
-extension" below). The separate file lets you give security its own reviewers in
-`CODEOWNERS`:
+Security belongs to a **Gold product**, not to a domain: two products can read the same
+domain and need different rules. Each product's policy is a file in the hub-level folder
+`model/security/`, conventionally `model/security/<product>.ttl`, and names its product with
+`kairos-ext:securesProduct`. The product is one declared in `kairos.yaml` (`gold.products`),
+or a domain standing alone under its own name. Every `.ttl` in the folder is read as one
+graph, and security is read from nowhere else: a security term in a domain's
+`<domain>-gold-ext.ttl` fails with `security.policy-in-domain-extension`. The separate folder
+lets you give security its own reviewers in `CODEOWNERS`:
 
 ```text
-model/extensions/*-security-ext.ttl  @your-org/data-security
+model/security/  @your-org/data-security
 ```
 
 ```turtle
-@prefix job: <https://example.test/ontology/job#> .
+@prefix sec: <https://example.test/security#> .
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
 
-<https://example.test/ontology/job> kairos-ext:securityPolicy job:JobSecurity .
-
-job:JobSecurity a kairos-ext:SecurityPolicy ;
-    kairos-ext:rolePolicy "CustomerReader" ;
+sec:OperationsSecurity a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "operations" ;
     kairos-ext:identityExpression "objectId" ;
-    kairos-ext:entitlementTable job:CustomerPermissions , job:CountryPermissions ;
-    kairos-ext:positiveSecurityTest "customer-reader-sees-own-jobs" ;
-    kairos-ext:negativeSecurityTest "customer-reader-sees-no-other-customer" ;
-    kairos-ext:securityTestEvidence "security-run:job-access-v1" ;
-    kairos-ext:failClosed true .
+    kairos-ext:entitlementTable sec:CustomerPermissions , sec:CountryPermissions .
 
-job:CustomerPermissions a kairos-ext:EntitlementTable ;
+sec:CustomerPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementSchema "permissions" ;
     kairos-ext:entitlementTableName "CustomerPermissions" ;
     kairos-ext:entitlementUserColumn "user_reference" ;
@@ -73,7 +69,7 @@ job:CustomerPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementTarget [
         kairos-ext:targetColumn "Job.local_client_code" , "Job.controlling_customer_code" ] .
 
-job:CountryPermissions a kairos-ext:EntitlementTable ;
+sec:CountryPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementSchema "permissions" ;
     kairos-ext:entitlementTableName "CountryPermissions" ;
     kairos-ext:entitlementUserColumn "user_reference" ;
@@ -81,8 +77,19 @@ job:CountryPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementTarget [ kairos-ext:targetColumn "Job.origin_country_code" ] .
 ```
 
-The ontology must link the policy with `kairos-ext:securityPolicy`; a policy with entitlement
-tables that nothing links fails with `security.unlinked-policy`.
+- **One policy per product.** Two policies naming the same product fail with
+  `security.duplicate-product-policy`; a name no product has fails with
+  `security.unknown-product`.
+- **Entitlement tables are shared.** An `EntitlementTable` is a resource: another product's
+  policy can link `sec:CustomerPermissions` too, and each product resolves the targets
+  against its own tables.
+- **One role.** The policy generates one role, named by the optional `kairos-ext:rolePolicy`
+  (default `Reader`). Power BI unions a user's roles, so a second role would have to carry
+  every filter too and could never differ; assign several groups to the one role instead.
+  More than one value fails with `security.several-roles`.
+- **Labels are optional.** `positiveSecurityTest`, `negativeSecurityTest` and
+  `securityTestEvidence` are carried into the product report when you give them. A generated
+  policy always fails closed; `failClosed`, when written, must be `true`.
 
 A target names a Gold table by its class local name, its `goldTableName` or its Silver source
 model, and a column of it. It must be a **business key**: entitlement tables hold business references, so a surrogate
@@ -113,12 +120,28 @@ The lookup reads a hidden copy of the bridge (`security_lookup_<table>`, same De
 relationships), so the security it computes never filters the lookup itself. The same shape
 covers a one-hop link, such as customer → account manager.
 
+### Integer keys
+
+A text key gets the policy's wildcard (`*` unless `entitlementWildcard` says otherwise). An
+integer key gets none, because `"*"` is not an integer: give its entitlement table its own
+integer wildcard when the business wants one.
+
+```turtle
+sec:CompanyPermissions a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementKeyType "integer" ;
+    kairos-ext:entitlementWildcard "-1" ;      # -1 grants every company
+    # ... schema, table, columns, target as above
+    .
+```
+
+A non-integer wildcard on an integer key fails with `security.invalid-wildcard`.
+
 ### Secure by design: turn on the requirement
 
 Once one product is secured, the others should not ship open by accident. A hub enables the
-security module with `gold.security: required` in `kairos.yaml`, and the first
-`*-security-ext.ttl` enables it too. From then on every Gold product must either have a
-policy or record why every user may see all of its rows:
+security module with `gold.security: required` in `kairos.yaml`, and the first file in
+`model/security/` enables it too. From then on every Gold product must either have a policy
+or record why every user may see all of its rows:
 
 ```yaml
 gold:
@@ -129,20 +152,15 @@ gold:
       security: {required: false, reason: "public reference lists, approved by the data owner"}
 ```
 
-For a product you did not declare in `kairos.yaml` (one domain on its own), put the reason on
-that domain's ontology, in its security extension:
-
-```turtle
-<https://example.test/ontology/reference> kairos-ext:securityNotRequired
-    "public reference lists, approved by the data owner" .
-```
-
-A product with neither fails `compile --check` and `emit-gold` with
-`security.product-undeclared`. A hub that never enables the module is never asked.
+A waiver lives only in `kairos.yaml`. To waive a domain that stands alone as its own
+product, declare it as a product there (`name` and `domains: [<domain>]`) with the reason. A
+product with a policy and a waiver fails with `security.conflicting-declaration`; one with
+neither fails with `security.product-undeclared`. A hub that never enables the module is never
+asked.
 
 ## 3. What the toolkit generates
 
-`emit-gold` writes, in `roles/security.tmdl`, for every role of the policy:
+`emit-gold` writes, in `roles/security.tmdl`, one role with:
 
 - one `tablePermission` per target table, the AND of every entitlement table that targets it:
 
@@ -163,16 +181,15 @@ A product with neither fails `compile --check` and `emit-gold` with
 
 Each entitlement table becomes a hidden Direct Lake table `entitlement_<name>` with no
 relationships. The product report (`<product>-gold-product.json`) carries a `security` block
-listing the entitlement tables, their targets and the filtered tables, for review.
-
-Every role carries every entitlement filter. Power BI unions a user's roles, so a role without
-the filter would show all rows to whoever holds it.
+for review: the role, the policy file, the entitlement tables with their targets and
+wildcards, the filtered tables, the public tables, and under `coverage` the path each
+entitlement filter takes to every fact and bridge.
 
 ### Coverage: every fact must be reached
 
 A filter on a table reaches other tables only through active relationships, from the one
-side to the many side. When the whole product is shaped (`emit-gold`, or `compile --check`
-with every domain of the product), the toolkit proves:
+side to the many side. When the whole product is shaped (`emit-gold`, or `compile --check` and
+`compile --emit` with every domain of the product), the toolkit proves:
 
 - every **fact and bridge** is reached by **every** entitlement table, since a user's rows are
   the AND of them. A fact no filter reaches would show all its rows to every user
@@ -184,8 +201,11 @@ with every domain of the product), the toolkit proves:
   reach it. A protected dimension may not filter a table whose target ORs several columns,
   because the two would be ANDed (`security.protected-dimension-conflict`).
 
-A single-domain compile cannot see the rest of the product, so it defers what it cannot
-check and lists it; the whole-product check then fails the compile on any `security.*` error.
+Every finding of a product is reported in one run, not only the first. For an unreached fact
+the message names the nearest table the filter does reach, the path to it, and the
+relationship that breaks it: inactive, or pointing the wrong way (the filter only flows from
+the one side to the many side). A domain's own compile does not read the policy; the
+whole-product check fails the run on any `security.*` error.
 
 ### A fact nobody's access depends on: `securityPublicTable`
 
@@ -221,18 +241,24 @@ rewrites the OneLake URL, not the schema.
 Keep each table to the user column, the key column and nothing else; one row per user and key;
 `*` for "all". Power BI compares text **case-insensitively**: a grant for `be` also shows `BE`
 rows, and two business keys that differ only by case are one key to the filter. If your keys
-can collide that way, make them unique ignoring case before they reach Gold. If a table is
-missing, the whole Direct Lake model fails to refresh, so load them before the first deploy.
+can collide that way, make them unique ignoring case before they reach Gold.
 
-`compile --emit` declares the entitlement tables as a dbt source,
-`models/gold/<product>/_<product>_entitlements__sources.yml` (source `<product>_entitlements`).
-The dataplatform binds it to the real schema and `dbt build` tests the rows:
+A missing table fails the refresh of the whole Direct Lake model. The dataplatform's deploy
+catches it earlier: it runs the target environment's `dbt build`, which tests the entitlement
+source below, before it deploys the model, so a missing table fails the build and nothing is
+deployed. Load the tables before the first deploy all the same.
+
+`compile --emit` declares each product's entitlement tables as a dbt source,
+`models/gold/security/_<product>_entitlements__sources.yml` (source
+`<product>_entitlements`). The file follows the product: it is written only when the product's
+check passes, and removed when the product loses its policy. The dataplatform binds it to the
+real schema and `dbt build` tests the rows:
 
 | Test | On | Severity | Catches |
 |---|---|---|---|
 | `not_null` | user column, key column | error | a grant with no user or no key |
 | `dbt_utils.unique_combination_of_columns` | user + key | warn | the same grant loaded twice |
-| `relationships` to the dimension, wildcard excluded | key column | warn | a grant for a key the dimension does not have: a typo, or a deleted customer |
+| `relationships` to the dimension, the table's wildcard excluded | key column | warn | a grant for a key the dimension does not have: a typo, or a deleted customer |
 
 The `relationships` test is written only for a direct, single-column target on a dimension. A
 target on a fact or bridge, or through a lookup, gets none: a customer with no jobs yet is a
@@ -241,7 +267,7 @@ valid grant.
 ## 5. Assign members and test
 
 Roles ship without members. After the first deploy, the workspace admin adds users or groups to
-each role. RLS applies only to workspace **Viewers** (and to people the model or app is shared
+the role. RLS applies only to workspace **Viewers** (and to people the model or app is shared
 with); Contributors, Members and Admins see every row. Give filtered users no Build permission
 unless they need it: with Build they can query the model directly, which is why the entitlement
 tables are filtered as well as hidden.
@@ -251,7 +277,8 @@ dimension only (sees nothing under AND), and a portal user through the embed tok
 
 ## Fixing a failure
 
-Every `security.*` finding blocks `emit-gold` and points at the file that declares the policy.
+Every `security.*` finding blocks `compile --check`, `compile --emit` and `emit-gold`, and names
+the file that declares the policy.
 The full list is in the
 [quality policies](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main/docs/dev/quality-policies.md#44-security-rlsols--dd-113).
 The common ones:
@@ -261,26 +288,32 @@ The common ones:
 | `security.unknown-target-column` | the target names a table or column the product does not emit; check `goldTableName` and the column name |
 | `security.surrogate-target` | target the business-key column, not `<x>_sk` |
 | `security.key-type-mismatch` | set `entitlementKeyType "integer"` or target a text column |
-| `security.policy-in-gold-extension` | move the policy, its `securityPolicy` link and any `securityNotRequired` from `<domain>-gold-ext.ttl` to `<domain>-security-ext.ttl` |
-| `security.retired-term` | remove `entitlementSource`, `identityMapping`, `filterDirection` and `securityBinding` (see below) |
+| `security.policy-in-domain-extension` | move the policy to `model/security/<product>.ttl` with `securesProduct`; move a waiver to `kairos.yaml` (see below) |
+| `security.retired-term` | remove `entitlementSource`, `identityMapping`, `filterDirection`, `securityBinding`, `securityPolicy` and `securityNotRequired` (see below) |
+| `security.policy-without-product` | add `kairos-ext:securesProduct "<product>"`, one value |
+| `security.unknown-product` | name a product declared in `kairos.yaml`, or a domain standing alone |
+| `security.duplicate-product-policy` | keep one policy per product; share entitlement tables instead |
+| `security.several-roles` | keep one `rolePolicy` value; assign several groups to the role |
+| `security.invalid-wildcard` | one wildcard per policy or table; an integer key's must be an integer |
 | `security.entitlement-table-missing` | a policy needs at least one `entitlementTable`; with none, record a waiver instead |
-| `security.unlinked-policy` | add `<ontology IRI> kairos-ext:securityPolicy <policy>` |
-| `security.uncovered-table` | target the fact, or a dimension related to it by an active relationship, in the entitlement table the message names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
+| `security.uncovered-table` | fix the relationship the message names, or target the fact (or a dimension related to it by an active relationship) in the entitlement table it names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
 | `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
 | `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
 
-## Retired: security in the Gold extension
+## Retired: security in a domain file
 
 Before DD-263 a `SecurityPolicy` could sit in `<domain>-gold-ext.ttl` and render static
 placeholders: `securityBinding "Table.column=Role:RLS"` gave a role that sees nothing
 (`FALSE()`), `":OLS"` hid a column from a role, and `entitlementSource`, `identityMapping` and
-`filterDirection` were free text. That form is **deprecated and no longer read**. `compile` and
-`emit-gold` refuse it rather than drop it, so a product never ships without the filter you
-meant it to have:
+`filterDirection` were free text. That form is **deprecated and no longer read**. Neither is a
+policy linked to a domain with `securityPolicy`, nor a waiver written as
+`securityNotRequired`: security is per product. `compile` and `emit-gold` refuse these rather
+than drop them, so a product never ships without the filter you meant it to have:
 
 | Found | Code | Do |
 |---|---|---|
-| any security term in `<domain>-gold-ext.ttl` | `security.policy-in-gold-extension` | move it to `<domain>-security-ext.ttl` |
+| any security term in `<domain>-gold-ext.ttl`, or a `<domain>-security-ext.ttl` | `security.policy-in-domain-extension` | move the policy to `model/security/<product>.ttl` with `securesProduct`; a waiver to `kairos.yaml` |
+| `securityPolicy`, `securityNotRequired` in `model/security/` | `security.retired-term` | delete them; the policy names its product, waivers live in `kairos.yaml` |
 | `entitlementSource`, `identityMapping`, `filterDirection`, `securityBinding` | `security.retired-term` | delete them; declare entitlement tables and an `identityExpression` |
 | a policy with no entitlement table | `security.entitlement-table-missing` | declare one, or record a waiver |
 
@@ -294,11 +327,12 @@ An upgrade never creates security files. To adopt row-level security in an exist
 
 | What | Where |
 |---|---|
-| The policy, entitlement tables, targets, public facts | `model/extensions/<domain>-security-ext.ttl`, in one domain of the product |
-| Turn on "every product must declare" | `kairos.yaml`: `gold.security: required` (the first `*-security-ext.ttl` turns it on too) |
-| A product's waiver | `kairos.yaml`: `gold.products[].security: {required: false, reason: ...}`, or `kairos-ext:securityNotRequired` on one domain's ontology, in its security extension |
-| Reviewers | `CODEOWNERS`: `model/extensions/*-security-ext.ttl` |
+| The policy, entitlement tables, targets, public facts | `model/security/<product>.ttl`, one policy per product |
+| Turn on "every product must declare" | `kairos.yaml`: `gold.security: required` (the first file in `model/security/` turns it on too) |
+| A product's waiver | `kairos.yaml`: `gold.products[].security: {required: false, reason: ...}` |
+| The entitlement sources for dbt | written by `compile --emit` to `models/gold/security/` |
+| Reviewers | `CODEOWNERS`: `model/security/` |
 
-`kairos-ontology next` (and the `kairos-diagnose-status` skill) reports per domain whether the
-security overlay is present (`security_policy`) and whether the hub requires security
-(`security_required`), and proposes `review-security` when an overlay exists.
+`kairos-ontology next` (and the `kairos-diagnose-status` skill) lists the files in
+`model/security/` (`security_policy_files`) and whether the hub requires security
+(`security_required`), and proposes `review-security` when a policy exists.

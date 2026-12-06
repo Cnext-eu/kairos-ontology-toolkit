@@ -109,7 +109,7 @@ The only implemented profile is `dimensional-powerbi-v1`.
 | `goldSchema` | string | Required explicit target schema |
 | `measure` | `Measure` | Links first-class governed measures |
 | `calendarProfile` | `CalendarProfile` | Links explicit bounded calendar assumptions |
-| `securityPolicy` | `SecurityPolicy` | Links a complete fail-closed RLS/OLS contract |
+| `securityPolicy` | `SecurityPolicy` | Retired (DD-263): a policy names its product with `securesProduct` instead |
 
 ### 4b. Class-level
 
@@ -134,22 +134,24 @@ The only implemented profile is `dimensional-powerbi-v1`.
 | `measureDataType`, `measureFormatString`, `measureFolder` | string | Semantic result and display contract |
 | `measureOwnerRole`, `measureValidationTest`, `measureValidationEvidence` | string | Approval/test evidence |
 | Calendar fields | mixed | Bounds, fiscal/week, locale, holiday, time zone, closure, role dates, approval |
-| Security fields | mixed | Roles, tests, evidence, fail closed; authored in the security extension (4d) |
+| Security fields | mixed | Role, optional test labels and evidence, fail closed; authored in `model/security/` (4d) |
 
 ### 4d. Dynamic row-level security (DD-263)
 
-Authored on a `SecurityPolicy`, only in the optional `<domain>-security-ext.ttl`; security terms
-in a Gold extension are refused. `entitlementSource`, `identityMapping`, `filterDirection` and
-`securityBinding` are retired (`owl:deprecated`, refused with `security.retired-term`).
+Authored on a `SecurityPolicy`, one per Gold product, only in `model/security/*.ttl`; security
+terms in a domain file are refused. `entitlementSource`, `identityMapping`, `filterDirection`,
+`securityBinding`, `securityPolicy` and `securityNotRequired` are retired (`owl:deprecated`,
+refused with `security.retired-term`).
 
 | Annotation | Range | Purpose |
 |---|---|---|
+| `securesProduct` | string | The Gold product the policy secures; exactly one, one policy per product |
 | `identityExpression` | string | `upn` (`USERPRINCIPALNAME()`), `objectId` (`USEROBJECTID()`) or `upnOrObjectId`; required |
-| `entitlementWildcard` | string | Key value granting every row (string keys only); default `*` |
+| `rolePolicy` | string | The one role's name; optional, default `Reader` |
+| `entitlementWildcard` | string | Key value granting every row of a text key; default `*`. Also on an `EntitlementTable`, the only wildcard an integer key can have |
 | `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables); at least one |
 | `securityProtectedTable` | string | A dimension that must be secured too; dimensions are public by default, facts and bridges never are |
 | `securityPublicTable` | string | `"<table>: <reason>"`: a fact or bridge exempt from the coverage proof; listed in the product report |
-| `securityNotRequired` | string | On the domain ontology, in its security extension: why its product needs no policy once the hub enables security; one domain per product |
 
 On an `EntitlementTable`:
 

@@ -254,9 +254,11 @@ reads them directly from the warehouse; dbt does not build them. This repository
 - **What:** one row per user and granted business key, plus `*` for "all". Only the user column
   and the key column; no other personal data.
 - **When:** before the first deploy of a model that reads them. A missing entitlement table
-  fails the refresh of the whole model, and the deploy with it.
-- **dbt source:** the hub package declares them in
-  `models/gold/<product>/_<product>_entitlements__sources.yml` (source `<product>_entitlements`)
+  would fail the refresh of the whole model; the deploy workflow catches it first, because it
+  runs the environment's `dbt build`, whose source tests fail on a missing table, before it
+  deploys the model.
+- **dbt source:** the hub package declares each product's in
+  `models/gold/security/_<product>_entitlements__sources.yml` (source `<product>_entitlements`)
   with `not_null`, uniqueness and, where a grant filters a dimension, a `relationships` test
   that warns about grants for keys the dimension does not have. Rebind it like a bronze source, with
   `overrides: <hub package>` and the real database and schema, in `models/_sources.yml`;

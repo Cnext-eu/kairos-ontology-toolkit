@@ -187,13 +187,18 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
   depends on, AND across dimensions, which columns one grant covers (OR), the wildcard, the
   identity (`objectId` for an embedding portal, `upn`, `upnOrObjectId`), and what a user with no
   grant sees (nothing).
-- Author the policy in `model/extensions/<domain>-security-ext.ttl` in one domain of the
-  product, linked from the ontology with `kairos-ext:securityPolicy`. Template:
-  `security-ext.ttl.template` in the toolkit scaffold. That file is the only place security
-  is read from: never write a policy, its link or `securityNotRequired` in
-  `<domain>-gold-ext.ttl` (`security.policy-in-gold-extension`), and never use the retired
-  `entitlementSource`, `identityMapping`, `filterDirection` or `securityBinding`
-  (`security.retired-term`).
+- Security belongs to a **Gold product**, not a domain. Author one policy per product in
+  `model/security/<product>.ttl`, naming the product with `kairos-ext:securesProduct` (a
+  product in `gold.products`, or a domain standing alone). Template:
+  `model/security/product-security.ttl.template` in the toolkit scaffold. Entitlement tables
+  are resources several products' policies can link. That folder is the only place security
+  is read from: never write security in `<domain>-gold-ext.ttl`
+  (`security.policy-in-domain-extension`), never use the retired `securityPolicy`,
+  `securityNotRequired`, `entitlementSource`, `identityMapping`, `filterDirection` or
+  `securityBinding` (`security.retired-term`), and put waivers only in `kairos.yaml`.
+- One role per policy (`rolePolicy`, optional, default `Reader`): roles are unioned, so a
+  second one could never differ. Test labels, evidence and `failClosed` are optional. An
+  integer key gets a wildcard only from its own table (`entitlementWildcard "-1"`).
 - Target **role-specific business-key columns** (`Job.local_client_code`), never surrogate keys
   (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
   its bridge with a role condition. Never propose bidirectional security filtering on a role
@@ -204,7 +209,9 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
   `securityPublicTable "<table>: <reason>"`; ask the data owner for the reason, never invent it.
   Do not activate a relationship to a filtered table with
   `USERELATIONSHIP`.
-- Every `security.*` finding blocks `emit-gold`, and `compile --check` on the whole product; fix it in the file the diagnostic names.
+- Every `security.*` finding blocks `emit-gold`, and `compile --check` / `--emit` on the whole
+  product; all findings are listed at once. An uncovered fact names the relationship that
+  breaks the path; fix it in the file the diagnostic names.
 - Do not invent entitlement contents, users or role members. Do not read the warehouse's
   entitlement rows; they may be personal data.
 
