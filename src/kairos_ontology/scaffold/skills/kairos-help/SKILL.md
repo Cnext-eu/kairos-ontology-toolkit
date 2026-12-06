@@ -88,7 +88,8 @@ immutable CompilePlan and deterministic downstream artifacts.
 - `CICD.md` / `CONTRIBUTING.md`: managed branching, review, validation, promotion,
   rollback, and hotfix guidance for this repository
 
-When the hub registers its MCP server (`.mcp.json` / `.vscode/mcp.json`, shipped by the scaffold),
+When the hub registers its MCP server (`.mcp.json` / `.vscode/mcp.json`; opt-in with
+`kairos-ontology mcp install`, DD-264),
 the same commands are tools: `show_class_inventory`, `list_class_properties`, `explain_term`,
 `resolve_ontology`, `compile_check`, `compile_explain`, `logs_show`. Prefer the tool.
 Never read a raw `.ttl`/`.rdf`/`.owl` file as text; use `resolve-ontology`, `show-class-inventory`,
@@ -101,6 +102,7 @@ kairos-ontology compile <domain> --check --format json
 kairos-ontology compile <domain> --explain --format json
 kairos-ontology compile <domain> --emit --confirm-emit
 kairos-ontology logs show
+kairos-ontology mcp install          # opt in: register the MCP server for the IDEs (DD-264)
 kairos-ontology mcp serve            # the inspection commands as IDE tools (DD-245)
 kairos-ontology decision new
 kairos-ontology validate

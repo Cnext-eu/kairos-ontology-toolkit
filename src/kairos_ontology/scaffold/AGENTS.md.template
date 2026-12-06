@@ -70,8 +70,9 @@ Passing compilation does not replace downstream dbt, adapter, deployment, securi
   semantic commands instead: `kairos-ontology resolve-ontology`, `kairos-ontology
   show-class-inventory`, `kairos-ontology explain-term`, `kairos-ontology list-class-properties`,
   `kairos-ontology find-term`. Where the hub's MCP server is registered (`.vscode/mcp.json`,
-  `.mcp.json`), the same commands are tools — `explain_term`, `list_class_properties`,
-  `show_class_inventory`, `find_term` — and the tool is the preferred path (DD-245).
+  `.mcp.json`; opt-in with `kairos-ontology mcp install`, DD-264), the same commands are
+  tools — `explain_term`, `list_class_properties`, `show_class_inventory`, `find_term` — and
+  the tool is the preferred path (DD-245).
 - Before proposing a new property, run `find-term <name> --domain <domain>`: a local
   property that duplicates one the domain already imports is the defect it prevents
   (DD-248). Reuse the closure property, or declare `rdfs:subPropertyOf` with a reason.

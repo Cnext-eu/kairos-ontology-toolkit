@@ -326,5 +326,6 @@ during cleanup.
 | [DD-261](decisions/dd-261-authored-tests-ride-along-with-the-contracted-closure.md) | Authored tests ride along with the contracted closure | Accepted | 2026-10-18 |
 | [DD-262](decisions/dd-262-report-parameters-and-calculation-groups-are-authored-in-the-hub.md) | Report parameters and calculation groups are authored in the hub | Accepted | 2026-11-25 |
 | [DD-263](decisions/dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md) | Dynamic row-level security is generated from entitlement tables, in an optional module | Accepted | 2026-12-05 |
+| [DD-264](decisions/dd-264-the-hub-mcp-server-is-opt-in.md) | The hub MCP server is opt-in | Accepted | 2026-12-06 |
 
 ---

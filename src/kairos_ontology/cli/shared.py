@@ -1327,6 +1327,91 @@ def _has_kairos_channel() -> bool:
     return isinstance(channel, str) and bool(channel.strip())
 
 
+#: ``[tool.kairos] mcp = true`` registers the hub's MCP server (opt-in since DD-264).
+MCP_OPT_IN_KEY = "mcp"
+
+_TOOL_KAIROS_HEADER_RE = re.compile(r"^\s*\[tool\.kairos\]\s*(#.*)?$")
+_MCP_OPT_IN_LINE_RE = re.compile(r"^\s*mcp\s*=")
+
+
+def mcp_opted_in(repo_root: Path) -> bool:
+    """Whether the hub opted in to its MCP server registration (DD-264)."""
+    pyproject = repo_root / "pyproject.toml"
+    if not pyproject.is_file():
+        return False
+    try:
+        value = (
+            tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            .get("tool", {})
+            .get("kairos", {})
+            .get(MCP_OPT_IN_KEY)
+        )
+    except (tomllib.TOMLDecodeError, OSError, UnicodeError):
+        return False
+    return value is True
+
+
+def with_mcp_opt_in(content: str) -> str:
+    """*content* with ``mcp = true`` in ``[tool.kairos]``, every other line untouched.
+
+    Replaces an existing ``mcp = …`` line of that table, else adds the key right under the
+    table header, else appends the table.
+    """
+    newline = "\r\n" if "\r\n" in content else "\n"
+    entry = f"{MCP_OPT_IN_KEY} = true{newline}"
+    lines = content.splitlines(keepends=True)
+    header = next(
+        (index for index, line in enumerate(lines) if _TOOL_KAIROS_HEADER_RE.match(line)), None
+    )
+    if header is None:
+        if content and not content.endswith("\n"):
+            content += newline
+        return content + (newline if content else "") + f"[tool.kairos]{newline}{entry}"
+    end = next(
+        (
+            index
+            for index in range(header + 1, len(lines))
+            if lines[index].lstrip().startswith("[")
+        ),
+        len(lines),
+    )
+    for index in range(header + 1, end):
+        if _MCP_OPT_IN_LINE_RE.match(lines[index]):
+            lines[index] = entry
+            return "".join(lines)
+    if not lines[header].endswith("\n"):
+        lines[header] += newline
+    lines.insert(header + 1, entry)
+    return "".join(lines)
+
+
+def registration_is_untouched(target: Path, source: Path) -> bool:
+    """Whether an MCP registration still holds exactly what the scaffold shipped.
+
+    Compared as JSON, so a checkout that turned the line endings into CRLF still matches.
+    """
+    try:
+        return json.loads(target.read_text(encoding="utf-8-sig")) == json.loads(
+            source.read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError, UnicodeError):
+        return False
+
+
+def registers_kairos_server(target: Path) -> bool:
+    """Whether an MCP registration file declares the ``kairos`` server."""
+    try:
+        data = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, UnicodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    return any(
+        isinstance(data.get(key), dict) and "kairos" in data[key]
+        for key in ("mcpServers", "servers")
+    )
+
+
 def _read_pinned_toolkit_version() -> str | None:
     """Return the toolkit version pinned in the cwd ``pyproject.toml`` (or None).
 
@@ -1896,25 +1981,200 @@ def upgrade_refresh_log_path() -> Path:
     return kairos_dir(Path.cwd()) / "upgrade-refresh.log"
 
 
-def _schedule_windows_refresh(check: bool) -> bool:
-    """Schedule a detached managed-file refresh that runs after THIS process exits.
+#: Under ``.kairos/``: what the Windows deferred install needs to undo itself (#1180).
+REFRESH_ROLLBACK_DIRNAME = "refresh-rollback"
+#: Under ``.kairos/``: left by a deferred install that failed; the next ``update`` reports it.
+REFRESH_FAILED_MARKER = "upgrade-refresh.failed"
 
-    On Windows the currently-running ``kairos-ontology.exe`` holds a lock on its own
-    executable, so an in-process (or synchronously re-exec'd) ``uv sync`` cannot replace
-    it with the newly-pinned version — the refresh would fail with a file-lock error.
 
-    To work around this we spawn a fully detached PowerShell process that:
+def _windows_path_key(path: Path | str) -> str:
+    """A Windows path compared the way Windows compares it: separators and case folded."""
+    return str(path).replace("/", "\\").rstrip("\\").casefold()
 
-    1. Waits for the current parent PID to terminate (releasing the ``.exe`` lock),
-    2. Runs ``uv sync`` to install the new version, then
-    3. Runs ``uv run kairos-ontology update`` (with ``--check`` if requested) to refresh
-       the managed files under the new version.
+
+def venv_lock_holders(repo_root: Path) -> list[tuple[int, str]] | None:
+    """Other processes running from the hub's ``.venv`` on Windows; ``None`` when unknown.
+
+    A process started from ``.venv\\Scripts\\`` keeps its executable open, and Windows will
+    not replace an open file. The usual one is ``kairos-ontology mcp serve``, one per IDE
+    session that registered the MCP server: the deferred ``uv sync`` then failed with os
+    error 32 half-way through an update (#1180). This process and its ancestors (the
+    ``uv run`` that started it) are left out; they have exited before the sync runs.
+    """
+    scripts = repo_root / ".venv" / "Scripts"
+    if not scripts.is_dir():
+        return []
+    query = (
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,"
+        "ExecutablePath,CommandLine | ConvertTo-Json -Compress"
+    )
+    try:
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", query],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        rows = json.loads(result.stdout) if result.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if isinstance(rows, dict):
+        rows = [rows]
+    if not isinstance(rows, list):
+        return None
+    rows = [row for row in rows if isinstance(row, dict)]
+
+    parents = {row.get("ProcessId"): row.get("ParentProcessId") for row in rows}
+    own: set[object] = set()
+    current: object = os.getpid()
+    while current is not None and current not in own:
+        own.add(current)
+        current = parents.get(current)
+
+    prefix = _windows_path_key(scripts) + "\\"
+    holders: list[tuple[int, str]] = []
+    for row in rows:
+        executable = row.get("ExecutablePath")
+        if not isinstance(executable, str) or row.get("ProcessId") in own:
+            continue
+        if _windows_path_key(executable).startswith(prefix):
+            command = row.get("CommandLine")
+            holders.append((int(row["ProcessId"]), str(command or executable)))
+    return sorted(holders)
+
+
+def refuse_when_venv_is_held(repo_root: Path) -> None:
+    """Exit before changing anything when another process holds the hub's ``.venv`` (#1180).
+
+    Windows only: elsewhere a running program does not lock its own files.
+    """
+    if sys.platform != "win32":
+        return
+    holders = venv_lock_holders(repo_root)
+    if holders is None:
+        print(
+            "⚠  Could not list the processes using this hub's environment. If the install\n"
+            "   fails, close the IDE sessions and terminals on this hub and retry."
+        )
+        return
+    if not holders:
+        return
+    listed = "\n".join(f"     PID {pid}: {command}" for pid, command in holders)
+    print(
+        "❌ Other processes are running from this hub's environment (.venv), and Windows\n"
+        "   cannot replace files they hold, so installing a toolkit would fail half-way:\n"
+        f"{listed}\n"
+        "   Usually `kairos-ontology mcp serve`, started by each IDE session that registered\n"
+        "   the MCP server. Close those sessions (or stop the processes) and retry.\n"
+        "   Nothing was changed."
+    )
+    raise SystemExit(1)
+
+
+def prepare_windows_rollback(snapshot: _DependencyFilesSnapshot) -> Path:
+    """Write what the deferred install needs to put the dependency files back (#1180).
+
+    The prior ``pyproject.toml`` and ``uv.lock`` bytes, and the install check
+    (``_verify_install.py``) as ``verify.py``. A folder left by an earlier run is replaced.
+    """
+    from .run_log import ensure_kairos_dir
+
+    folder = ensure_kairos_dir(Path.cwd()) / REFRESH_ROLLBACK_DIRNAME
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir()
+    (folder / "pyproject.toml").write_bytes(snapshot.pyproject_content)
+    if snapshot.lockfile_content is not None:
+        (folder / "uv.lock").write_bytes(snapshot.lockfile_content)
+    (folder / "verify.py").write_bytes((Path(__file__).parent / "_verify_install.py").read_bytes())
+    return folder
+
+
+def report_failed_deferred_install(root: Path) -> None:
+    """Print, then remove, the marker a failed Windows deferred install left (#1180)."""
+    from .run_log import kairos_dir
+
+    marker = kairos_dir(root) / REFRESH_FAILED_MARKER
+    if not marker.is_file():
+        return
+    try:
+        text = marker.read_text(encoding="utf-8-sig").strip()
+        marker.unlink()
+    except OSError:
+        return
+    body = "\n".join(f"   {line}" if line else "" for line in text.splitlines())
+    print(f"⚠  The last deferred toolkit install did not complete:\n{body}\n")
+
+
+#: The detached Windows install (#1180). Paths reach it through environment variables, never
+#: the script text (a hub path may hold an apostrophe). It installs, checks what was
+#: installed, and on any failure puts ``pyproject.toml``/``uv.lock`` back and leaves a marker
+#: for the next ``update`` instead of refreshing managed files under a toolkit that is not
+#: there.
+_WINDOWS_REFRESH_SCRIPT = (
+    "Wait-Process -Id {PID} -ErrorAction SilentlyContinue; "
+    "Wait-Process -Id {PPID} -Timeout 15 -ErrorAction SilentlyContinue; "
+    "Start-Sleep -Milliseconds 750; "
+    "try { Start-Transcript -Path $env:KAIROS_REFRESH_LOG -Force | Out-Null } catch {} ; "
+    "Write-Host 'Installing the toolkit, then refreshing managed files...'; "
+    "$kairosOut = ({SYNC} 2>&1 | Out-String); $kairosCode = $LASTEXITCODE; "
+    "Write-Host $kairosOut; "
+    "$kairosFail = $null; "
+    'if ($kairosCode -ne 0) { $kairosFail = "uv sync failed (exit $kairosCode)" } '
+    "elseif ($env:KAIROS_REFRESH_EXPECT) { "
+    "$kairosOut = (uv run --no-sync python -I "
+    "(Join-Path $env:KAIROS_ROLLBACK_DIR 'verify.py') $env:KAIROS_REFRESH_EXPECT 2>&1 "
+    "| Out-String); Write-Host $kairosOut; "
+    "if ($LASTEXITCODE -ne 0) { $kairosFail = 'the installed toolkit is not the one requested' } "
+    "}; "
+    "if ($kairosFail) { "
+    '$kairosMsg = "The deferred toolkit install failed: $kairosFail."; '
+    "if ($env:KAIROS_ROLLBACK_DIR) { "
+    "Copy-Item -LiteralPath (Join-Path $env:KAIROS_ROLLBACK_DIR 'pyproject.toml') "
+    "-Destination 'pyproject.toml' -Force; "
+    "$kairosLock = Join-Path $env:KAIROS_ROLLBACK_DIR 'uv.lock'; "
+    "if (Test-Path -LiteralPath $kairosLock) { "
+    "Copy-Item -LiteralPath $kairosLock -Destination 'uv.lock' -Force } "
+    "else { Remove-Item -LiteralPath 'uv.lock' -Force -ErrorAction SilentlyContinue }; "
+    '$kairosMsg += "`npyproject.toml and uv.lock were put back as they were before the '
+    'update." }; '
+    '$kairosMsg += "`nClose the IDE sessions and terminals using the hub environment, '
+    'then run: uv sync"; '
+    "$kairosTail = (($kairosOut -split \"`r?`n\") | Select-Object -Last 20) -join \"`n\"; "
+    "Set-Content -LiteralPath $env:KAIROS_REFRESH_MARKER -Encoding UTF8 "
+    '-Value ($kairosMsg + "`n`n" + $kairosTail); '
+    "Write-Host $kairosMsg -ForegroundColor Red "
+    "} else { "
+    "{UPDATE}; "
+    "if ($env:KAIROS_ROLLBACK_DIR) { "
+    "Remove-Item -LiteralPath $env:KAIROS_ROLLBACK_DIR -Recurse -Force "
+    "-ErrorAction SilentlyContinue } "
+    "}; "
+    "try { Stop-Transcript | Out-Null } catch {}"
+)
+
+
+def _schedule_windows_refresh(
+    check: bool, rollback_dir: Path | None = None, expect: str | None = None
+) -> bool:
+    """Schedule a detached install and managed-file refresh for after THIS process exits.
+
+    On Windows the running ``kairos-ontology.exe`` holds a lock on its own executable, so an
+    in-process (or synchronously re-exec'd) ``uv sync`` cannot replace it with the newly
+    pinned version. A fully detached PowerShell process therefore:
+
+    1. waits for this process, and briefly for its parent (the ``uv run`` launcher, which
+       holds the executable too), to exit;
+    2. runs ``uv sync`` to install the new version;
+    3. with *expect*, checks the installed toolkit with ``verify.py`` from *rollback_dir*;
+    4. on success runs ``uv run kairos-ontology update`` (with ``--check`` if requested);
+       on a failed sync or check, copies ``pyproject.toml``/``uv.lock`` back from
+       *rollback_dir* and writes the ``upgrade-refresh.failed`` marker instead (#1180).
 
     Output is mirrored to a transcript log so the result is durable after the spawned
-    console window closes.  Returns ``True`` if the helper was scheduled, ``False`` on
+    console window closes. Returns ``True`` if the helper was scheduled, ``False`` on
     failure (callers fall back to printing manual guidance).
     """
-    pid = os.getpid()
     # Computed here, in the process that still has the extras installed: the spawned
     # shell runs after this one exits and a bare `uv sync` there is what pruned them
     # (#878). On Windows this is the only sync that runs -- the in-process one is
@@ -1924,7 +2184,7 @@ def _schedule_windows_refresh(check: bool) -> bool:
     if check:
         update_cmd += " --check"
 
-    from .run_log import ensure_kairos_dir
+    from .run_log import ensure_kairos_dir, kairos_dir
 
     log_path = upgrade_refresh_log_path()
     try:
@@ -1933,13 +2193,10 @@ def _schedule_windows_refresh(check: bool) -> bool:
         pass
 
     ps_script = (
-        f"Wait-Process -Id {pid} -ErrorAction SilentlyContinue; "
-        f"Start-Sleep -Milliseconds 750; "
-        "try { Start-Transcript -Path $env:KAIROS_REFRESH_LOG -Force | Out-Null } catch {} ; "
-        f"Write-Host 'Refreshing managed files under the upgraded toolkit...'; "
-        f"{sync_cmd}; "
-        f"{update_cmd}; "
-        f"try {{ Stop-Transcript | Out-Null }} catch {{}}"
+        _WINDOWS_REFRESH_SCRIPT.replace("{PID}", str(os.getpid()))
+        .replace("{PPID}", str(os.getppid()))
+        .replace("{SYNC}", sync_cmd)
+        .replace("{UPDATE}", update_cmd)
     )
 
     # DETACHED_PROCESS=0x8, CREATE_NEW_CONSOLE=0x10, CREATE_NEW_PROCESS_GROUP=0x200.
@@ -1948,6 +2205,9 @@ def _schedule_windows_refresh(check: bool) -> bool:
     try:
         child_env = os.environ.copy()
         child_env["KAIROS_REFRESH_LOG"] = str(log_path)
+        child_env["KAIROS_REFRESH_MARKER"] = str(kairos_dir(Path.cwd()) / REFRESH_FAILED_MARKER)
+        child_env["KAIROS_ROLLBACK_DIR"] = str(rollback_dir) if rollback_dir else ""
+        child_env["KAIROS_REFRESH_EXPECT"] = expect if (expect and rollback_dir) else ""
         subprocess.Popen(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
             creationflags=creationflags,
@@ -1959,20 +2219,41 @@ def _schedule_windows_refresh(check: bool) -> bool:
     return True
 
 
-def _refresh_with_installed_toolkit(check: bool, ref: str) -> int:
-    """Refresh managed files using the dependency source just installed by uv."""
+def _refresh_with_installed_toolkit(
+    check: bool,
+    ref: str,
+    *,
+    rollback: _DependencyFilesSnapshot | None = None,
+    expect: str | None = None,
+) -> int:
+    """Refresh managed files using the dependency source just installed by uv.
+
+    On Windows the install itself is deferred (see :func:`_schedule_windows_refresh`);
+    *rollback* is the dependency-file state to put back if it fails, and *expect* what
+    ``verify.py`` must find installed (``sha:…`` or ``version:…``).
+    """
     if sys.platform == "win32":
-        if not _schedule_windows_refresh(check):
+        rollback_dir = None
+        if rollback is not None:
+            try:
+                rollback_dir = prepare_windows_rollback(rollback)
+            except OSError as exc:
+                raise RuntimeError(
+                    f"could not prepare the rollback for the deferred install: {exc}"
+                ) from exc
+        if not _schedule_windows_refresh(check, rollback_dir, expect):
             raise RuntimeError(
                 "could not schedule the Windows managed-file refresh; close any shell "
                 "using the hub environment and retry"
             )
         log_path = upgrade_refresh_log_path()
         print(
-            "   ↻ Managed-file refresh scheduled — it will run automatically "
+            "   ↻ Install and managed-file refresh scheduled — they run automatically "
             "once this process exits.\n"
             "     Progress opens in a new window; a transcript is written to "
-            f"{log_path}."
+            f"{log_path}.\n"
+            "     If the install fails, pyproject.toml and uv.lock are put back and the "
+            "next `update` says why."
         )
         return 0
 

@@ -11,8 +11,10 @@ This server exposes the same functions the CLI uses, over stdio, started by the 
 the hub's own environment. Stateless: every call loads through ``load_ontology`` and the
 in-process caches.
 
-The ``[mcp]`` extra is optional. Without it, ``mcp serve`` says how to install it and
-nothing else in the toolkit changes.
+The server is opt-in (DD-264): ``mcp install`` registers it for the IDEs and records the
+choice as ``[tool.kairos] mcp = true``; without that, ``update`` removes an untouched
+registration. The ``[mcp]`` extra is optional too. Without it, ``mcp serve`` says how to
+install it and nothing else in the toolkit changes.
 """
 
 from __future__ import annotations
@@ -199,7 +201,64 @@ def build_server(hub: Path | None = None):
 
 @click.group(name="mcp")
 def mcp_group() -> None:
-    """Serve the closure-aware inspection commands as MCP tools (DD-245)."""
+    """Serve the closure-aware inspection commands as MCP tools (DD-245, opt-in: DD-264)."""
+
+
+@mcp_group.command(name="install")
+@click.option("--force", is_flag=True, help="Overwrite existing registration files.")
+def mcp_install_cmd(force: bool) -> None:
+    """Register the hub's MCP server for Claude Code and Copilot (opt-in, DD-264).
+
+    Writes `.mcp.json` and `.vscode/mcp.json`, and sets `[tool.kairos] mcp = true` in the
+    hub's `pyproject.toml` so `update` keeps them. Each IDE session on the hub then starts
+    `kairos-ontology mcp serve` from the hub's environment; on Windows, close those sessions
+    before `update --test-ref` or `--upgrade`, which refuse while the environment is in use.
+    To opt out again, remove the key and run `kairos-ontology update`.
+    """
+    import tomllib
+
+    from ..core.hub_utils import find_managed_root
+    from .setup import _install_mcp_registrations
+    from .shared import mcp_opted_in, with_mcp_opt_in
+
+    root = find_managed_root(Path.cwd())
+    if root is None or not (root / "pyproject.toml").is_file():
+        raise click.ClickException(
+            f"No ontology hub found at {Path.cwd()} or any parent directory."
+        )
+    if (root / "dbt_project.yml").is_file():
+        raise click.ClickException(
+            "This is a dataplatform repository: the MCP server serves a hub's ontology, "
+            "and a dataplatform has none (#1033)."
+        )
+
+    _install_mcp_registrations(root, force=force)
+    pyproject = root / "pyproject.toml"
+    if mcp_opted_in(root):
+        click.echo("  ⏭  pyproject.toml already has [tool.kairos] mcp = true")
+    else:
+        before = pyproject.read_bytes()
+        pyproject.write_bytes(with_mcp_opt_in(before.decode("utf-8")).encode("utf-8"))
+        if not mcp_opted_in(root):
+            pyproject.write_bytes(before)
+            raise click.ClickException(
+                "Could not set [tool.kairos] mcp = true in pyproject.toml; add it by hand."
+            )
+        click.echo("  ✓ pyproject.toml: [tool.kairos] mcp = true (`update` keeps the files)")
+
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    extras = (data.get("project") or {}).get("optional-dependencies") or {}
+    if "mcp" in extras:
+        click.echo(
+            "\nNext: `uv sync --extra mcp`, then restart the IDE sessions on this hub."
+        )
+    else:
+        click.echo(
+            "\nNext: the server needs the [mcp] extra. Add under "
+            "[project.optional-dependencies]:\n"
+            '    mcp = ["kairos-ontology-toolkit[mcp]"]\n'
+            "then run `uv lock && uv sync --extra mcp` and restart the IDE sessions."
+        )
 
 
 @mcp_group.command(name="serve")
@@ -212,8 +271,9 @@ def mcp_group() -> None:
 def mcp_serve_cmd(hub: Path | None) -> None:
     """Start the Kairos MCP server on stdio.
 
-    Register it once in the hub (`.mcp.json` for Claude Code, `.vscode/mcp.json` for
-    Copilot; the scaffold ships both) and the IDE starts it from the hub's environment.
+    Register it once with `kairos-ontology mcp install` (`.mcp.json` for Claude Code,
+    `.vscode/mcp.json` for Copilot; opt-in, DD-264) and the IDE starts it from the hub's
+    environment.
     Tools: show_class_inventory, list_class_properties, explain_term, find_term,
     resolve_ontology, compile_check, compile_explain, logs_show. Needs the `[mcp]` extra.
     """

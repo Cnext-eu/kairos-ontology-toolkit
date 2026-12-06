@@ -258,7 +258,11 @@ def test_update_test_ref_and_restore_round_trip(
     )
     assert 'channel = "preview"' in tested
     mock_resolve.assert_called_once_with("feature/example")
-    mock_refresh.assert_called_once_with(False, SHA)
+    mock_refresh.assert_called_once()
+    assert mock_refresh.call_args.args == (False, SHA)
+    # #1180: the Windows deferred install rolls back to the prior bytes and checks the SHA.
+    assert mock_refresh.call_args.kwargs["rollback"].pyproject_content == original_pyproject
+    assert mock_refresh.call_args.kwargs["expect"] == f"sha:{SHA}"
 
     restore_result = runner.invoke(cli, ["update", "--restore"])
 
@@ -267,6 +271,7 @@ def test_update_test_ref_and_restore_round_trip(
     assert "[tool.kairos.test-ref]" not in pyproject.read_text(encoding="utf-8")
     assert mock_sync.call_count == 2
     assert mock_refresh.call_args_list[-1].args == (False, RELEASE_SOURCE)
+    assert mock_refresh.call_args_list[-1].kwargs["expect"] is None
 
 
 @patch("kairos_ontology.cli.operations._refresh_with_installed_toolkit")
@@ -384,7 +389,7 @@ def test_failed_forced_refresh_restores_exact_managed_state(
     created = tmp_path / ".claude" / "skills" / "new-skill"
     monkeypatch.chdir(tmp_path)
 
-    def partial_refresh(check, ref):
+    def partial_refresh(check, ref, **_):
         copilot.write_bytes(b"partially updated")
         current.write_bytes(b"partially updated")
         shutil.rmtree(stale_dir)
