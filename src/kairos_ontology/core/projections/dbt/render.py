@@ -689,11 +689,6 @@ def render_project(
                 if shaped.policy.gold.profile is not None
                 else None
             ),
-            "security": (
-                "not-applicable"
-                if shaped.policy.gold.profile is None or shaped.policy.gold.security is None
-                else "ready"
-            ),
             "calendar": (
                 "not-applicable"
                 if shaped.policy.gold.profile is None or shaped.policy.gold.calendar is None

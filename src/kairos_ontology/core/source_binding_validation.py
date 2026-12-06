@@ -80,6 +80,9 @@ _COMMIT_SHA_RE = re.compile(r"[0-9a-f]{40}")
 #: (``core/projections/dbt/shape.py``'s ``_source_catalogs``:
 #: ``models/silver/_{source_name}__sources.yml``).
 _HUB_SOURCE_CATALOG_GLOB = "*/models/silver/_*__sources.yml"
+#: DD-263: the Gold products' entitlement tables,
+#: ``models/gold/security/_<product>_entitlements__sources.yml``.
+_HUB_GOLD_SOURCE_CATALOG_GLOB = "*/models/gold/*/_*__sources.yml"
 
 # Literal placeholder values the dataplatform scaffold writes into a fresh
 # `_sources.yml` before a human fills in the real physical location -- see
@@ -242,7 +245,11 @@ def discover_declared_source_usage(
     if not dbt_packages_dir.is_dir():
         return (), ()
 
-    for path in sorted(dbt_packages_dir.glob(_HUB_SOURCE_CATALOG_GLOB)):
+    catalogs = {
+        *dbt_packages_dir.glob(_HUB_SOURCE_CATALOG_GLOB),
+        *dbt_packages_dir.glob(_HUB_GOLD_SOURCE_CATALOG_GLOB),
+    }
+    for path in sorted(catalogs):
         rel = _relative(path, root)
         data, error = _load_yaml(path)
         if error is not None:

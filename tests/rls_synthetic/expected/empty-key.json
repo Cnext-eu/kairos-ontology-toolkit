@@ -1,0 +1,59 @@
+{
+  "entitlements": {
+    "entitlement_CityPermissions": [
+      [
+        "oid-empty",
+        "*"
+      ]
+    ],
+    "entitlement_CountryPermissions": [
+      [
+        "oid-empty",
+        ""
+      ]
+    ]
+  },
+  "object_id": "oid-empty",
+  "persona": "empty-key",
+  "tables": {
+    "dim_client": [
+      "C001",
+      "C003",
+      "C021",
+      "C022",
+      "C027",
+      "C034",
+      "C037",
+      "C042",
+      "C043",
+      "C045",
+      "C053"
+    ],
+    "dim_country": [
+      ""
+    ],
+    "fact_exchange_rate": [
+      "GBP|2026-01-01",
+      "GBP|2026-01-02",
+      "USD|2026-01-01",
+      "USD|2026-01-02"
+    ],
+    "fact_invoice": [
+      "I0001",
+      "I0002",
+      "I0003",
+      "I0032",
+      "I0033",
+      "I0039",
+      "I0040",
+      "I0041",
+      "I0053",
+      "I0061",
+      "I0062",
+      "I0063",
+      "I0066",
+      "I0075"
+    ]
+  },
+  "upn": "empty@example.test"
+}

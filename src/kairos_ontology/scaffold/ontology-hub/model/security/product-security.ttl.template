@@ -1,0 +1,69 @@
+# Row-level security policy for one Gold product (DD-263)
+#
+# Optional. Save as model/security/<product>.ttl. Every .ttl in model/security/ is read as
+# one graph, and security is read from nowhere else: a security term in a domain's
+# <domain>-gold-ext.ttl, or a left-over <domain>-security-ext.ttl, fails compile with
+# security.policy-in-domain-extension. Keeping the folder separate lets security have its
+# own reviewers in CODEOWNERS.
+#
+# One policy per Gold product: a product declared in kairos.yaml (gold.products), or a
+# domain standing alone as its own product. A product that needs no row-level security in
+# a hub that enables it is waived in kairos.yaml, never here:
+#     gold.products[].security: {required: false, reason: "..."}
+#
+# Who is entitled to what is NOT authored here: the dataplatform loads the entitlement
+# tables and the workspace admin assigns members to the role.
+# Guide: docs/toolkit/how-to/secure-a-gold-product.md
+
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix sec: <https://example.org/security#> .        # any namespace you own
+
+# sec:SalesSecurity a kairos-ext:SecurityPolicy ;
+#     kairos-ext:securesProduct "sales" ;               # required: the Gold product's name
+#     kairos-ext:identityExpression "objectId" ;        # upn | objectId | upnOrObjectId
+#     kairos-ext:rolePolicy "Reader" ;                  # optional; one role, default Reader
+#     kairos-ext:entitlementWildcard "*" ;              # optional; text keys, default "*"
+#     # AND across entitlement tables: a user needs a grant in every one.
+#     kairos-ext:entitlementTable sec:CustomerPermissions , sec:CountryPermissions ;
+#     # A fact no access rule is about is exempt from coverage, with the owner's reason:
+#     kairos-ext:securityPublicTable "fact_exchange_rate: published daily rates, no customer data" ;
+#     # Optional labels, carried into the product report:
+#     kairos-ext:positiveSecurityTest "authorized-reader-sees-own-rows" ;
+#     kairos-ext:negativeSecurityTest "unauthorized-reader-sees-no-other-rows" ;
+#     kairos-ext:securityTestEvidence "security-run:sales-access-v1" .
+#
+# # Entitlement tables are resources: another product's policy can link the same one.
+# # OR across the columns of one target: either column matching the grant shows the row.
+# # Targets are business keys (Table.column), never surrogate keys.
+# sec:CustomerPermissions a kairos-ext:EntitlementTable ;
+#     kairos-ext:entitlementSchema "permissions" ;
+#     kairos-ext:entitlementTableName "CustomerPermissions" ;
+#     kairos-ext:entitlementUserColumn "user_reference" ;
+#     kairos-ext:entitlementKeyColumn "customer_reference" ;
+#     kairos-ext:entitlementKeyType "string" ;          # optional; string | integer
+#     kairos-ext:entitlementTarget [
+#         kairos-ext:targetColumn "MyFact.client_code" , "MyFact.controlling_customer_code" ] .
+#
+# # An integer key has no default wildcard; give the table its own integer one.
+# sec:CountryPermissions a kairos-ext:EntitlementTable ;
+#     kairos-ext:entitlementSchema "permissions" ;
+#     kairos-ext:entitlementTableName "CountryPermissions" ;
+#     kairos-ext:entitlementUserColumn "user_reference" ;
+#     kairos-ext:entitlementKeyColumn "country_id" ;
+#     kairos-ext:entitlementKeyType "integer" ;
+#     kairos-ext:entitlementWildcard "-1" ;
+#     kairos-ext:entitlementTarget [ kairos-ext:targetColumn "MyCountry.country_id" ] .
+#
+# # A multi-valued role: look the granted key up in a bridge, filtered on the role.
+# sec:ConsigneePermissions a kairos-ext:EntitlementTable ;
+#     kairos-ext:entitlementSchema "permissions" ;
+#     kairos-ext:entitlementTableName "ConsigneePermissions" ;
+#     kairos-ext:entitlementUserColumn "user_reference" ;
+#     kairos-ext:entitlementKeyColumn "party_reference" ;
+#     kairos-ext:entitlementTarget [
+#         kairos-ext:targetColumn "MyFact.job_key" ;
+#         kairos-ext:lookupTable "MyBridge" ;
+#         kairos-ext:lookupKeyColumn "party_code" ;
+#         kairos-ext:lookupReturnColumn "job_key" ;
+#         kairos-ext:lookupConditionColumn "role_code" ;
+#         kairos-ext:lookupConditionValue "CONSIGNEE" ] .

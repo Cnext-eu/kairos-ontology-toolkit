@@ -102,8 +102,6 @@ from .gold_specs import (
     GoldProductLogicalSpec,
     GoldProductPhysicalSpec,
     GoldRelationshipSpec,
-    GoldSecurityBindingSpec,
-    GoldSecurityKind,
     GoldSecuritySpec,
     GoldTableSpec,
 )
@@ -232,8 +230,6 @@ __all__ = [
     "GoldProductLogicalSpec",
     "GoldProductPhysicalSpec",
     "GoldRelationshipSpec",
-    "GoldSecurityBindingSpec",
-    "GoldSecurityKind",
     "GoldSecuritySpec",
     "GoldTableSpec",
     "HistorySpec",

@@ -18,6 +18,11 @@
 # the binding take effect today, and `validate-source-bindings` is what proves it is
 # present and correct. It now fails when a source shadows a package source without one.
 #
+# Row-level security (DD-263): a hub Gold product with entitlement tables also declares a
+# `<product>_entitlements` source (models/gold/<product>/_<product>_entitlements__sources.yml in
+# the hub package). Bind it here like a bronze source, with `overrides:` and the schema that
+# holds the entitlement tables, which is the same in every environment.
+#
 # Update this file when:
 # - Adding a new source system
 # - Changing database/schema names between environments

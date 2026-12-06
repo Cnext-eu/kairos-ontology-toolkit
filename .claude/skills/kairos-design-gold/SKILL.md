@@ -129,10 +129,12 @@ business semantics.
   Author `kairos-ext:goldHideColumn "Table.column"` only for a business-looking column this
   product should not browse; it hides, and the column keeps its relationships and DAX.
   `kairos-ext:goldExcludeColumn` (DD-217) removes a column from the product entirely, and
-  `kairos-ext:securityPolicy` is the access-control tool. Both column terms are fail-closed:
-  a value naming no emitted column blocks the compile.
-- Generate RLS/OLS only from complete fail-closed security policy and emitted-column bindings.
-  Runtime identity provisioning and enforcement remain downstream responsibilities.
+  row-level security controls which rows a user sees. Both column terms are fail-closed:
+  a value naming no emitted column blocks the compile. There is no per-role column hiding
+  (object-level security); exclude the column, or publish a separate product.
+- Generate row-level security only from a complete fail-closed policy with entitlement
+  tables (see "Row-level security" below). Who is entitled to what, and role membership,
+  remain downstream responsibilities.
 - Keep platform-specific behavior inside supported Fabric/Databricks capability contracts.
 - Environment IDs belong to the dataplatform, not the hub (DD-255). Leave
   `gold.databricks_connection` (`directQuery` on `databricks`) and
@@ -173,6 +175,45 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
   `calculationItemColumnDependency`.
 - Name parameters and groups for the product, not for one report: every report on the product
   sees them (`semantic-model.parameter-belongs-to-the-product`).
+
+## Row-level security (DD-263)
+
+Row-level security is generated from **entitlement tables** (per user, the business keys that
+user may see), never built by hand in the workspace: the deploy replaces the whole model and
+wipes a hand-built role. Read `row-level-security.md` beside this skill before authoring; the
+operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
+
+- Ask the business first, and record it with `kairos-design-discovery`: which dimensions access
+  depends on, AND across dimensions, which columns one grant covers (OR), the wildcard, the
+  identity (`objectId` for an embedding portal, `upn`, `upnOrObjectId`), and what a user with no
+  grant sees (nothing).
+- Security belongs to a **Gold product**, not a domain. Author one policy per product in
+  `model/security/<product>.ttl`, naming the product with `kairos-ext:securesProduct` (a
+  product in `gold.products`, or a domain standing alone). Template:
+  `model/security/product-security.ttl.template` in the toolkit scaffold. Entitlement tables
+  are resources several products' policies can link. That folder is the only place security
+  is read from: never write security in `<domain>-gold-ext.ttl`
+  (`security.policy-in-domain-extension`), never use the retired `securityPolicy`,
+  `securityNotRequired`, `entitlementSource`, `identityMapping`, `filterDirection` or
+  `securityBinding` (`security.retired-term`), and put waivers only in `kairos.yaml`.
+- One role per policy (`rolePolicy`, optional, default `Reader`): roles are unioned, so a
+  second one could never differ. Test labels, evidence and `failClosed` are optional. An
+  integer key gets a wildcard only from its own table (`entitlementWildcard "-1"`).
+- Target **role-specific business-key columns** (`Job.local_client_code`), never surrogate keys
+  (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
+  its bridge with a role condition. Never propose bidirectional security filtering on a role
+  bridge: it ORs the roles and leaks under the wildcard.
+- Every fact and bridge must be reached by every entitlement table through active one-to-many
+  relationships (`security.uncovered-table`). Dimensions are public unless listed in
+  `securityProtectedTable`. A fact no access rule is about (exchange rates) is declared
+  `securityPublicTable "<table>: <reason>"`; ask the data owner for the reason, never invent it.
+  Do not activate a relationship to a filtered table with
+  `USERELATIONSHIP`.
+- Every `security.*` finding blocks `emit-gold`, and `compile --check` / `--emit` on the whole
+  product; all findings are listed at once. An uncovered fact names the relationship that
+  breaks the path; fix it in the file the diagnostic names.
+- Do not invent entitlement contents, users or role members. Do not read the warehouse's
+  entitlement rows; they may be personal data.
 
 ## Best practice by design (DD-238, DD-240)
 

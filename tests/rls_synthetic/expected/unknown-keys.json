@@ -1,0 +1,30 @@
+{
+  "entitlements": {
+    "entitlement_CityPermissions": [
+      [
+        "oid-unk",
+        "Nowhere"
+      ]
+    ],
+    "entitlement_CountryPermissions": [
+      [
+        "oid-unk",
+        "XX"
+      ]
+    ]
+  },
+  "object_id": "oid-unk",
+  "persona": "unknown-keys",
+  "tables": {
+    "dim_client": [],
+    "dim_country": [],
+    "fact_exchange_rate": [
+      "GBP|2026-01-01",
+      "GBP|2026-01-02",
+      "USD|2026-01-01",
+      "USD|2026-01-02"
+    ],
+    "fact_invoice": []
+  },
+  "upn": "unk@example.test"
+}

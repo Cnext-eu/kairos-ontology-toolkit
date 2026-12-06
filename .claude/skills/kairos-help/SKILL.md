@@ -77,6 +77,9 @@ immutable CompilePlan and deterministic downstream artifacts.
 - `integration/transforms/dbt/models/`: ordinary contracted dbt SQL/YAML for complex logic
 - `decisions/` (`ontology-hub/decisions/`): OKF Decision Log for durable rationale of
   material ontology choices
+- `model/extensions/<domain>-gold-ext.ttl`: Gold product; optional
+  `model/security/<product>.ttl`: a product's row-level security policy
+  (`docs/toolkit/how-to/secure-a-gold-product.md`)
 - `kairos.yaml`: namespace, catalog, adapters, and selected roots
 - `../ontology-hub-publish/`: derived artifacts only (sibling of the hub)
 - Promotion (dataplatform): `promote.yml` carries one commit through dev -> uat -> prod;

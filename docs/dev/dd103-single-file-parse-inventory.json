@@ -191,6 +191,11 @@
       "reason": "extension"
     },
     {
+      "module": "core/projections/dbt/policy_bind.py",
+      "function": "load_product_security",
+      "reason": "extension"
+    },
+    {
       "module": "core/projections/ddd_context_projector.py",
       "function": "_union_graph",
       "reason": "extension"

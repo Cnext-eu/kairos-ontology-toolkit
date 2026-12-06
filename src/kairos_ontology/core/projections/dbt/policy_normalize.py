@@ -12,8 +12,6 @@ import re
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
-from enum import Enum
-from typing import TypeVar
 
 from ..uri_utils import camel_to_snake
 from .calendar_columns import ISO_WEEK_PATTERNS
@@ -129,8 +127,6 @@ from .policy_specs import (
     SchemaEvolutionSpec,
     Scd2TimeBasis,
     ScdType,
-    SecurityFact,
-    SecurityPolicySpec,
     SilverColumnAuthoritySpec,
     SilverColumnRole,
     SilverModelAuthoritySpec,
@@ -147,6 +143,20 @@ from .policy_specs import (
     TimestampSemanticSpec,
     TimestampSourceSpec,
 )
+from .gold_security.security_normalize import check_security_placement
+from .policy_common import (
+    PolicyNormalizationError,
+    _bool,
+    _default,
+    _effective,
+    _enum,
+    _error,
+    _many,
+    _optional_single,
+    _single,
+    _text,
+    _texts,
+)
 from .mapping_specs import SourceMappings
 from .specs import (
     BoundSilverModel,
@@ -158,7 +168,6 @@ from .specs import (
     SourceSystemFact,
 )
 
-E = TypeVar("E", bound=Enum)
 _SAFE_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _NULL_EXPRESSION = re.compile(r"^\s*cast\s*\(\s*null\b", re.I)
 _DECIMAL = re.compile(r"^(?:decimal|numeric)\((\d+),\s*(\d+)\)$", re.I)
@@ -187,82 +196,6 @@ _XSD_TYPE_KINDS = {
 }
 
 _CANONICAL_KIND_ALIASES = {kind.value: kind for kind in CanonicalTypeKind}
-
-
-class PolicyNormalizationError(ValueError):
-    """An actionable, deterministic authored-policy failure."""
-
-    def __init__(
-        self,
-        code: str,
-        message: str,
-        *,
-        rule_id: str,
-        resource_uri: str = "",
-        predicate_uri: str = "",
-    ) -> None:
-        self.code = code
-        self.rule_id = rule_id
-        self.resource_uri = resource_uri
-        self.predicate_uri = predicate_uri
-        stage = (
-            "preparation"
-            if code.startswith("prep.")
-            else (
-                "identity"
-                if code.startswith(("identity.", "lineage."))
-                else (
-                    "runtime"
-                    if code.startswith(("incremental.", "runtime.", "hash."))
-                    else (
-                        "temporal_fk"
-                        if code.startswith(("temporal.", "fk.", "foreign-key."))
-                        else (
-                            "adapter"
-                            if code.startswith(("adapter.", "capability."))
-                            else (
-                                "quality"
-                                if code.startswith(("dq.", "quality."))
-                                else "gold"
-                                if code.startswith("gold.")
-                                else "normalization"
-                            )
-                        )
-                    )
-                )
-            )
-        )
-        owner_skill = {
-            "preparation": "kairos-design-source",
-            "identity": "kairos-design-silver",
-            "runtime": "kairos-design-silver",
-            "temporal_fk": "kairos-design-silver",
-            "adapter": "kairos-execute-validate",
-            "quality": "kairos-design-silver",
-            "gold": "kairos-design-gold",
-        }.get(stage, "kairos-execute-validate")
-        self.diagnostic = Diagnostic(
-            code=code,
-            message=message,
-            rule_id=rule_id,
-            resource_uri=resource_uri,
-            predicate_uri=predicate_uri,
-            stage=stage,
-            owner_skill=owner_skill,
-            evidence=tuple(
-                item
-                for item in (
-                    f"resource:{resource_uri}" if resource_uri else "",
-                    f"predicate:{predicate_uri}" if predicate_uri else "",
-                    f"rule:{rule_id}",
-                )
-                if item
-            ),
-            remediation=f"Resolve {code} with {owner_skill}.",
-        )
-        location = resource_uri or "<project>"
-        predicate = f" ({predicate_uri})" if predicate_uri else ""
-        super().__init__(f"{code}: {message} at {location}{predicate} [{rule_id}]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,190 +259,6 @@ class PolicyCollectionError(ValueError):
         super().__init__(
             f"{first.code}: {first.message} at {location}{predicate} [{first.rule_id}]"
         )
-
-
-def _error(
-    code: str,
-    message: str,
-    fact: AuthoredValuesFact | None,
-    rule_id: str,
-    *,
-    resource_uri: str = "",
-) -> PolicyNormalizationError:
-    return PolicyNormalizationError(
-        code,
-        message,
-        rule_id=rule_id,
-        resource_uri=fact.resource_uri if fact is not None else resource_uri,
-        predicate_uri=fact.predicate_uri if fact is not None else "",
-    )
-
-
-def _single(
-    fact: AuthoredValuesFact | None,
-    label: str,
-    rule_id: str,
-) -> str:
-    if fact is None or not fact.values:
-        raise _error(
-            "policy.missing-value",
-            f"{label} is required",
-            fact,
-            rule_id,
-        )
-    if len(fact.values) != 1:
-        raise _error(
-            "policy.contradictory-values",
-            f"{label} must have exactly one value; found {fact.values!r}",
-            fact,
-            rule_id,
-        )
-    value = fact.values[0].strip()
-    if not value:
-        raise _error(
-            "policy.empty-value",
-            f"{label} cannot be empty",
-            fact,
-            rule_id,
-        )
-    return value
-
-
-def _optional_single(
-    fact: AuthoredValuesFact | None,
-    label: str,
-    rule_id: str,
-) -> str | None:
-    if fact is None:
-        return None
-    return _single(fact, label, rule_id)
-
-
-def _many(
-    fact: AuthoredValuesFact | None,
-    label: str,
-    rule_id: str,
-    *,
-    required: bool = True,
-    split_commas: bool = False,
-) -> tuple[str, ...]:
-    if fact is None or not fact.values:
-        if required:
-            raise _error("policy.missing-value", f"{label} is required", fact, rule_id)
-        return ()
-    values: list[str] = []
-    for raw in fact.values:
-        candidates = raw.split(",") if split_commas else (raw,)
-        values.extend(item.strip() for item in candidates if item.strip())
-    result = tuple(dict.fromkeys(values))
-    if required and not result:
-        raise _error("policy.empty-value", f"{label} cannot be empty", fact, rule_id)
-    return result
-
-
-def _provenance(
-    fact: AuthoredValuesFact,
-    rule_id: str,
-    *,
-    source: PolicySource = PolicySource.AUTHORED,
-    evidence: tuple[str, ...] = (),
-) -> PolicyProvenance:
-    return PolicyProvenance(
-        source=source,
-        rule_id=rule_id,
-        resource_uri=fact.resource_uri,
-        predicate_uri=fact.predicate_uri,
-        evidence=evidence,
-    )
-
-
-def _effective(
-    value: object,
-    fact: AuthoredValuesFact,
-    rule_id: str,
-    *,
-    source: PolicySource = PolicySource.AUTHORED,
-    evidence: tuple[str, ...] = (),
-) -> EffectiveValue:
-    return EffectiveValue(value, _provenance(fact, rule_id, source=source, evidence=evidence))
-
-
-def _default(value: object, rule_id: str, evidence: str) -> EffectiveValue:
-    return EffectiveValue(
-        value,
-        PolicyProvenance(
-            source=PolicySource.DEFAULT,
-            rule_id=rule_id,
-            evidence=(evidence,),
-        ),
-    )
-
-
-def _enum(
-    fact: AuthoredValuesFact,
-    enum_type: type[E],
-    label: str,
-    rule_id: str,
-) -> EffectiveValue[E]:
-    raw = _single(fact, label, rule_id)
-    try:
-        value = enum_type(raw)
-    except ValueError as exc:
-        supported = ", ".join(item.value for item in enum_type)
-        raise _error(
-            "policy.unsupported-value",
-            f"unsupported {label} {raw!r}; expected one of: {supported}",
-            fact,
-            rule_id,
-        ) from exc
-    return _effective(value, fact, rule_id)
-
-
-def _bool(fact: AuthoredValuesFact, label: str, rule_id: str) -> EffectiveValue[bool]:
-    raw = _single(fact, label, rule_id).lower()
-    if raw not in {"true", "false"}:
-        raise _error(
-            "policy.unsupported-value",
-            f"{label} must be the boolean true or false, not {raw!r}",
-            fact,
-            rule_id,
-        )
-    return _effective(raw == "true", fact, rule_id)
-
-
-def _text(
-    fact: AuthoredValuesFact,
-    label: str,
-    rule_id: str,
-    *,
-    source: PolicySource = PolicySource.AUTHORED,
-) -> EffectiveValue[str]:
-    return _effective(_single(fact, label, rule_id), fact, rule_id, source=source)
-
-
-def _texts(
-    fact: AuthoredValuesFact | None,
-    label: str,
-    rule_id: str,
-    *,
-    required: bool = True,
-    split_commas: bool = False,
-) -> EffectiveValue[tuple[str, ...]]:
-    if fact is None:
-        if required:
-            raise _error("policy.missing-value", f"{label} is required", fact, rule_id)
-        return _default((), rule_id, f"No {label} was authored.")
-    return _effective(
-        _many(
-            fact,
-            label,
-            rule_id,
-            required=required,
-            split_commas=split_commas,
-        ),
-        fact,
-        rule_id,
-    )
 
 
 def _canonical_type(fact: AuthoredValuesFact, rule_id: str) -> EffectiveValue[CanonicalTypeSpec]:
@@ -3495,73 +3244,6 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
     )
 
 
-def _normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
-    fail_closed = _bool(
-        fact.fail_closed,
-        "security fail-closed flag",
-        "DD-113-security",
-    )
-    if not fail_closed.value:
-        raise PolicyNormalizationError(
-            "security.not-fail-closed",
-            "RLS/OLS security policy must set failClosed true",
-            rule_id="DD-113-security",
-            resource_uri=fact.resource_uri,
-        )
-    result = SecurityPolicySpec(
-        resource_uri=fact.resource_uri,
-        entitlement_source=_text(
-            fact.entitlement_source,
-            "security entitlement source",
-            "DD-113-security",
-        ),
-        identity_mapping=_text(
-            fact.identity_mapping,
-            "security identity mapping",
-            "DD-113-security",
-        ),
-        role_policies=_texts(
-            fact.role_policies,
-            "security role policies",
-            "DD-113-security",
-        ),
-        filter_direction=_text(
-            fact.filter_direction,
-            "security filter direction",
-            "DD-113-security",
-        ),
-        bindings=_texts(
-            fact.bindings,
-            "security bindings",
-            "DD-113-security",
-        ),
-        positive_tests=_texts(
-            fact.positive_tests,
-            "positive security tests",
-            "DD-113-security",
-        ),
-        negative_tests=_texts(
-            fact.negative_tests,
-            "negative security tests",
-            "DD-113-security",
-        ),
-        test_evidence=_texts(
-            fact.test_evidence,
-            "security test evidence",
-            "DD-113-security",
-        ),
-        fail_closed=fail_closed,
-    )
-    if not result.test_evidence.value:
-        raise PolicyNormalizationError(
-            "security.test-evidence-missing",
-            "security policy requires positive/negative test evidence",
-            rule_id="DD-113-security",
-            resource_uri=fact.resource_uri,
-        )
-    return result
-
-
 def _one_linked(
     refs: AuthoredValuesFact | None,
     resources: tuple,
@@ -3881,7 +3563,6 @@ def _normalize_gold(
         fact.tables
         or fact.measures
         or fact.calendars
-        or fact.security_policies
         or fact.parameters
         or fact.calculation_groups
     ):
@@ -3924,11 +3605,7 @@ def _normalize_gold(
         fact.calendars,
         "calendar profile",
     )
-    security_fact = _one_linked(
-        fact.security_refs,
-        fact.security_policies,
-        "security policy",
-    )
+    check_security_placement(fact.misplaced_security, fact.ontology_uri)
     parameters, calculation_groups = _normalize_report_objects(
         fact, profile_declared=profile is not None
     )
@@ -3978,9 +3655,6 @@ def _normalize_gold(
         measures=measures,
         calendar=(
             _normalize_calendar(calendar_fact) if isinstance(calendar_fact, CalendarFact) else None
-        ),
-        security=(
-            _normalize_security(security_fact) if isinstance(security_fact, SecurityFact) else None
         ),
         perspectives=tuple(
             PerspectiveSpec(name, tuple(sorted(set(resources))))
@@ -4100,8 +3774,6 @@ def _capability_requirements(
     if gold.profile is not None:
         required.add((AdapterCapability.PHYSICAL_LAYOUT, "gold", "DD-111-layout"))
         required.add((AdapterCapability.TMDL, "gold", "DD-113-tmdl"))
-    if gold.security is not None:
-        required.add((AdapterCapability.SECURITY_RLS_OLS, "gold", "DD-113-security"))
     return tuple(
         CapabilityRequirementSpec(capability, scope, rule_id)
         for capability, scope, rule_id in sorted(
@@ -5162,7 +4834,6 @@ def normalize_medallion_policy(
             tables=(),
             measures=(),
             calendar=None,
-            security=None,
             perspectives=(),
         )
         gold_result = EvaluationResult(

@@ -177,7 +177,8 @@ domain — and shapes them into one model, so a cross-domain foreign key resolve
 leaving a dead surrogate-key column. Every participating domain authors its own
 `<domain>-gold-ext.ttl` for the tables it owns, and belongs to at most one product. Declare
 the calendar and the security policy in exactly one participating domain; the product
-inherits them.
+inherits them. Row-level security is generated from entitlement tables: see
+[Secure a Gold product](how-to/secure-a-gold-product.md).
 
 Without a `products` block nothing changes: each Gold-configured domain is its own product
 under its own name, with the paths a hub already has.

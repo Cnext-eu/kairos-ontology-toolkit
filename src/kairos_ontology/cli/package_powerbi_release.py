@@ -76,7 +76,7 @@ def package_powerbi_release_cmd(
       kairos-ontology package-powerbi-release --confirm-emit --output dist/powerbi.zip
     """
     from ..cli.compile import _hub_domains
-    from ..core.projections.dbt.gold_connection import GoldProductConfig, load_gold_products
+    from ..core.projections.dbt.gold_connection import all_gold_products, load_gold_products
     from ..core.projections.dbt.gold_release_package import build_powerbi_release_archive
 
     hub_root = find_hub_root(Path.cwd(), require_model=True)
@@ -92,7 +92,6 @@ def package_powerbi_release_cmd(
     # own implicit product (#744). A hub that declares nothing packages exactly what it
     # packaged before: one item per Gold-configured domain, under its own name.
     declared = load_gold_products(hub_root)
-    claimed = {domain for product in declared for domain in product.domains}
     hub_domains = list(_hub_domains(hub_root))
     unknown = sorted(
         domain for product in declared for domain in product.domains if domain not in hub_domains
@@ -101,14 +100,7 @@ def package_powerbi_release_cmd(
         raise click.ClickException(
             f"gold.products names domain(s) not in this hub: {', '.join(unknown)}"
         )
-    products = [
-        *declared,
-        *(
-            GoldProductConfig(name=domain, domains=(domain,), declared=False)
-            for domain in hub_domains
-            if domain not in claimed
-        ),
-    ]
+    products = list(all_gold_products(hub_root, tuple(hub_domains)))
 
     domain_artifacts: dict[str, dict[str, str]] = {}
     skipped: list[str] = []

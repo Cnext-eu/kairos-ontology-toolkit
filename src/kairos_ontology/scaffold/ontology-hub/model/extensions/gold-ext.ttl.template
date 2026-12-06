@@ -179,18 +179,10 @@
 #     kairos-ext:calendarApprovalStatus "approved" .
 
 # ---------------------------------------------------------------------------
-# Fail-closed security policy
+# Row-level security
 # ---------------------------------------------------------------------------
 #
-# <{DOMAIN_ONTOLOGY_URI}> kairos-ext:securityPolicy domain:ProductSecurity .
-#
-# domain:ProductSecurity a kairos-ext:SecurityPolicy ;
-#     kairos-ext:entitlementSource "governed-product-entitlements" ;
-#     kairos-ext:identityMapping "model-user-to-entitlement-subject" ;
-#     kairos-ext:rolePolicy "ProductReader" ;
-#     kairos-ext:filterDirection "entitlement-to-product" ;
-#     kairos-ext:securityBinding "MyDimension.entity_id=ProductReader:RLS" ;
-#     kairos-ext:positiveSecurityTest "authorized-role-can-read-allowed-rows" ;
-#     kairos-ext:negativeSecurityTest "unauthorized-role-cannot-read-restricted-rows" ;
-#     kairos-ext:securityTestEvidence "security-run:product-access-v1" ;
-#     kairos-ext:failClosed true .
+# Not authored here. Row-level security is authored per Gold product in
+# model/security/<product>.ttl (see model/security/product-security.ttl.template); any
+# security term in this file fails compile with security.policy-in-domain-extension
+# (DD-263).

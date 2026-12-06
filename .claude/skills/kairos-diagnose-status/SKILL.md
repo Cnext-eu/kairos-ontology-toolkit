@@ -61,6 +61,11 @@ are quoting.
 
 End with the proposal's recommended next action verbatim; do not compute your own.
 A clean report means only that current authored inputs pass the compiler check.
+Row-level security (DD-263) is per Gold product, so a domain's compile plan carries no security
+status. `security.product-undeclared` means the hub enabled row-level security and a product
+declares neither a policy nor a waiver: route it to `kairos-design-gold`. The `next` snapshot
+reports hub-wide `security_policy_files` (the files in `model/security/`) and
+`security_required`; report both as returned.
 
 Scope boundary: this skill is the hub-wide input inventory, diagnostics, and next action. For a
 per-binding explanation of policy, load mode, relationships, and each data-quality check with the

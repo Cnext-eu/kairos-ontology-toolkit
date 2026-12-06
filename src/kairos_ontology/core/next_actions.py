@@ -67,7 +67,15 @@ from enum import Enum
 #: v10 adds ``with_siblings`` and ``sibling_tables`` to the deferred-column observation
 #: (#1068): how many deferred columns complete a field their table already binds, and the
 #: tables that hold most of them, so ``review-deferred-columns`` can say where to start.
-SCHEMA_VERSION = 10
+#: v11 adds the row-level security observations (DD-263): ``DomainSnapshot.security_policy``
+#: (presence of ``{domain}-security-ext.ttl``) and ``HubInputSnapshot.security_required``
+#: (the hub enabled the security module), with an optional ``review-security`` action
+#: routed to kairos-design-gold.
+#: v12 moves the security observation to the hub (DD-263): policies are authored per Gold
+#: product in ``model/security/``, so ``DomainSnapshot.security_policy`` is gone and
+#: ``HubInputSnapshot.security_policy_files`` lists that folder's files; one hub-level
+#: ``review-security`` action replaces the per-domain ones.
+SCHEMA_VERSION = 12
 
 
 class InputStatus(str, Enum):
@@ -163,6 +171,7 @@ ACTION_SKILLS: dict[str, str] = {
     "compile-emit": "kairos-execute-project",
     "validate-dbt": "kairos-execute-validate",
     "review-gold": "kairos-design-gold",
+    "review-security": "kairos-design-gold",
     "review-mdm": "kairos-design-mdm",
     # DD-229/DD-230/DD-231: the architecture layer -- bounded contexts, aggregates,
     # invariants, and the "deliberately not in Silver" ledger -- is the context engineer's,
@@ -373,6 +382,11 @@ class HubInputSnapshot:
     #: default is the no-observation state, so existing constructor call sites derive no
     #: action -- same precedent as ``bi_concept_mappings``.
     registered_concepts_unbound: int = 0
+    #: DD-263: the hub enabled the security module (``gold.security: required`` or any
+    #: ``model/security/*.ttl``), so every Gold product must declare a policy or a waiver.
+    security_required: bool = False
+    #: DD-263: the ``model/security/*.ttl`` files, hub-relative. Empty is no observation.
+    security_policy_files: tuple[str, ...] = ()
     #: Source tables with no recorded outcome (DD-164). All-zero is the no-observation
     #: state; ``validate`` fails on a non-zero undecided count.
     source_dispositions: SourceDispositionObservation = SourceDispositionObservation()
@@ -766,6 +780,22 @@ def _hub_level_actions(snapshot: HubInputSnapshot) -> list[NextAction]:
                 ),
                 command=("kairos-ontology validate --ddd\n  kairos-ontology project --target ddd"),
                 priority=60,
+            )
+        )
+    if snapshot.security_policy_files:
+        actions.append(
+            _action(
+                "review-security",
+                ActionStatus.OPTIONAL,
+                rationale=(
+                    "Row-level security policies exist "
+                    f"({', '.join(snapshot.security_policy_files)}). "
+                    "Optionally review each product's entitlement tables and targets; "
+                    "`compile --check` and `emit-gold` prove coverage, not that the business "
+                    "rules are right."
+                ),
+                command="kairos-ontology (invoke kairos-design-gold)",
+                priority=62,
             )
         )
     if snapshot.registered_concepts_unbound:

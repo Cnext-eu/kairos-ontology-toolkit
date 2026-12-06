@@ -11,20 +11,17 @@ def _product(artifacts: dict[str, str], domain: str) -> dict:
     return json.loads(artifacts[f"metadata/{domain}-gold-product.json"])
 
 
-def test_client_dimension_is_explicit_and_security_is_fail_closed(
+def test_client_dimension_is_explicit_and_has_no_security(
     client_dbt_artifacts,
 ):
+    """Row-level security lives in a security extension (DD-263); acme authors none."""
     product = _product(client_dbt_artifacts, "client")
     assert product["profile"]["name"] == "dimensional-powerbi-v1"
     assert [(item["name"], item["role"]) for item in product["tables"]] == [
         ("dim_client", "dimension")
     ]
     assert product["tables"][0]["dimension_exposure"] == "dual"
-    assert product["security"]["fail_closed"]
-    assert {item["kind"] for item in product["security"]["bindings"]} == {
-        "RLS",
-        "OLS",
-    }
+    assert product["security"] is None
     assert all(item["security_boundary"] is False for item in product["perspectives"])
 
 

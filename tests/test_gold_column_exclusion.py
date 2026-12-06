@@ -6,8 +6,8 @@ A Gold dimension mirrored its Silver model's full column set unconditionally, so
 directly identifying personal data that reaches Silver for legitimate operational use
 also reached the Power BI semantic model with no authorable way to stop it. Every
 workaround was worse: unbinding the field removes it from Silver too, dropping the
-dimension loses everything else in it, and `securityPolicy` is the right tool for
-role-based hiding, not for "this column should never leave Silver".
+dimension loses everything else in it, and row-level security (DD-263) filters rows,
+not columns.
 """
 
 from __future__ import annotations
@@ -72,8 +72,7 @@ class TestGoldExcludeColumn:
         """A stale entry must not read as "successfully excluded" (#703).
 
         The whole value of the term is that the column stays out, so a Silver rename or a
-        typo has to be reported rather than silently re-exposing the column. Mirrors
-        `security.missing-column-binding`.
+        typo has to be reported rather than silently re-exposing the column.
         """
         with pytest.raises(GoldContractError) as excinfo:
             _with_exclusions(tmp_path, "dim_client.no_such_column")

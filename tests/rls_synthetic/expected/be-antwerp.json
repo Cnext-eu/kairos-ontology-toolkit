@@ -1,0 +1,54 @@
+{
+  "entitlements": {
+    "entitlement_CityPermissions": [
+      [
+        "oid-bea",
+        "Antwerp"
+      ]
+    ],
+    "entitlement_CountryPermissions": [
+      [
+        "oid-bea",
+        "BE"
+      ],
+      [
+        "oid-bea",
+        "NL"
+      ]
+    ]
+  },
+  "object_id": "oid-bea",
+  "persona": "be-antwerp",
+  "tables": {
+    "dim_client": [
+      "C005",
+      "C016",
+      "C020",
+      "C028",
+      "C035"
+    ],
+    "dim_country": [
+      "BE",
+      "NL",
+      "be"
+    ],
+    "fact_exchange_rate": [
+      "GBP|2026-01-01",
+      "GBP|2026-01-02",
+      "USD|2026-01-01",
+      "USD|2026-01-02"
+    ],
+    "fact_invoice": [
+      "I0005",
+      "I0006",
+      "I0022",
+      "I0029",
+      "I0030",
+      "I0031",
+      "I0042",
+      "I0043",
+      "I0044"
+    ]
+  },
+  "upn": "bea@example.test"
+}

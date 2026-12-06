@@ -1,0 +1,302 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Cnext.eu
+"""DD-263 coverage: every entitlement filter reaches every table it must secure.
+
+Built from spec objects directly: coverage is a whole-product check, and these cases
+(an unreached fact, an inactive-only path, a protected dimension) are about the graph,
+not about how a hub authored it.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from kairos_ontology.core.projections.dbt.gold_security.security_coverage import (
+    check_security_coverage,
+)
+from kairos_ontology.core.projections.dbt.gold_specs import (
+    GoldContractError,
+    GoldEntitlementTableSpec,
+    GoldEntitlementTargetSpec,
+    GoldMeasureSpec,
+    GoldRelationshipSpec,
+    GoldSecuritySpec,
+)
+from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole, MeasureLifecycle
+from tests.rls_synthetic.fixtures import table_spec
+
+
+def _edge(many: str, one: str, *, active: bool = True, column: str = "") -> GoldRelationshipSpec:
+    key = column or f"{one}_sk"
+    return GoldRelationshipSpec(
+        name=f"{many}.{key}",
+        source_table=many,
+        source_column=key,
+        target_table=one,
+        target_column=f"{one}_sk",
+        cardinality="many-to-one",
+        version_binding=None,
+        is_active=active,
+    )
+
+
+def _entitlement(name: str, *targets: tuple[str, tuple[str, ...]]) -> GoldEntitlementTableSpec:
+    return GoldEntitlementTableSpec(
+        model_name=f"entitlement_{name}",
+        schema="permissions",
+        table_name=name,
+        user_column="user_reference",
+        key_column="key_reference",
+        key_tmdl_type="string",
+        targets=tuple(
+            GoldEntitlementTargetSpec(table_name=table, columns=columns)
+            for table, columns in targets
+        ),
+    )
+
+
+def _security(
+    *entitlements: GoldEntitlementTableSpec,
+    protected: tuple[str, ...] = (),
+) -> GoldSecuritySpec:
+    return GoldSecuritySpec(
+        resource_uri="urn:test#Security",
+        identity_expression="objectId",
+        entitlement_tables=entitlements,
+        protected_tables=protected,
+    )
+
+
+def _measure(expression: str) -> GoldMeasureSpec:
+    return GoldMeasureSpec(
+        resource_uri="urn:test#m",
+        measure_id="m",
+        definition="",
+        expression=expression,
+        lifecycle=MeasureLifecycle.APPROVED,
+        home_table="fact_job",
+        column_dependencies=(),
+        measure_dependencies=(),
+        data_type="int64",
+        format_string="0",
+        folder="",
+        owner_role="",
+        tests=(),
+        evidence=(),
+        emitted=True,
+    )
+
+
+FACT = table_spec("fact_job", GoldTableRole.FACT)
+SHIPMENT = table_spec("fact_shipment", GoldTableRole.FACT)
+BRIDGE = table_spec("bridge_job_party", GoldTableRole.BRIDGE)
+CUSTOMER = table_spec("dim_customer", GoldTableRole.DIMENSION)
+COUNTRY = table_spec("dim_country", GoldTableRole.DIMENSION)
+TABLES = (FACT, SHIPMENT, CUSTOMER, COUNTRY)
+# job -> customer, shipment -> job: a filter on the job reaches the shipment.
+EDGES = (_edge("fact_job", "dim_customer"), _edge("fact_shipment", "fact_job"))
+
+
+def test_filter_on_the_fact_reaches_the_fact_below_it():
+    security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
+    assert check_security_coverage(security, TABLES, EDGES, ()) == ()
+
+
+def test_filter_on_a_dimension_reaches_its_facts():
+    security = _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",))))
+    assert check_security_coverage(security, TABLES, EDGES, ()) == ()
+
+
+def test_unreached_fact_fails():
+    security = _security(_entitlement("CustomerPermissions", ("fact_shipment", ("code",))))
+    with pytest.raises(GoldContractError, match="security.uncovered-table") as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    # The filter flows one -> many only: from the shipment it never reaches the job.
+    assert "'fact_job'" in str(caught.value)
+
+
+def test_every_entitlement_table_must_reach_every_fact():
+    security = _security(
+        _entitlement("CustomerPermissions", ("fact_job", ("client_code",))),
+        _entitlement("CountryPermissions", ("dim_country", ("code",))),
+    )
+    with pytest.raises(GoldContractError, match="security.uncovered-table") as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    assert "CountryPermissions" in str(caught.value)
+
+
+def test_inactive_relationship_does_not_count():
+    edges = (_edge("fact_job", "dim_customer", active=False), EDGES[1])
+    security = _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",))))
+    with pytest.raises(GoldContractError, match="security.uncovered-table"):
+        check_security_coverage(security, TABLES, edges, ())
+
+
+def test_bridge_must_be_reached():
+    tables = TABLES + (BRIDGE,)
+    security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
+    with pytest.raises(GoldContractError, match="security.uncovered-table") as caught:
+        check_security_coverage(security, tables, EDGES, ())
+    assert "bridge 'bridge_job_party'" in str(caught.value)
+    reached = EDGES + (_edge("bridge_job_party", "fact_job"),)
+    assert check_security_coverage(security, tables, reached, ()) == ()
+
+
+def test_dimensions_are_public_unless_protected():
+    security = _security(
+        _entitlement("CustomerPermissions", ("fact_job", ("client_code",))),
+        protected=("dim_customer",),
+    )
+    with pytest.raises(GoldContractError, match="protected dimension 'dim_customer'"):
+        check_security_coverage(security, TABLES, EDGES, ())
+
+
+def test_protected_dimension_filtering_an_or_target_conflicts():
+    security = _security(
+        _entitlement("CustomerPermissions", ("fact_job", ("client_code", "controlling_code"))),
+        _entitlement("CustomerDim", ("dim_customer", ("code",))),
+        protected=("dim_customer",),
+    )
+    with pytest.raises(GoldContractError, match="security.protected-dimension-conflict"):
+        check_security_coverage(security, TABLES, EDGES, ())
+
+
+def test_userelationship_against_a_secured_table_fails():
+    edges = EDGES + (_edge("fact_job", "dim_customer", active=False, column="billed_sk"),)
+    security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
+    measure = _measure(
+        "CALCULATE ( COUNTROWS ( fact_job ), "
+        "USERELATIONSHIP ( fact_job[billed_sk], dim_customer[dim_customer_sk] ) )"
+    )
+    with pytest.raises(GoldContractError, match="security.userelationship-conflict"):
+        check_security_coverage(security, TABLES, edges, (measure,))
+
+
+def test_userelationship_between_public_tables_is_allowed():
+    tables = TABLES + (table_spec("dim_date", GoldTableRole.DIMENSION),)
+    edges = EDGES + (
+        _edge("dim_country", "dim_date", column="d1"),
+        _edge("dim_country", "dim_date", active=False, column="d2"),
+    )
+    security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
+    measure = _measure(
+        "CALCULATE ( 1, USERELATIONSHIP ( dim_country[d2], dim_date[dim_date_sk] ) )"
+    )
+    assert check_security_coverage(security, tables, edges, (measure,)) == ()
+
+
+def test_protected_dimension_needs_only_one_entitlement_table():
+    security = _security(
+        _entitlement("CustomerPermissions", ("dim_customer", ("code",))),
+        _entitlement("JobPermissions", ("fact_job", ("job_code",))),
+        protected=("dim_customer",),
+    )
+    assert check_security_coverage(security, TABLES, EDGES, ()) == ()
+
+
+def _with_public(security: GoldSecuritySpec, *names: str) -> GoldSecuritySpec:
+    from dataclasses import replace
+
+    return replace(security, public_tables=tuple((name, "no customer data") for name in names))
+
+
+def test_a_public_fact_is_exempt_from_coverage():
+    tables = TABLES + (table_spec("fact_exchange_rate", GoldTableRole.FACT),)
+    security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))
+    with pytest.raises(GoldContractError, match="'fact_exchange_rate'") as caught:
+        check_security_coverage(security, tables, EDGES, ())
+    assert "securityPublicTable" in str(caught.value)  # the message names the way out
+    assert (
+        check_security_coverage(_with_public(security, "fact_exchange_rate"), tables, EDGES, ())
+        == ()
+    )
+
+
+def test_public_exemption_does_not_cover_other_facts():
+    security = _with_public(
+        _security(_entitlement("CustomerPermissions", ("fact_shipment", ("code",)))),
+        "fact_exchange_rate",
+    )
+    with pytest.raises(GoldContractError, match="'fact_job'"):
+        check_security_coverage(security, TABLES, EDGES, ())
+
+
+def _public_source(*values: tuple[str, str]):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(public_tables=values, resource_uri="urn:test#Security")
+
+
+def test_shape_public_rejects_a_dimension_and_a_targeted_fact():
+    from kairos_ontology.core.projections.dbt.gold_security.security_shape import _shape_public
+
+    aliases = {table.name.casefold(): table for table in TABLES}
+    entitlements = (_entitlement("CustomerPermissions", ("fact_job", ("client_code",))),)
+    findings: list = []
+    source = _public_source(
+        ("dim_customer", "x"), ("fact_job", "x"), ("fact_nowhere", "x"), ("fact_shipment", "rates")
+    )
+    assert _shape_public(source, aliases, entitlements, findings) == (("fact_shipment", "rates"),)
+    # Every bad value is reported, not only the first (#1178 review 4).
+    messages = [str(item) for item in findings]
+    assert len(messages) == 3, messages
+    assert "is a dimension" in messages[0]
+    assert "filtered or public, not both" in messages[1]
+    assert "names no Gold table" in messages[2]
+
+
+# --- #1178 review 4/5: every hole, each with the nearest reached table and the broken edge
+
+
+def test_a_wrong_way_edge_is_named_with_the_nearest_reached_table():
+    security = _security(_entitlement("CustomerPermissions", ("fact_shipment", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    message = str(caught.value)
+    assert "The filter reaches 'fact_shipment' (path fact_shipment -> fact_job)" in message
+    assert "fact_shipment.fact_job_sk -> fact_job.fact_job_sk points the wrong way" in message
+
+
+def test_an_inactive_edge_is_named_as_the_break():
+    edges = (_edge("fact_job", "dim_customer", active=False), EDGES[1])
+    security = _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, edges, ())
+    assert "fact_job.dim_customer_sk -> dim_customer.dim_customer_sk is inactive" in str(
+        caught.value
+    )
+
+
+def test_a_table_with_no_relationship_at_all_says_so():
+    security = _security(_entitlement("CountryPermissions", ("dim_country", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    assert "No relationship, in either direction, connects it" in str(caught.value)
+
+
+def test_every_uncovered_table_is_reported_at_once():
+    security = _security(_entitlement("CountryPermissions", ("dim_country", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    uncovered = [item for item in caught.value.findings if item.code == "security.uncovered-table"]
+    assert sorted(item.resource_uri for item in uncovered) == [
+        "urn:test#fact_job",
+        "urn:test#fact_shipment",
+    ]
+
+
+def test_coverage_paths_record_how_each_fact_is_reached():
+    from dataclasses import replace
+
+    from kairos_ontology.core.projections.dbt.gold_security.security_coverage import (
+        coverage_paths,
+    )
+
+    security = replace(
+        _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",)))),
+        public_tables=(("fact_shipment", "rates"),),
+    )
+    assert coverage_paths(security, TABLES, EDGES) == (
+        ("fact_job", "entitlement_CustomerPermissions", ("dim_customer", "fact_job")),
+        ("fact_shipment", "entitlement_CustomerPermissions", ("public",)),
+    )

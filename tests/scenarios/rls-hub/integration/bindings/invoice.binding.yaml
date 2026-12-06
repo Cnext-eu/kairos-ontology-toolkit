@@ -1,0 +1,42 @@
+apiVersion: kairos.eu/v5
+kind: EntityBinding
+metadata:
+  name: erp-invoice
+  domain: sales
+source:
+  relation: erp.invoices
+target:
+  class: sales:Invoice
+grain:
+  columns: [invoice_id]
+identity:
+  strategy: source-natural
+  sourceKey: [invoice_id]
+load:
+  mode: full-refresh
+fields:
+  - property: sales:invoice_id
+    expression: invoice_id
+  - property: sales:invoice_client_id
+    expression: client_id
+  - property: sales:amount
+    expression: amount
+  - property: sales:invoice_date
+    expression: invoice_date
+relationships:
+  - property: sales:billedTo
+    target: sales:Client
+    join:
+      - local: client_id
+        foreign: client_id
+    cardinality: many-to-one
+    mode: non-temporal
+    # Orphan invoices (a client key no client has) load with no parent; Gold shows
+    # them on the blank row, which only a user seeing every client may see.
+    missingParent: "null"
+    ambiguousParent: error
+quality:
+  - kind: unique
+    columns: [invoice_id]
+  - kind: not-null
+    columns: [invoice_id]

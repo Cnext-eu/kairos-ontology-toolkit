@@ -1,0 +1,26 @@
+apiVersion: kairos.eu/v5
+kind: EntityBinding
+metadata:
+  name: erp-country
+  domain: sales
+source:
+  relation: erp.countries
+target:
+  class: sales:Country
+grain:
+  columns: [country_code]
+identity:
+  strategy: source-natural
+  sourceKey: [country_code]
+load:
+  mode: full-refresh
+fields:
+  - property: sales:country_code
+    expression: country_code
+  - property: sales:country_name
+    expression: country_name
+quality:
+  - kind: unique
+    columns: [country_code]
+  - kind: not-null
+    columns: [country_code]

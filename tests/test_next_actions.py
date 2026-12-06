@@ -324,7 +324,7 @@ def test_proposal_is_json_serializable_and_stable():
     first = json.dumps(payload, sort_keys=True)
     second = json.dumps(payload, sort_keys=True)
     assert first == second
-    assert '"schema_version": 10' in first
+    assert '"schema_version": 12' in first
 
 
 # ---------------------------------------------------------------------------
@@ -562,3 +562,21 @@ def test_every_emitted_action_kind_is_registered():
     assert emitted, "no _action call sites found — the scan is broken, not the registry"
     unregistered = sorted(emitted - set(ACTION_SKILLS))
     assert not unregistered, f"action kind(s) missing from ACTION_SKILLS: {unregistered}"
+
+
+def test_a_security_policy_makes_security_review_optional():
+    """DD-263: one hub-level action, only when ``model/security/`` holds a policy."""
+    without = propose_next_actions(_hub(domains=(_domain("party"),)))
+    assert "review-security" not in _kinds(without)
+
+    proposal = propose_next_actions(
+        _hub(
+            domains=(_domain("party"),),
+            security_policy_files=("model/security/sales.ttl",),
+        )
+    )
+    (action,) = [a for a in proposal.actions if a.kind == "review-security"]
+    assert action.status is ActionStatus.OPTIONAL
+    assert action.skill == "kairos-design-gold"
+    assert action.domain is None
+    assert "model/security/sales.ttl" in action.rationale

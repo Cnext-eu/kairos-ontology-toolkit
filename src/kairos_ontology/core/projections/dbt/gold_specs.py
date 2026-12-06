@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
 from typing import Protocol
 
 from .bpa_profile import BpaIgnore
@@ -25,7 +24,12 @@ from .policy_specs import (
 
 
 class GoldContractError(ValueError):
-    """An authored Gold product cannot be bound to actual Silver materialization."""
+    """An authored Gold product cannot be bound to actual Silver materialization.
+
+    ``findings`` holds every error a check collected before raising (DD-263: a product's
+    security findings are reported together, not one per run). For a single error it is
+    the error itself.
+    """
 
     def __init__(
         self,
@@ -34,17 +38,32 @@ class GoldContractError(ValueError):
         *,
         rule_id: str,
         resource_uri: str = "",
+        findings: tuple["GoldContractError", ...] = (),
     ) -> None:
         self.code = code
         self.rule_id = rule_id
         self.resource_uri = resource_uri
+        self.message = message
         self.blocking_rules = ((rule_id, message),)
+        self.findings = findings or (self,)
         super().__init__(f"{code}: {message}")
 
-
-class GoldSecurityKind(str, Enum):
-    RLS = "RLS"
-    OLS = "OLS"
+    @classmethod
+    def collected(cls, errors: "list[GoldContractError] | tuple[GoldContractError, ...]"):
+        """One error carrying every one of *errors*; the error itself when there is one."""
+        errors = tuple(item for error in errors for item in error.findings)
+        if len(errors) == 1:
+            return errors[0]
+        first = errors[0]
+        error = cls(
+            first.code,
+            f"{len(errors)} findings:\n" + "\n".join(f"  - {item}" for item in errors),
+            rule_id=first.rule_id,
+            resource_uri=first.resource_uri,
+            findings=errors,
+        )
+        error.blocking_rules = tuple(rule for item in errors for rule in item.blocking_rules)
+        return error
 
 
 class GoldProductLogicalSpec(Protocol):
@@ -289,25 +308,70 @@ class GoldCalendarSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class GoldSecurityBindingSpec:
-    table_name: str
-    column_name: str
-    role_name: str
-    kind: GoldSecurityKind
+class GoldSecuritySpec:
+    """A DD-263 policy resolved against one shaped Gold product."""
+
+    resource_uri: str
+    identity_expression: str
+    entitlement_tables: tuple["GoldEntitlementTableSpec", ...]
+    #: The one role the policy generates. Roles are unioned, so a second role would have
+    #: to carry every filter too and could never differ.
+    role: str = "Reader"
+    #: The ``model/security/`` file that declares the policy.
+    source_path: str = ""
+    positive_tests: tuple[str, ...] = ()
+    negative_tests: tuple[str, ...] = ()
+    test_evidence: tuple[str, ...] = ()
+    wildcard: str = "*"
+    #: Dimensions the policy secures too (``securityProtectedTable``), as model names.
+    protected_tables: tuple[str, ...] = ()
+    #: Facts and bridges exempt from coverage (``securityPublicTable``), as
+    #: ``(model name, reason)``.
+    public_tables: tuple[tuple[str, str], ...] = ()
+    #: How each fact and bridge is reached, for review: ``(table, entitlement model name,
+    #: path)``, the path being the model tables from a target to the table, or
+    #: ``("public",)`` for a ``securityPublicTable``.
+    coverage: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class GoldSecuritySpec:
-    resource_uri: str
-    entitlement_source: str
-    identity_mapping: str
-    roles: tuple[str, ...]
-    filter_direction: str
-    bindings: tuple[GoldSecurityBindingSpec, ...]
-    positive_tests: tuple[str, ...]
-    negative_tests: tuple[str, ...]
-    test_evidence: tuple[str, ...]
-    fail_closed: bool
+class GoldEntitlementLookupSpec:
+    """A lookup through a Gold table, resolved against the shaped model (DD-263)."""
+
+    table_name: str
+    key_column: str
+    return_column: str
+    condition_column: str = ""
+    condition_values: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GoldEntitlementTargetSpec:
+    """One resolved target: the model table it filters and the columns it matches (ORed)."""
+
+    table_name: str
+    columns: tuple[str, ...]
+    lookup: GoldEntitlementLookupSpec | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class GoldEntitlementTableSpec:
+    """An entitlement table as the semantic model carries it: hidden, no relationships.
+
+    ``model_name`` is the model table's name; ``schema``/``table_name`` locate the
+    warehouse table the access-management application writes (DD-263).
+    """
+
+    model_name: str
+    schema: str
+    table_name: str
+    user_column: str
+    key_column: str
+    #: The TMDL data type of the key column: ``string`` or ``int64``.
+    key_tmdl_type: str
+    targets: tuple[GoldEntitlementTargetSpec, ...]
+    #: The key value granting every row, or empty when this table has none.
+    wildcard: str = ""
 
 
 @dataclass(frozen=True, slots=True)

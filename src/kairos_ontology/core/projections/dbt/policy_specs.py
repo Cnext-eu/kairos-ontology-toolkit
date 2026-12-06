@@ -938,17 +938,62 @@ class CalendarFact:
 
 
 @dataclass(frozen=True, slots=True)
-class SecurityFact:
+class EntitlementTargetFact:
+    """One ``kairos-ext:EntitlementTarget``: where an entitlement table filters (DD-263).
+
+    ``sort_key`` orders targets deterministically: a target is usually a blank node,
+    whose identifier changes on every parse, so it can never be the sort key.
+    """
+
     resource_uri: str
-    entitlement_source: AuthoredValuesFact
-    identity_mapping: AuthoredValuesFact
-    role_policies: AuthoredValuesFact
-    filter_direction: AuthoredValuesFact
-    bindings: AuthoredValuesFact
-    positive_tests: AuthoredValuesFact
-    negative_tests: AuthoredValuesFact
-    test_evidence: AuthoredValuesFact
-    fail_closed: AuthoredValuesFact
+    sort_key: str
+    columns: AuthoredValuesFact
+    lookup_table: AuthoredValuesFact
+    lookup_key_column: AuthoredValuesFact
+    lookup_return_column: AuthoredValuesFact
+    lookup_condition_column: AuthoredValuesFact
+    lookup_condition_values: AuthoredValuesFact
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementTableFact:
+    """One ``kairos-ext:EntitlementTable``: a warehouse table of user grants (DD-263)."""
+
+    resource_uri: str
+    sort_key: str
+    schema: AuthoredValuesFact
+    table_name: AuthoredValuesFact
+    user_column: AuthoredValuesFact
+    key_column: AuthoredValuesFact
+    key_type: AuthoredValuesFact
+    targets: tuple[EntitlementTargetFact, ...]
+    #: A table-level ``entitlementWildcard``; the only wildcard an integer key can have.
+    wildcard: AuthoredValuesFact | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SecurityFact:
+    """One ``kairos-ext:SecurityPolicy`` read from ``model/security/`` (DD-263)."""
+
+    resource_uri: str
+    role_policies: AuthoredValuesFact | None = None
+    positive_tests: AuthoredValuesFact | None = None
+    negative_tests: AuthoredValuesFact | None = None
+    test_evidence: AuthoredValuesFact | None = None
+    fail_closed: AuthoredValuesFact | None = None
+    #: ``kairos-ext:securesProduct``: the Gold product the policy secures.
+    products: AuthoredValuesFact | None = None
+    #: The ``model/security/`` file that declares the policy, for diagnostics.
+    source_path: str = ""
+    identity_expression: AuthoredValuesFact | None = None
+    wildcard: AuthoredValuesFact | None = None
+    entitlement_tables: tuple[EntitlementTableFact, ...] = ()
+    protected_tables: AuthoredValuesFact | None = None
+    public_tables: AuthoredValuesFact | None = None
+    #: Local names of the retired DD-113 placeholder terms authored on the policy
+    #: (``entitlementSource``, ``identityMapping``, ``filterDirection``,
+    #: ``securityBinding``); any of them is refused.
+    retired_terms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -958,11 +1003,9 @@ class GoldProductFact:
     schema: AuthoredValuesFact | None
     measure_refs: AuthoredValuesFact | None
     calendar_refs: AuthoredValuesFact | None
-    security_refs: AuthoredValuesFact | None
     tables: tuple[GoldTablePolicyFact, ...]
     measures: tuple[MeasureFact, ...]
     calendars: tuple[CalendarFact, ...]
-    security_policies: tuple[SecurityFact, ...]
     #: ``kairos-ext:goldExcludeColumn`` values, each ``"Table.column"`` (#703).
     excluded_columns: AuthoredValuesFact | None = None
     #: ``kairos-ext:goldHideColumn`` values, each ``"Table.column"`` (#744).
@@ -988,6 +1031,10 @@ class GoldProductFact:
     #: ``kairos-ext:calculationGroup`` links and every authored group (#1113).
     calculation_group_refs: AuthoredValuesFact | None = None
     calculation_groups: tuple[CalculationGroupFact, ...] = ()
+    #: Security authored in a domain file: the security terms found in
+    #: ``<domain>-gold-ext.ttl``, plus ``<domain>-security-ext.ttl`` when that file exists.
+    #: Security is read only from ``model/security/`` (DD-263), so any of them is refused.
+    misplaced_security: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1109,18 +1156,78 @@ class CalendarProfileSpec:
         return self.approval_status.value == "approved"
 
 
+class IdentityExpression(str, Enum):
+    """How a dynamic RLS filter identifies the signed-in user (DD-263).
+
+    A closed list, never free DAX: ``USEROBJECTID()`` under an embed token is not yet
+    verified, so the author chooses explicitly whether to rely on it.
+    """
+
+    UPN = "upn"
+    OBJECT_ID = "objectId"
+    UPN_OR_OBJECT_ID = "upnOrObjectId"
+
+
+class EntitlementKeyType(str, Enum):
+    """The data type of an entitlement table's key column (DD-263)."""
+
+    STRING = "string"
+    INTEGER = "integer"
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementLookupSpec:
+    """A filter that reaches the target column through another Gold table (DD-263)."""
+
+    table: str
+    key_column: str
+    return_column: str
+    condition_column: str = ""
+    condition_values: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementTargetSpec:
+    """Where one entitlement table filters: ``"Table.column"`` values, ORed (DD-263)."""
+
+    columns: tuple[str, ...]
+    lookup: EntitlementLookupSpec | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EntitlementTableSpec:
+    """A normalized ``kairos-ext:EntitlementTable`` (DD-263)."""
+
+    resource_uri: str
+    schema: str
+    table_name: str
+    user_column: str
+    key_column: str
+    key_type: EntitlementKeyType
+    targets: tuple[EntitlementTargetSpec, ...]
+    #: The effective wildcard of this table: its own ``entitlementWildcard``, else the
+    #: policy's for a string key. Empty when the table has none (an integer key without
+    #: its own integer wildcard).
+    wildcard: str = ""
+
+
 @dataclass(frozen=True, slots=True)
 class SecurityPolicySpec:
+    """A normalized DD-263 policy for one Gold product: row filters from entitlement tables."""
+
     resource_uri: str
-    entitlement_source: EffectiveValue[str]
-    identity_mapping: EffectiveValue[str]
-    role_policies: EffectiveValue[tuple[str, ...]]
-    filter_direction: EffectiveValue[str]
-    bindings: EffectiveValue[tuple[str, ...]]
-    positive_tests: EffectiveValue[tuple[str, ...]]
-    negative_tests: EffectiveValue[tuple[str, ...]]
-    test_evidence: EffectiveValue[tuple[str, ...]]
-    fail_closed: EffectiveValue[bool]
+    product: str
+    role: str
+    identity_expression: IdentityExpression
+    entitlement_tables: tuple[EntitlementTableSpec, ...]
+    positive_tests: tuple[str, ...] = ()
+    negative_tests: tuple[str, ...] = ()
+    test_evidence: tuple[str, ...] = ()
+    source_path: str = ""
+    wildcard: str = "*"
+    protected_tables: tuple[str, ...] = ()
+    #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
+    public_tables: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1156,7 +1263,6 @@ class GoldProductSpec:
     tables: tuple[GoldTablePolicySpec, ...]
     measures: tuple[MeasureSpec, ...]
     calendar: CalendarProfileSpec | None
-    security: SecurityPolicySpec | None
     perspectives: tuple[PerspectiveSpec, ...]
     #: ``kairos-ext:goldExcludeColumn`` values, each ``"Table.column"`` (#703). Carried
     #: verbatim: the emitted column set they are checked against only exists once the

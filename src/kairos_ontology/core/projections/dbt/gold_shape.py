@@ -15,6 +15,8 @@ from .gold_shape_checks import _USERELATIONSHIP, check_model_shape
 from .gold_materialize import _TMDL_TYPES
 from .calendar_columns import CALENDAR_COLUMN_NAMES, CALENDAR_DATE_TABLE_KEY
 from ..uri_utils import camel_to_snake
+from .gold_security.security_coverage import check_security_coverage, coverage_paths
+from .gold_security.security_shape import shape_security
 from .gold_specs import (
     DimensionalGoldSpec,
     GoldCalculationGroupSpec,
@@ -28,9 +30,6 @@ from .gold_specs import (
     GoldParameterSpec,
     GoldProductLogicalSpec,
     GoldRelationshipSpec,
-    GoldSecurityBindingSpec,
-    GoldSecurityKind,
-    GoldSecuritySpec,
     GoldTableSpec,
 )
 from .policy_specs import (
@@ -43,6 +42,7 @@ from .policy_specs import (
     MeasureLifecycle,
     MedallionPolicySpec,
     ParameterKind,
+    SecurityPolicySpec,
     ScdType,
     SilverColumnRole,
 )
@@ -75,11 +75,6 @@ class GoldDomainInput:
 
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-_SECURITY_BINDING = re.compile(
-    r"^(?P<table>[A-Za-z_][A-Za-z0-9_]*)\."
-    r"(?P<column>[A-Za-z_][A-Za-z0-9_]*)="
-    r"(?P<role>[A-Za-z_][A-Za-z0-9_]*):(?P<kind>RLS|OLS)$"
-)
 _CALENDAR_ROLE = re.compile(
     r"^(?P<role>[A-Za-z_][A-Za-z0-9_]*)="
     r"(?P<table>[A-Za-z_][A-Za-z0-9_]*)\."
@@ -1249,74 +1244,6 @@ def _check_authored_columns(
             rule_id=rule_id,
             resource_uri=ontology_uri,
         )
-
-
-def _shape_security(
-    policy: MedallionPolicySpec,
-    tables: tuple[GoldTableSpec, ...],
-) -> GoldSecuritySpec | None:
-    source = policy.gold.security
-    if source is None:
-        return None
-    aliases = _table_aliases(tables)
-    roles = frozenset(source.role_policies.value)
-    bindings: list[GoldSecurityBindingSpec] = []
-    for value in source.bindings.value:
-        match = _SECURITY_BINDING.fullmatch(value)
-        if match is None:
-            _fail(
-                "security.invalid-binding",
-                (f"securityBinding {value!r} must use Table.column=Role:RLS|OLS"),
-                rule_id="DD-113-security",
-                resource_uri=source.resource_uri,
-            )
-        role = match.group("role")
-        if role not in roles:
-            _fail(
-                "security.unknown-role",
-                f"security binding references undeclared role {role!r}",
-                rule_id="DD-113-security",
-                resource_uri=source.resource_uri,
-            )
-        table = aliases.get(match.group("table").casefold())
-        column_name = match.group("column")
-        if table is None or not any(column.name == column_name for column in table.columns):
-            _fail(
-                "security.missing-column-binding",
-                f"security binding {value!r} does not bind an emitted Gold column",
-                rule_id="DD-113-security",
-                resource_uri=source.resource_uri,
-            )
-        bindings.append(
-            GoldSecurityBindingSpec(
-                table_name=table.name,
-                column_name=column_name,
-                role_name=role,
-                kind=GoldSecurityKind(match.group("kind")),
-            )
-        )
-    return GoldSecuritySpec(
-        resource_uri=source.resource_uri,
-        entitlement_source=source.entitlement_source.value,
-        identity_mapping=source.identity_mapping.value,
-        roles=tuple(sorted(roles)),
-        filter_direction=source.filter_direction.value,
-        bindings=tuple(
-            sorted(
-                bindings,
-                key=lambda item: (
-                    item.role_name,
-                    item.kind.value,
-                    item.table_name,
-                    item.column_name,
-                ),
-            )
-        ),
-        positive_tests=source.positive_tests.value,
-        negative_tests=source.negative_tests.value,
-        test_evidence=source.test_evidence.value,
-        fail_closed=source.fail_closed.value,
-    )
 
 
 def _typed_foreign_key_column(
@@ -2717,15 +2644,6 @@ def _shape_dimensional_product(
     # Again with the directions just decided: an edge that filters both ways reaches
     # further, so it can make a route ambiguous that was not before (#1012).
     relationships = _resolve_ambiguous_paths(relationships, declared_primary)
-    security_owner = _sole(
-        members,
-        lambda member: member.policy.gold.security,
-        code="gold.product-security-unsupported",
-        what="security policy",
-    )
-    security = (
-        _shape_security(security_owner.policy, ordered) if security_owner is not None else None
-    )
 
     base_parameters = _product_parameters(members)
     parameter_map = {item.parameter_id.casefold(): item for item in base_parameters}
@@ -2855,7 +2773,7 @@ def _shape_dimensional_product(
         relationships=relationships,
         measures=ordered_measures,
         calendar=calendar,
-        security=security,
+        security=None,
         perspectives=tuple(sorted(perspectives)),
         silver_registry_names=tuple(sorted(set(registry_names))),
         silver_registry_columns=tuple(sorted(set(registry_columns))),
@@ -3011,3 +2929,26 @@ def shape_gold_products(
             rule_id="DD-112-profile",
         )
     return _shape_dimensional_product(members, product_name)
+
+
+def with_security(spec: DimensionalGoldSpec, policy: SecurityPolicySpec) -> DimensionalGoldSpec:
+    """Apply a product's security policy to the shaped product (DD-263).
+
+    Security is authored per product in ``model/security/``, so it is applied here, once
+    the product is whole: every table a policy names is known, and coverage is judged on
+    the relationships the product actually has. An unreached fact blocks, because it
+    would be visible to every user of the role.
+    """
+    security = shape_security(policy, spec.tables, _table_aliases(spec.tables))
+    advisories = check_security_coverage(
+        security, spec.tables, spec.relationships, spec.measures
+    )
+    security = replace(
+        security, coverage=coverage_paths(security, spec.tables, spec.relationships)
+    )
+    return replace(
+        spec,
+        security=security,
+        advisories=spec.advisories
+        + tuple((item.code, item.message, item.resource_uri) for item in advisories),
+    )

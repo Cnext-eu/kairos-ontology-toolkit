@@ -55,4 +55,6 @@ until a value is present, and `tests/test_gold_column_exclusion.py` pins that.
 
 This is a projection boundary, not access control. A column excluded here is absent from the Gold
 model entirely, so there is nothing for a role to be granted later — that remains
-`kairos-ext:securityPolicy`'s job, and the vocabulary comment says so.
+`kairos-ext:securityPolicy`'s job, and the vocabulary comment says so. (DD-263 later retired
+that placeholder; row-level security is a per-product policy in `model/security/`, and there
+is no per-role column hiding.)

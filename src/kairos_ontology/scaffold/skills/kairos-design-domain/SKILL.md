@@ -762,6 +762,10 @@ diff review, and ontology integrity still apply.
   `explain-term` instead — a `.ttl` carries only its own triples; the parents, inherited properties and inverse relations live in the modules it `owl:imports`, and only the CLI resolves that closure.
 - Declaring a local property without a `find-term` lookup, or minting one under a
   reference-model or sibling-domain namespace (DD-248).
+- Collapsing role-specific relationships (`hasClient`, `hasShipper`) into one generic
+  `hasParty` when access or reporting depends on the role: row-level security filters
+  role-specific Gold columns (DD-263). Modelling entitlements or users as classes:
+  entitlement tables are dataplatform data, not ontology.
 
 ## Related skills
 

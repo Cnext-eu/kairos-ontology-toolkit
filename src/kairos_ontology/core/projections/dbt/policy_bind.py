@@ -23,10 +23,14 @@ from .policy_specs import (
     MeasureFact,
     MedallionPolicyFacts,
     ParameterFact,
-    SecurityFact,
 )
-
-EXT = Namespace("https://kairos.cnext.eu/ext#")
+from .gold_security.security_bind import (
+    bind_security,
+    misplaced_security_terms,
+    retired_links,
+)
+from .gold_security.security_normalize import ProductSecurity, normalize_product_policies
+from .policy_rdf import EXT, _required, _subjects_of_type, _values
 
 
 class DataQualityRuleBindingError(ValueError):
@@ -35,23 +39,6 @@ class DataQualityRuleBindingError(ValueError):
     def __init__(self, resource_uri: str, message: str) -> None:
         self.resource_uri = resource_uri
         super().__init__(message)
-
-
-def _values(
-    graph: Graph,
-    subject: URIRef,
-    predicate: URIRef,
-    *,
-    required_slot: bool = False,
-) -> AuthoredValuesFact | None:
-    values = tuple(sorted({str(value) for value in graph.objects(subject, predicate)}))
-    if not values and not required_slot:
-        return None
-    return AuthoredValuesFact(
-        resource_uri=str(subject),
-        predicate_uri=str(predicate),
-        values=values,
-    )
 
 
 def _product_values(
@@ -88,12 +75,6 @@ def _extension_ontologies(extension: Graph, domain: URIRef) -> tuple[URIRef, ...
     )
 
 
-def _required(graph: Graph, subject: URIRef, predicate: URIRef) -> AuthoredValuesFact:
-    value = _values(graph, subject, predicate, required_slot=True)
-    assert value is not None
-    return value
-
-
 def _ordered_required(
     graph: Graph,
     subject: URIRef,
@@ -116,19 +97,6 @@ def _ordered_required(
         predicate_uri=str(predicate),
         values=values,
         ordered=ordered,
-    )
-
-
-def _subjects_of_type(graph: Graph, class_uri: URIRef) -> tuple[URIRef, ...]:
-    return tuple(
-        URIRef(value)
-        for value in sorted(
-            {
-                str(subject)
-                for subject in graph.subjects(RDF.type, class_uri)
-                if isinstance(subject, URIRef)
-            }
-        )
     )
 
 
@@ -292,24 +260,6 @@ def _calendars(graph: Graph) -> tuple[CalendarFact, ...]:
     )
 
 
-def _security(graph: Graph) -> tuple[SecurityFact, ...]:
-    return tuple(
-        SecurityFact(
-            resource_uri=str(resource),
-            entitlement_source=_required(graph, resource, EXT.entitlementSource),
-            identity_mapping=_required(graph, resource, EXT.identityMapping),
-            role_policies=_required(graph, resource, EXT.rolePolicy),
-            filter_direction=_required(graph, resource, EXT.filterDirection),
-            bindings=_required(graph, resource, EXT.securityBinding),
-            positive_tests=_required(graph, resource, EXT.positiveSecurityTest),
-            negative_tests=_required(graph, resource, EXT.negativeSecurityTest),
-            test_evidence=_required(graph, resource, EXT.securityTestEvidence),
-            fail_closed=_required(graph, resource, EXT.failClosed),
-        )
-        for resource in _subjects_of_type(graph, EXT.SecurityPolicy)
-    )
-
-
 def _adapter_support(
     graph: Graph,
     namespace: Namespace,
@@ -408,6 +358,39 @@ def _data_quality_rules(
     return tuple(sorted(rules, key=lambda rule: rule.resource_uri))
 
 
+def load_product_security(folder: Path) -> ProductSecurity:
+    """Every Gold product's security policy, from ``model/security/*.ttl`` (DD-263).
+
+    The files are read as one graph, so a policy can link an ``EntitlementTable`` declared
+    in another file. Every policy is normalized, so each authoring error is reported, not
+    only the first; a missing folder means no product has a policy.
+    """
+    files = sorted(folder.glob("*.ttl")) if folder.is_dir() else []
+    graph = Graph()
+    sources: dict[str, str] = {}
+    retired: list[tuple[str, str]] = []
+    for path in files:
+        own = Graph().parse(path, format="turtle")
+        graph += own
+        for policy in _subjects_of_type(own, EXT.SecurityPolicy):
+            sources.setdefault(str(policy), str(path))
+        links = retired_links(own)
+        if links:
+            retired.append((str(path), ", ".join(links)))
+    return normalize_product_policies(bind_security(graph, sources), retired=tuple(retired))
+
+
+def _security_extension_beside(gold_extension: str | None) -> Path | None:
+    """A stale ``<domain>-security-ext.ttl`` next to ``<domain>-gold-ext.ttl``."""
+    if not gold_extension:
+        return None
+    path = Path(gold_extension)
+    if not path.name.endswith("-gold-ext.ttl"):
+        return None
+    beside = path.with_name(path.name.removesuffix("-gold-ext.ttl") + "-security-ext.ttl")
+    return beside if beside.is_file() else None
+
+
 def bind_policy_facts(
     graph: Graph,
     *,
@@ -415,17 +398,25 @@ def bind_policy_facts(
     gold_extension: str | None,
     dq_entity_uris: frozenset[str] | None = None,
 ) -> MedallionPolicyFacts:
-    """Read retained extension authoring and emit graph-free immutable facts."""
+    """Read retained extension authoring and emit graph-free immutable facts.
+
+    Security is authored per product in ``model/security/`` (DD-263) and read by
+    :func:`load_product_security`. Security left in a domain file is not read; it is
+    reported in ``gold.misplaced_security`` so normalization refuses it.
+    """
     policy_graph = Graph()
     policy_graph += graph
     ontology = URIRef(ontology_uri)
     subjects: tuple[URIRef, ...] = (ontology,)
-    if gold_extension:
-        path = Path(gold_extension)
-        if path.is_file():
-            extension = Graph().parse(path, format="turtle")
-            policy_graph += extension
-            subjects += _extension_ontologies(extension, ontology)
+    misplaced: tuple[str, ...] = ()
+    if gold_extension and Path(gold_extension).is_file():
+        extension = Graph().parse(Path(gold_extension), format="turtle")
+        policy_graph += extension
+        subjects += _extension_ontologies(extension, ontology)
+        misplaced = misplaced_security_terms(extension)
+    stale = _security_extension_beside(gold_extension)
+    if stale is not None:
+        misplaced = tuple(sorted({*misplaced, stale.name}))
 
     def product(predicate: URIRef) -> AuthoredValuesFact | None:
         return _product_values(policy_graph, subjects, predicate)
@@ -436,11 +427,9 @@ def bind_policy_facts(
         schema=product(EXT.goldSchema),
         measure_refs=product(EXT.measure),
         calendar_refs=product(EXT.calendarProfile),
-        security_refs=product(EXT.securityPolicy),
         tables=_gold_tables(policy_graph),
         measures=_measures(policy_graph),
         calendars=_calendars(policy_graph),
-        security_policies=_security(policy_graph),
         excluded_columns=product(EXT.goldExcludeColumn),
         hidden_columns=product(EXT.goldHideColumn),
         primary_relationships=product(EXT.goldPrimaryRelationship),
@@ -452,6 +441,7 @@ def bind_policy_facts(
         parameters=_parameters(policy_graph),
         calculation_group_refs=product(EXT.calculationGroup),
         calculation_groups=_calculation_groups(policy_graph),
+        misplaced_security=misplaced,
     )
     return MedallionPolicyFacts(
         ontology_uri=ontology_uri,

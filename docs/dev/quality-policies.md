@@ -344,15 +344,59 @@ Produces `MeasureSpec`.
 - Plus `weekPattern`, `locale`, `holidaySource`, `timeZone`, `periodClosure`, and
   `rolePlayingDates`. Produces `CalendarProfileSpec`.
 
-### 4.4 Security RLS/OLS — DD-113
+### 4.4 Row-level security — DD-263
 
-`_normalize_security` validates row-/object-level security:
+Security is authored per Gold product and read only from `model/security/*.ttl`
+(`policy_bind.load_product_security`). Every policy of the hub is normalized, and each one's
+errors are reported, not only the first. `normalize_security` validates a policy:
 
-- **`failClosed` must be true** (`security.not-fail-closed`) — a permissive security policy is
-  rejected outright.
-- Positive **and** negative test evidence is required (`security.test-evidence-missing`).
-- Plus `entitlementSource`, `identityMapping`, `rolePolicies`, `filterDirection`, `bindings`.
+- `failClosed` is optional; when written it must be true (`security.not-fail-closed`).
+- Test labels and evidence are optional and only reach the product report.
+- `security.policy-in-domain-extension`: a security term in `<domain>-gold-ext.ttl`, or a
+  `<domain>-security-ext.ttl` left in place; the diagnostic points at that file.
+- `security.retired-term`: the DD-113 placeholder terms `entitlementSource`,
+  `identityMapping`, `filterDirection` or `securityBinding` (static `RLS`/`OLS` bindings), or
+  the domain links `securityPolicy` and `securityNotRequired`. They are no longer read.
   Produces `SecurityPolicySpec`.
+
+**Dynamic row-level security (DD-263)**, normalized in `gold_security/security_normalize.py` and
+checked against the shaped product in `security_shape.py`. All block:
+
+| Code | Raised when |
+|---|---|
+| `security.identity-expression-missing` / `-unknown` | a policy without an `identityExpression`, or a value outside `upn`, `objectId`, `upnOrObjectId` |
+| `security.entitlement-table-missing` | a policy with no entitlement table |
+| `security.invalid-entitlement-table` | a missing or non-identifier schema/table/column, an unknown key type, or user column = key column |
+| `security.duplicate-entitlement-table` | two entitlement tables with the same schema and name |
+| `security.entitlement-target-missing` | an entitlement table with no target |
+| `security.invalid-target` | a target column not `Table.column`, columns on two tables, or one table targeted twice |
+| `security.invalid-lookup` | an incomplete lookup, or a condition value without a condition column |
+| `security.invalid-wildcard` | more than one `entitlementWildcard` on a policy or table, or a non-integer one on an integer key |
+| `security.policy-without-product` | a policy without exactly one `securesProduct` |
+| `security.duplicate-product-policy` | two policies name the same product |
+| `security.several-roles` / `security.invalid-role` | more than one `rolePolicy`, or a name that is not an identifier |
+| `security.unknown-target-column` | a target table or column not emitted in the product |
+| `security.surrogate-target` | a target is a surrogate or generated join key |
+| `security.key-type-mismatch` | the key type does not match a target column's type |
+| `security.lookup-column-unknown` | the lookup table is not in the product, or a lookup column is not on it |
+| `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
+| `security.invalid-public-table` | a `securityPublicTable` without `"<table>: <reason>"`, naming no table, a dimension, a table also targeted, or a table twice |
+| `security.unknown-protected-table` | a `securityProtectedTable` names no Gold table, or names a fact or bridge |
+
+Checked on the whole product only (`gold_security/security_coverage.py`), in `emit-gold` and
+in `compile --check` and `compile --emit` once every domain of the product compiled in the run;
+a `security.*` failure there is an error that fails the compile, unlike the advisory shape
+practices. Every finding is reported, and an uncovered table names the relationship that breaks
+the path:
+
+| Code | Raised when |
+|---|---|
+| `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every entitlement table, or a protected dimension by none, through active one-to-many relationships |
+| `security.protected-dimension-conflict` | a protected dimension filters a table whose own target ORs several columns |
+| `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |
+| `security.product-undeclared` | the hub enabled security (`gold.security: required` or a file in `model/security/`) and the product has neither a policy nor a waiver |
+| `security.conflicting-declaration` | a product has a policy and a waiver in `kairos.yaml` |
+| `security.unknown-product` | a policy names a product the hub does not have (`compile --check` / `--emit`) |
 
 ---
 

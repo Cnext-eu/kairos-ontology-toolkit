@@ -1,0 +1,42 @@
+apiVersion: kairos.eu/v5
+kind: EntityBinding
+metadata:
+  name: erp-client
+  domain: sales
+source:
+  relation: erp.clients
+target:
+  class: sales:Client
+grain:
+  columns: [client_id]
+identity:
+  strategy: source-natural
+  sourceKey: [client_id]
+load:
+  mode: full-refresh
+fields:
+  - property: sales:client_id
+    expression: client_id
+  - property: sales:client_name
+    expression: client_name
+  - property: sales:country
+    expression: country
+  - property: sales:city
+    expression: city
+  - property: sales:client_type
+    expression: client_type
+relationships:
+  - property: sales:registeredIn
+    target: sales:Country
+    join:
+      - local: country
+        foreign: country_code
+    cardinality: many-to-one
+    mode: non-temporal
+    missingParent: error
+    ambiguousParent: error
+quality:
+  - kind: unique
+    columns: [client_id]
+  - kind: not-null
+    columns: [client_id]

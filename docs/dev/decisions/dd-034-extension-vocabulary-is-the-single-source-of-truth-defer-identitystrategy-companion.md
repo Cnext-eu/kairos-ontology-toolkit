@@ -109,7 +109,7 @@ The only implemented profile is `dimensional-powerbi-v1`.
 | `goldSchema` | string | Required explicit target schema |
 | `measure` | `Measure` | Links first-class governed measures |
 | `calendarProfile` | `CalendarProfile` | Links explicit bounded calendar assumptions |
-| `securityPolicy` | `SecurityPolicy` | Links a complete fail-closed RLS/OLS contract |
+| `securityPolicy` | `SecurityPolicy` | Retired (DD-263): a policy names its product with `securesProduct` instead |
 
 ### 4b. Class-level
 
@@ -134,7 +134,42 @@ The only implemented profile is `dimensional-powerbi-v1`.
 | `measureDataType`, `measureFormatString`, `measureFolder` | string | Semantic result and display contract |
 | `measureOwnerRole`, `measureValidationTest`, `measureValidationEvidence` | string | Approval/test evidence |
 | Calendar fields | mixed | Bounds, fiscal/week, locale, holiday, time zone, closure, role dates, approval |
-| Security fields | mixed | Entitlement source, identity map, roles/direction/bindings/tests/evidence, fail closed |
+| Security fields | mixed | Role, optional test labels and evidence, fail closed; authored in `model/security/` (4d) |
+
+### 4d. Dynamic row-level security (DD-263)
+
+Authored on a `SecurityPolicy`, one per Gold product, only in `model/security/*.ttl`; security
+terms in a domain file are refused. `entitlementSource`, `identityMapping`, `filterDirection`,
+`securityBinding`, `securityPolicy` and `securityNotRequired` are retired (`owl:deprecated`,
+refused with `security.retired-term`).
+
+| Annotation | Range | Purpose |
+|---|---|---|
+| `securesProduct` | string | The Gold product the policy secures; exactly one, one policy per product |
+| `identityExpression` | string | `upn` (`USERPRINCIPALNAME()`), `objectId` (`USEROBJECTID()`) or `upnOrObjectId`; required |
+| `rolePolicy` | string | The one role's name; optional, default `Reader` |
+| `entitlementWildcard` | string | Key value granting every row of a text key; default `*`. Also on an `EntitlementTable`, the only wildcard an integer key can have |
+| `entitlementTable` | `EntitlementTable` | Links an entitlement table the policy filters on (AND across tables); at least one |
+| `securityProtectedTable` | string | A dimension that must be secured too; dimensions are public by default, facts and bridges never are |
+| `securityPublicTable` | string | `"<table>: <reason>"`: a fact or bridge exempt from the coverage proof; listed in the product report |
+
+On an `EntitlementTable`:
+
+| Annotation | Range | Purpose |
+|---|---|---|
+| `entitlementSchema`, `entitlementTableName` | string | Physical location, in the same OneLake item as Gold |
+| `entitlementUserColumn`, `entitlementKeyColumn` | string | The identity column and the granted business key |
+| `entitlementKeyType` | string | `string` (default) or `integer`; must match every target column |
+| `entitlementTarget` | `EntitlementTarget` | Where the key is matched; at most one target per Gold table |
+
+On an `EntitlementTarget` (usually a blank node):
+
+| Annotation | Range | Purpose |
+|---|---|---|
+| `targetColumn` | string | `Table.column` on one Gold table, repeated for OR; a business key, never a surrogate |
+| `lookupTable` | string | Gold table to look the key up in (bridge or one-hop link), read through a hidden copy |
+| `lookupKeyColumn`, `lookupReturnColumn` | string | Lookup column matched against the key, and the column returned to `targetColumn` |
+| `lookupConditionColumn`, `lookupConditionValue` | string | Optional row condition on the lookup (`role_code IN {...}`) |
 
 ---
 

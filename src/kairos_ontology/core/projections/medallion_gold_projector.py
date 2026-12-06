@@ -21,6 +21,7 @@ from .dbt import (
     render_project,
     shape_project,
 )
+from .dbt.gold_security.security_declared import check_security_declared
 from .dbt.gold_connection import (
     GoldProductConfig,
     load_gold_databricks_connection,
@@ -28,8 +29,23 @@ from .dbt.gold_connection import (
 )
 from .dbt.gold_render import render_powerbi_artifacts
 from .dbt.gold_materialize import materialize_gold_product
-from .dbt.gold_shape import GoldDomainInput, shape_gold_product, shape_gold_products
-from .dbt.gold_specs import GoldContractError
+from .dbt.gold_shape import (
+    GoldDomainInput,
+    shape_gold_product,
+    shape_gold_products,
+    with_security,
+)
+from .dbt.gold_specs import DimensionalGoldSpec, GoldContractError
+from .dbt.capabilities import negotiate_capabilities
+from .dbt.policy_bind import load_product_security
+from .dbt.policy_specs import (
+    AdapterCapability,
+    CapabilityRequirementSpec,
+    CapabilityResultSpec,
+    MedallionPolicySpec,
+    SecurityPolicySpec,
+)
+from ..determinism import resolve_generated_at
 from .shared import mermaid_frontmatter, mermaid_provenance_comment, strip_mermaid_header
 from .dbt.gold_specs import GoldProductLogicalSpec, GoldProductPhysicalSpec
 
@@ -68,6 +84,68 @@ def _domain_input(compile_plan: "CompilePlan", *, shared: bool = False) -> GoldD
         ontology_version=compile_plan.resolution.ontology_version,
         shared=shared,
     )
+
+
+def security_folder(hub_root: str | Path) -> Path:
+    """``model/security/``: every Gold product's security policy (DD-263)."""
+    return Path(hub_root) / "model" / "security"
+
+
+def product_security_policy(
+    hub_root: str | Path | None, product_name: str
+) -> SecurityPolicySpec | None:
+    """The product's policy from ``model/security/``, or None when it has none.
+
+    Raises on an authoring error of this product's policy, or of a policy that names no
+    product (which could have been meant for this one).
+    """
+    if hub_root is None:
+        return None
+    loaded = load_product_security(security_folder(hub_root))
+    findings = loaded.findings_for(product_name)
+    if findings:
+        raise GoldContractError.collected(
+            [
+                GoldContractError(
+                    item.code,
+                    item.message + (f" ({item.source_path})" if item.source_path else ""),
+                    rule_id="DD-263-security",
+                    resource_uri=item.resource_uri,
+                )
+                for item in findings
+            ]
+        )
+    return loaded.policies.get(product_name)
+
+
+def secure_product(
+    logical: GoldProductLogicalSpec,
+    policy: SecurityPolicySpec | None,
+    contract_policy: MedallionPolicySpec,
+    capability_results: tuple[CapabilityResultSpec, ...],
+) -> tuple[GoldProductLogicalSpec, tuple[CapabilityResultSpec, ...]]:
+    """Apply *policy* to the shaped product and negotiate the adapter's RLS capability.
+
+    The capability is required per product, where the policy is applied, so an adapter
+    without row-level security blocks the product that needs it, and only that one.
+    """
+    if policy is None:
+        return logical, capability_results
+    if not isinstance(logical, DimensionalGoldSpec):
+        raise GoldContractError(
+            "security.unsupported-profile",
+            "row-level security is generated for dimensional Gold products only",
+            rule_id="DD-263-security",
+            resource_uri=policy.resource_uri,
+        )
+    secured = with_security(logical, policy)
+    negotiated = negotiate_capabilities(
+        contract_policy.target_adapter.value,
+        (CapabilityRequirementSpec(AdapterCapability.SECURITY_RLS_OLS, "gold", "DD-113-security"),),
+        contract_policy.deviations,
+        current_date=resolve_generated_at().date(),
+    )
+    return secured, capability_results + negotiated
 
 
 def plan_gold_from_compile_plan(
@@ -119,11 +197,21 @@ def plan_gold_from_compile_plans(
     )
     logical = shape_gold_products(members, product_name=product.name, required=True)
     assert logical is not None
+    policy = product_security_policy(product.hub_root, product.name)
+    check_security_declared(
+        product.name,
+        policy,
+        required=product.security_required,
+        config_waiver=product.security_waiver,
+    )
     materialized = compile_plans[0].materialization_plan
+    logical, capability_results = secure_product(
+        logical, policy, members[0].policy, materialized.adapter.capability_results
+    )
     physical = materialize_gold_product(
         logical,
         adapter_version=materialized.adapter.version,
-        capability_results=materialized.adapter.capability_results,
+        capability_results=capability_results,
     )
     return logical, physical
 
@@ -354,6 +442,18 @@ def generate_gold_artifacts(
         target_platform=target_platform,
         contract_registry=contract_registry,
     )
+    gold, physical = shaped.gold_product, plan.gold
+    policy = product_security_policy(hub_root, ontology_name)
+    if policy is not None and gold is not None and physical is not None:
+        # The legacy single-domain path: the domain is its own product.
+        gold, capability_results = secure_product(
+            gold, policy, shaped.policy, plan.adapter.capability_results
+        )
+        physical = materialize_gold_product(
+            gold,
+            adapter_version=plan.adapter.version,
+            capability_results=capability_results,
+        )
     rendered = render_project(shaped, plan)
     release_data = rendered.pop("__release_data__")
     rendered.pop("__coverage_data__", None)
@@ -364,15 +464,15 @@ def generate_gold_artifacts(
             "Gold projection requires passing Silver registry/artifact parity",
             rule_id="DD-110-parity",
         )
-    if shaped.gold_product is None or plan.gold is None:
+    if gold is None or physical is None:
         raise GoldContractError(
             "gold.plan-missing",
             "registered Gold profile did not produce a typed physical plan",
             rule_id="DD-112-profile",
         )
     artifacts = render_powerbi_artifacts(
-        shaped.gold_product,
-        plan.gold,
+        gold,
+        physical,
         silver_parity=parity,
         connection=load_gold_databricks_connection(hub_root),
         direct_lake_connection=load_gold_direct_lake_connection(hub_root),
