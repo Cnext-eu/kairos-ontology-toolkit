@@ -207,6 +207,14 @@ relationship that breaks it: inactive, or pointing the wrong way (the filter onl
 the one side to the many side). A domain's own compile does not read the policy; the
 whole-product check fails the run on any `security.*` error.
 
+A filter travels down as many relationships as the chain has: a target on `dim_country`
+reaches `fact_invoice` through `dim_client` when `dim_client` points at `dim_country` and the
+fact at `dim_client`. A fact row whose key matches no dimension row (an orphan, loaded with
+`missingParent: "null"`) hangs off Power BI's blank row, and a table with a row filter does not
+show its blank row: no user sees an orphan, not even one with the wildcard. If someone must
+see such rows, give them a parent upstream (`missingParent: unknown-member`, or fix the
+source).
+
 ### A fact nobody's access depends on: `securityPublicTable`
 
 Some facts carry no data any access rule is about: daily exchange rates, a calendar of public

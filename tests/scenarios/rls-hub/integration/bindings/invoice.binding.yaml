@@ -31,7 +31,9 @@ relationships:
         foreign: client_id
     cardinality: many-to-one
     mode: non-temporal
-    missingParent: error
+    # Orphan invoices (a client key no client has) load with no parent; Gold shows
+    # them on the blank row, which row-level security must not leak.
+    missingParent: "null"
     ambiguousParent: error
 quality:
   - kind: unique

@@ -3,8 +3,10 @@
 
 # DD-263. A user sees a client only when BOTH entitlement tables grant it:
 # CountryPermissions by the client's country, CityPermissions by its city, the latter
-# through a lookup limited to corporate and SME clients. Invoices follow their client;
-# exchange rates carry no client data and are public.
+# through a lookup limited to corporate and SME clients. CountryPermissions filters
+# dim_country, so it reaches clients, and through them invoices, only along the snowflake
+# dim_country -> dim_client -> fact_invoice. Exchange rates carry no client data and are
+# public.
 
 sales:SalesSecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:securesProduct "sales" ;
@@ -22,7 +24,7 @@ sales:CountryPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementTableName "CountryPermissions" ;
     kairos-ext:entitlementUserColumn "user_reference" ;
     kairos-ext:entitlementKeyColumn "country_reference" ;
-    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "Client.country" ] .
+    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "Country.country_code" ] .
 
 sales:CityPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementSchema "permissions" ;

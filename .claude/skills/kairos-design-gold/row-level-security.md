@@ -12,6 +12,7 @@ full authoring example is `docs/toolkit/how-to/secure-a-gold-product.md`.
 | Wildcard (`*` by default) | Grants every row of that dimension. An integer key has one only when its entitlement table declares an integer wildcard. |
 | One role per product | Power BI unions a user's roles, so a second role would need every filter too and could never differ. Several groups go into the one role. |
 | Entitlement tables are hidden **and** filtered | The role filters each entitlement table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
+| Filters travel down chains; orphans are hidden | A target on `dim_country` reaches a fact through `dim_client`. A fact row with no parent hangs off the blank row, which a filtered table does not show: nobody sees it, wildcard included. |
 | Lookups read a hidden copy | `security_lookup_<table>`, same Delta table, no relationships, so the lookup is never filtered by the security it computes. |
 
 ## Role-specific columns, not role bridges

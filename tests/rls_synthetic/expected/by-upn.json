@@ -27,6 +27,9 @@
       "C058",
       "C059"
     ],
+    "dim_country": [
+      "DE"
+    ],
     "fact_exchange_rate": [
       "GBP|2026-01-01",
       "GBP|2026-01-02",

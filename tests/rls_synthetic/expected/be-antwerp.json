@@ -27,6 +27,11 @@
       "C028",
       "C035"
     ],
+    "dim_country": [
+      "BE",
+      "NL",
+      "be"
+    ],
     "fact_exchange_rate": [
       "GBP|2026-01-01",
       "GBP|2026-01-02",

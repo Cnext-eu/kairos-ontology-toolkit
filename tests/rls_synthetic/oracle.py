@@ -2,9 +2,12 @@
 # Copyright 2026 Cnext.eu
 """The DD-263 semantics, from the decision record, over the *authored* policy.
 
-Independent of the renderer: it never sees DAX. It models the two engine facts the
-semantics rest on: string comparison is case-insensitive, and every role carries every
-entitlement filter (so one role's visibility is the answer for a user in it).
+Independent of the renderer: it never sees DAX. It models the engine facts the semantics
+rest on: string comparison is case-insensitive; a policy has one role, so its visibility
+is the answer for a user in it; a filter flows from the one side of an active relationship
+to the many side, through as many tables as the chain has; and a many-side row whose key
+matches no one-side row hangs off the blank row, which a filtered table does not show, so
+it is visible to nobody (wildcard included) once the one side carries a row filter.
 """
 
 from __future__ import annotations
@@ -79,14 +82,25 @@ def visible_product(
 ) -> dict[str, list[dict[str, str]]]:
     """Every table's visible rows: its own filter, then the filters of the tables above it.
 
-    A row on the many side survives only if the one-side row it points at is visible.
-    Keys are surrogate-like here, so the join is exact, not case-folded. A table with no
-    target and no relationship (a public fact) is left whole.
+    A table with no target and no relationship (a public fact) is left whole.
     """
     shown = {
         name: visible(policy, name, rows, entitlement_rows, upn, object_id)
         for name, rows in tables.items()
     }
+    return propagate(shown, relationships)
+
+
+def propagate(
+    shown: dict[str, list[dict[str, str]]], relationships: tuple[Relationship, ...]
+) -> dict[str, list[dict[str, str]]]:
+    """Carry each table's visible rows down every relationship chain, top first.
+
+    A row on the many side survives only if the one-side row it points at is visible; an
+    orphan points at none. Keys are surrogate-like here, so the join is exact, not
+    case-folded.
+    """
+    shown = dict(shown)
     pending = list(relationships)
     while pending:
         ready = [

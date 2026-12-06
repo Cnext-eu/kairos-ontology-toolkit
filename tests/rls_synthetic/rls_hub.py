@@ -29,6 +29,7 @@ EXPECTED_DIR = Path(__file__).parent / "expected"
 PRODUCT = "sales"
 ROLE = "Reader"
 
+DIM_COUNTRY = "dim_country"
 DIM_CLIENT = "dim_client"
 FACT_INVOICE = "fact_invoice"
 FACT_RATE = "fact_exchange_rate"
@@ -44,7 +45,7 @@ POLICY_TARGETS = (
         "CountryPermissions",
         "user_reference",
         "country_reference",
-        (oracle.Target(DIM_CLIENT, ("country",)),),
+        (oracle.Target(DIM_COUNTRY, ("country_code",)),),
     ),
     oracle.Entitlement(
         "CityPermissions",
@@ -60,11 +61,17 @@ POLICY_TARGETS = (
     ),
 )
 
-#: The relationships the oracle assumes; ``test_rls_hub_scenario`` checks the emitted model.
-RELATIONSHIPS = (oracle.Relationship(FACT_INVOICE, "client_id", DIM_CLIENT, "client_id"),)
+#: The relationships the oracle assumes; ``test_gold_security_rls_hub`` checks the emitted
+#: model. CountryPermissions reaches invoices only along the snowflake
+#: dim_country -> dim_client -> fact_invoice.
+RELATIONSHIPS = (
+    oracle.Relationship(DIM_CLIENT, "country", DIM_COUNTRY, "country_code"),
+    oracle.Relationship(FACT_INVOICE, "client_id", DIM_CLIENT, "client_id"),
+)
 
 #: The column (or columns) each table's rows are identified by in the expectations.
 ROW_KEYS = {
+    DIM_COUNTRY: ("country_code",),
     DIM_CLIENT: ("client_id",),
     FACT_INVOICE: ("invoice_id",),
     FACT_RATE: ("currency_code", "rate_date"),
@@ -74,6 +81,7 @@ ROW_KEYS = {
 def product_rows(seed: int = 1178) -> dict[str, list[dict[str, str]]]:
     clients = generate.clients(seed=seed)
     return {
+        DIM_COUNTRY: generate.countries(),
         DIM_CLIENT: clients,
         FACT_INVOICE: generate.invoices(clients, seed=seed),
         FACT_RATE: generate.exchange_rates(),
@@ -158,6 +166,7 @@ def write_seeds(out_dir: Path, seed: int = 1178) -> list[Path]:
         {**row, "client_name": f"Synthetic client {row['client_id']}"} for row in rows[DIM_CLIENT]
     ]
     files = {
+        "erp/countries.csv": (["country_code", "country_name"], rows[DIM_COUNTRY]),
         "erp/clients.csv": (
             ["client_id", "client_name", "country", "city", "client_type"],
             clients,

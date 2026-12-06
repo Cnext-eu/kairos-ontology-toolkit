@@ -304,6 +304,13 @@ def load(config: Config) -> None:
         _fill(
             cur,
             "erp",
+            "countries",
+            [("country_code", "varchar(10)"), ("country_name", "varchar(100)")],
+            [[r["country_code"], r["country_name"]] for r in rows[rls_hub.DIM_COUNTRY]],
+        )
+        _fill(
+            cur,
+            "erp",
             "clients",
             [
                 ("client_id", "varchar(30)"),
@@ -473,6 +480,7 @@ class Xmla:
 
 
 _QUERIES = {
+    rls_hub.DIM_COUNTRY: 'EVALUATE SELECTCOLUMNS(dim_country, "k", dim_country[country_code])',
     rls_hub.DIM_CLIENT: 'EVALUATE SELECTCOLUMNS(dim_client, "k", dim_client[client_id])',
     rls_hub.FACT_INVOICE: 'EVALUATE SELECTCOLUMNS(fact_invoice, "k", fact_invoice[invoice_id])',
     rls_hub.FACT_RATE: (
@@ -548,7 +556,7 @@ def personas(config: Config, only: str = "", oid: str = "real") -> int:
             try:
                 actual = {
                     "tables": {
-                        table: sorted(row["[k]"] for row in session.run(dax))
+                        table: sorted((row["[k]"] or "") for row in session.run(dax))
                         for table, dax in _QUERIES.items()
                     },
                     "entitlements": _entitlements(session),

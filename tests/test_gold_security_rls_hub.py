@@ -21,7 +21,7 @@ from click.testing import CliRunner
 from kairos_ontology.cli.main import cli
 from kairos_ontology.core.compiler import build_compile_plan
 from kairos_ontology.core.hub_utils import publish_root
-from tests.rls_synthetic import dax_eval, generate, rls_hub
+from tests.rls_synthetic import dax_eval, generate, oracle, rls_hub
 
 _DEFINITION = Path("powerbi") / "sales" / "Sales.SemanticModel" / "definition"
 
@@ -72,11 +72,23 @@ def test_the_emitted_relationships_are_the_ones_the_oracle_follows(definition: P
         for line, following in zip(relationships.splitlines(), relationships.splitlines()[1:])
         if line.strip().startswith("fromColumn:")
     ]
-    assert edges == [
-        (f"{item.many_table}.client_sk", f"{item.one_table}.client_sk")
+
+    def key(table: str) -> str:
+        return f"{table.removeprefix('dim_')}_sk"
+
+    assert sorted(edges) == sorted(
+        (f"{item.many_table}.{key(item.one_table)}", f"{item.one_table}.{key(item.one_table)}")
         for item in rls_hub.RELATIONSHIPS
-    ]
+    )
     assert rls_hub.FACT_RATE not in relationships
+
+
+def test_country_permissions_reach_invoices_only_through_the_snowflake(roles: str):
+    """#1178 review: a filter two dimensions up must still reach the fact."""
+    filters = dax_eval.table_filters(roles, rls_hub.ROLE)
+    assert "CountryPermissions" in filters[rls_hub.DIM_COUNTRY]
+    assert "CountryPermissions" not in filters[rls_hub.DIM_CLIENT]
+    assert rls_hub.FACT_INVOICE not in filters
 
 
 def test_every_product_table_is_one_the_oracle_knows(definition: Path):
@@ -103,9 +115,14 @@ def test_generated_filters_match_the_committed_expectation(roles: str, persona):
     filters = dax_eval.table_filters(roles, rls_hub.ROLE)
     ctx = _context(persona, rows, grants)
 
-    clients = dax_eval.visible(filters[rls_hub.DIM_CLIENT], rls_hub.DIM_CLIENT, ctx)
-    shown = sorted(row["client_id"] for row in clients)
-    assert shown == expectation["tables"][rls_hub.DIM_CLIENT]
+    own = {
+        table: dax_eval.visible(filters[table], table, ctx) if table in filters else rows[table]
+        for table in rows
+    }
+    shown = oracle.propagate(own, rls_hub.RELATIONSHIPS)
+    for table in (rls_hub.DIM_COUNTRY, rls_hub.DIM_CLIENT, rls_hub.FACT_INVOICE):
+        keys = sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])
+        assert keys == expectation["tables"][table], table
     for name in rls_hub.ENTITLEMENT_KEYS:
         table = f"entitlement_{name}"
         own = dax_eval.visible(filters[table], table, ctx)
@@ -116,6 +133,7 @@ def test_generated_filters_match_the_committed_expectation(roles: str, persona):
         )
     # Facts carry no filter of their own: they are reached through relationships only.
     assert set(filters) == {
+        rls_hub.DIM_COUNTRY,
         rls_hub.DIM_CLIENT,
         *(f"entitlement_{n}" for n in rls_hub.ENTITLEMENT_KEYS),
     }
@@ -137,11 +155,39 @@ def test_expectations_exercise_every_outcome():
     expected = rls_hub.expected()
     every = rls_hub.product_rows()
     invoices = {name: len(item["tables"][rls_hub.FACT_INVOICE]) for name, item in expected.items()}
-    assert invoices["global"] == len(every[rls_hub.FACT_INVOICE])
+    orphans = [
+        row for row in every[rls_hub.FACT_INVOICE] if row["client_id"] in generate.ORPHAN_CLIENTS
+    ]
+    assert orphans
+    assert invoices["global"] == len(every[rls_hub.FACT_INVOICE]) - len(orphans)
     assert invoices["nobody"] == 0
     assert 0 < invoices["be-antwerp"] < invoices["global"]
     rates = len(every[rls_hub.FACT_RATE])
     assert all(len(item["tables"][rls_hub.FACT_RATE]) == rates for item in expected.values())
+
+
+def test_orphan_invoices_are_visible_to_nobody():
+    """An invoice whose client does not exist hangs off the blank row, which RLS hides.
+
+    The wildcard does not grant it: a wildcard grants every *row* of the dimension, and the
+    blank row is not one. The dev Fabric run checks this against the engine.
+    """
+    every = rls_hub.product_rows()
+    orphans = {
+        row["invoice_id"]
+        for row in every[rls_hub.FACT_INVOICE]
+        if row["client_id"] in generate.ORPHAN_CLIENTS
+    }
+    client_ids = {row["client_id"] for row in every[rls_hub.DIM_CLIENT]}
+    assert orphans and not set(generate.ORPHAN_CLIENTS) & client_ids
+    for name, item in rls_hub.expected().items():
+        assert not orphans & set(item["tables"][rls_hub.FACT_INVOICE]), name
+
+
+def test_a_country_no_client_has_is_still_a_row_the_wildcard_shows():
+    expected = rls_hub.expected()
+    assert "LU" in expected["global"]["tables"][rls_hub.DIM_COUNTRY]
+    assert "LU" not in expected["country-only"]["tables"][rls_hub.DIM_COUNTRY]
 
 
 def test_seeds_match_the_hub_sources(tmp_path: Path):
@@ -149,6 +195,7 @@ def test_seeds_match_the_hub_sources(tmp_path: Path):
     names = sorted(path.relative_to(tmp_path).as_posix() for path in written)
     assert names == [
         "erp/clients.csv",
+        "erp/countries.csv",
         "erp/exchange_rates.csv",
         "erp/invoices.csv",
         "permissions/CityPermissions.csv",
@@ -161,6 +208,10 @@ def test_seeds_match_the_hub_sources(tmp_path: Path):
         encoding="utf-8"
     )
     for column in clients[0]:
+        assert f'kb:columnName "{column}"' in vocabulary
+    with (tmp_path / "erp" / "countries.csv").open(encoding="utf-8", newline="") as handle:
+        countries = list(csv.DictReader(handle))
+    for column in countries[0]:
         assert f'kb:columnName "{column}"' in vocabulary
 
 

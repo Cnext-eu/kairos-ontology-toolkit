@@ -11,6 +11,8 @@ sales:Client a owl:Class ; rdfs:label "Client" ;
   rdfs:comment "A client the company invoices." .
 sales:Invoice a owl:Class ; rdfs:label "Invoice" ;
   rdfs:comment "One issued invoice." .
+sales:Country a owl:Class ; rdfs:label "Country" ;
+  rdfs:comment "A country a client can be registered in." .
 sales:ExchangeRate a owl:Class ; rdfs:label "Exchange rate" ;
   rdfs:comment "A published daily exchange rate; carries no client data." .
 
@@ -29,6 +31,16 @@ sales:city a owl:DatatypeProperty ;
 sales:client_type a owl:DatatypeProperty ;
   rdfs:domain sales:Client ; rdfs:range xsd:string ;
   rdfs:comment "Segment of the client: CORPORATE, SME or INDIVIDUAL." .
+sales:registeredIn a owl:ObjectProperty ;
+  rdfs:domain sales:Client ; rdfs:range sales:Country ;
+  rdfs:comment "The country of the client's registered address." .
+
+sales:country_code a owl:DatatypeProperty ;
+  rdfs:domain sales:Country ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the country: its code as the ERP records it." .
+sales:country_name a owl:DatatypeProperty ;
+  rdfs:domain sales:Country ; rdfs:range xsd:string ;
+  rdfs:comment "Display name of the country." .
 
 sales:invoice_id a owl:DatatypeProperty ;
   rdfs:domain sales:Invoice ; rdfs:range xsd:string ;

@@ -25,6 +25,16 @@ fields:
     expression: city
   - property: sales:client_type
     expression: client_type
+relationships:
+  - property: sales:registeredIn
+    target: sales:Country
+    join:
+      - local: country
+        foreign: country_code
+    cardinality: many-to-one
+    mode: non-temporal
+    missingParent: error
+    ambiguousParent: error
 quality:
   - kind: unique
     columns: [client_id]

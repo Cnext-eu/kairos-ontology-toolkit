@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Seeded synthetic rows for the acme ``dim_client`` table and its entitlement tables.
+"""Seeded synthetic rows for the ``rls-hub`` tables and their entitlement tables.
 
 Anonymised and deterministic. Adversarial on purpose: a key that looks like the
 wildcard, an empty key, keys that differ only by case (the engine compares strings
-case-insensitively), grants for keys no row carries, and a user known by UPN in one
-table and by object ID in another.
+case-insensitively), grants for keys no row carries, a user known by UPN in one
+table and by object ID in another, a country no client is registered in, and invoices
+whose client does not exist (orphans).
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from dataclasses import dataclass, field
 COUNTRIES = ("BE", "NL", "DE", "FR", "be", "*", "")
 CITIES = ("Antwerp", "Ghent", "Rotterdam", "Hamburg", "Lille", "ANTWERP", "")
 CLIENT_TYPES = ("CORPORATE", "SME", "INDIVIDUAL")
+#: Client keys no client carries: their invoices load with no parent.
+ORPHAN_CLIENTS = ("C999", "GHOST")
 
 
 @dataclass(frozen=True)
@@ -44,6 +47,12 @@ def clients(seed: int = 1178, count: int = 60) -> list[dict[str, str]]:
     # A client id that collides with a city grant once case is ignored.
     rows.append({"client_id": "Antwerp", "country": "NL", "city": "Ghent", "client_type": "SME"})
     return rows
+
+
+def countries() -> list[dict[str, str]]:
+    """Every country code a client carries, as its own row, plus one no client has."""
+    codes = sorted(set(COUNTRIES) | {"LU"})
+    return [{"country_code": code, "country_name": f"Country {code!r}"} for code in codes]
 
 
 PERSONAS = (
@@ -100,7 +109,10 @@ def entitlement_rows(personas=PERSONAS) -> dict[str, list[tuple[str, str]]]:
 
 
 def invoices(client_rows: list[dict[str, str]], seed: int = 1178) -> list[dict[str, str]]:
-    """Zero to three invoices per client: some clients have none, every invoice has a client."""
+    """Zero to three invoices per client, some clients have none; then two orphans each.
+
+    An orphan's ``client_id`` matches no client, so its Gold row points at no dimension row.
+    """
     rng = random.Random(seed + 1)
     rows = []
     for client in client_rows:
@@ -111,6 +123,16 @@ def invoices(client_rows: list[dict[str, str]], seed: int = 1178) -> list[dict[s
                     "client_id": client["client_id"],
                     "amount": f"{rng.randint(100, 99999) / 100:.2f}",
                     "invoice_date": f"2026-{rng.randint(1, 12):02d}-{rng.randint(1, 28):02d}",
+                }
+            )
+    for client_id in ORPHAN_CLIENTS:
+        for day in ("2026-03-01", "2026-03-02"):
+            rows.append(
+                {
+                    "invoice_id": f"I{len(rows):04d}",
+                    "client_id": client_id,
+                    "amount": "100.00",
+                    "invoice_date": day,
                 }
             )
     return rows

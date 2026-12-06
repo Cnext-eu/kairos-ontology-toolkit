@@ -12,6 +12,10 @@
   "persona": "country-only",
   "tables": {
     "dim_client": [],
+    "dim_country": [
+      "BE",
+      "be"
+    ],
     "fact_exchange_rate": [
       "GBP|2026-01-01",
       "GBP|2026-01-02",

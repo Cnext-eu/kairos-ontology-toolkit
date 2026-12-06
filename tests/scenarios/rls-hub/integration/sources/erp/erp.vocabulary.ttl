@@ -24,6 +24,15 @@ src:client_type a kb:SourceColumn ; kb:sourceTable src:clients ;
   kb:columnName "client_type" ; kb:dataType "varchar(20)" ;
   kb:nullable "false"^^xsd:boolean .
 
+src:countries a kb:SourceTable ; kb:sourceSystem src:erp ;
+  kb:tableName "countries" ; kb:primaryKeyColumns "country_code" .
+src:country_code a kb:SourceColumn ; kb:sourceTable src:countries ;
+  kb:columnName "country_code" ; kb:dataType "varchar(10)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:country_name a kb:SourceColumn ; kb:sourceTable src:countries ;
+  kb:columnName "country_name" ; kb:dataType "varchar(100)" ;
+  kb:nullable "true"^^xsd:boolean .
+
 src:invoices a kb:SourceTable ; kb:sourceSystem src:erp ;
   kb:tableName "invoices" ; kb:primaryKeyColumns "invoice_id" .
 src:invoice_id a kb:SourceColumn ; kb:sourceTable src:invoices ;
