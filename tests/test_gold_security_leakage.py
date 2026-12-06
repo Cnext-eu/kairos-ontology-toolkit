@@ -35,6 +35,16 @@ _LOOKUP_TTL = (
     'kairos-ext:lookupConditionValue "CORPORATE", "SME"'
 )
 
+#: #1189: a lookup whose reached cities are matched against two columns, ORed. The
+#: client whose id is "Antwerp" (city Ghent) is reached through the second column only.
+_OR_LOOKUP_TTL = (
+    'kairos-ext:targetColumn "Client.city", "Client.client_id" ; '
+    'kairos-ext:lookupTable "Client" ; '
+    'kairos-ext:lookupKeyColumn "country" ; kairos-ext:lookupReturnColumn "city" ; '
+    'kairos-ext:lookupConditionColumn "client_type" ; '
+    'kairos-ext:lookupConditionValue "CORPORATE", "SME"'
+)
+
 #: name -> (TTL target of CountryPermissions, TTL target of CityPermissions, oracle targets)
 _SHAPES = {
     "and-direct": (
@@ -55,6 +65,18 @@ _SHAPES = {
                 ("client_id",),
                 oracle.Lookup(_TABLE, "city", "client_id", "client_type", ("CORPORATE", "SME")),
             ),
+        ),
+    ),
+    "or-lookup-and-direct": (
+        _OR_LOOKUP_TTL,
+        'kairos-ext:targetColumn "Client.city"',
+        (
+            oracle.Target(
+                _TABLE,
+                ("city", "client_id"),
+                oracle.Lookup(_TABLE, "country", "city", "client_type", ("CORPORATE", "SME")),
+            ),
+            oracle.Target(_TABLE, ("city",)),
         ),
     ),
 }
@@ -245,3 +267,22 @@ def test_and_never_shows_more_than_either_table_alone(seed):
         assert combined <= _ids(
             oracle.visible(policy, _TABLE, rows, grants, "r@example.test", "oid-r")
         )
+
+
+def test_a_lookup_over_several_columns_reaches_through_each(emitted):
+    """#1189: guard the OR lookup shape against a vacuous pass. The lookup reaches the
+    city Antwerp; the client whose id is "Antwerp" lives in Ghent, so only the second
+    column shows it. Dropping that column's test must hide it."""
+    persona = next(item for item in generate.PERSONAS if item.name == "by-upn")  # DE, city *
+    rows = [
+        {"client_id": "C900", "country": "DE", "city": "Antwerp", "client_type": "SME"},
+        {"client_id": "Antwerp", "country": "NL", "city": "Ghent", "client_type": "SME"},
+    ]
+    grants = generate.entitlement_rows()
+    roles = emitted[("or-lookup-and-direct", "upn")]
+    second = "|| 'dim_client'[client_id] IN __reached_2"
+    assert "'dim_client'[city] IN __reached_2" in roles
+    assert second in roles
+    expected = _expected("or-lookup-and-direct", "upn", persona, rows, grants)
+    assert _shown(roles, persona, rows, grants) == expected == {"C900", "Antwerp"}
+    assert _shown(roles.replace(second, ""), persona, rows, grants) == {"C900"}

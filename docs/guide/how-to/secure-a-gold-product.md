@@ -120,6 +120,26 @@ The lookup reads a hidden copy of the bridge (`security_lookup_<table>`, same De
 relationships), so the security it computes never filters the lookup itself. The same shape
 covers a one-hop link, such as customer → account manager.
 
+A lookup target can list several columns of one table, like a direct target: a row is visible
+when **any** of them holds a value the lookup returns. For an account manager who should see
+the jobs of the customers they manage, whether the customer is the job's local client or its
+controlling customer:
+
+```turtle
+kairos-ext:entitlementTarget [
+    kairos-ext:targetColumn "Job.job_local_client_party_reference" ,
+        "Job.job_controlling_customer_party_reference" ;
+    kairos-ext:lookupTable "PartyStaffRole" ;
+    kairos-ext:lookupKeyColumn "staff_reference" ;   # the granted key: the staff member
+    kairos-ext:lookupReturnColumn "party_reference" ; # the customers they manage
+    kairos-ext:lookupConditionColumn "staff_role_code" ;
+    kairos-ext:lookupConditionValue "ACT" ] .
+```
+
+Every target column must have the return column's type. Do not also protect a dimension that
+filters this table: its filter is ANDed with the OR and hides the rows the OR grants
+(`security.protected-dimension-conflict`).
+
 ### Integer keys
 
 A text key gets the policy's wildcard (`*` unless `entitlementWildcard` says otherwise). An

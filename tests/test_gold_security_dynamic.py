@@ -131,6 +131,43 @@ def test_lookup_reads_a_hidden_copy_with_its_condition(tmp_path: Path):
     assert "ref table security_lookup_dim_client" in artifacts[_MODEL]
 
 
+_OR_LOOKUP = (
+    'kairos-ext:lookupTable "Client" ; '
+    'kairos-ext:lookupKeyColumn "country" ; '
+    'kairos-ext:lookupReturnColumn "city" ; '
+    'kairos-ext:lookupConditionColumn "client_type" ; '
+    'kairos-ext:lookupConditionValue "CORPORATE"'
+)
+
+
+def test_a_lookup_with_several_target_columns_ors_them(tmp_path: Path):
+    """#1189: one reached set, one test per target column, ORed like a direct target."""
+    target = f'kairos-ext:targetColumn "Client.city", "Client.client_id" ; {_OR_LOOKUP}'
+    artifacts = _emit(tmp_path, target=target)
+    roles = artifacts[_ROLES]
+    assert roles.count("VAR __reached_1 =") == 1
+    assert "|| 'dim_client'[city] IN __reached_1" in roles
+    assert "|| 'dim_client'[client_id] IN __reached_1" in roles
+    (target_report,) = json.loads(artifacts[_REPORT])["security"]["entitlement_tables"][0][
+        "targets"
+    ]
+    assert target_report["columns"] == ["city", "client_id"]
+    assert target_report["lookup"]["return_column"] == "city"
+
+
+def test_every_target_column_of_a_lookup_must_match_the_return_type(tmp_path: Path):
+    target = f'kairos-ext:targetColumn "Client.city", "Client.is_active" ; {_OR_LOOKUP}'
+    with pytest.raises(ValueError, match=re.escape("security.key-type-mismatch")) as caught:
+        _emit(tmp_path, target=target)
+    assert "is_active" in str(caught.value)
+
+
+def test_a_lookup_target_keeps_its_columns_on_one_table(tmp_path: Path):
+    target = f'kairos-ext:targetColumn "Client.city", "Other.city" ; {_OR_LOOKUP}'
+    with pytest.raises(ValueError, match="must all be on one table"):
+        _emit(tmp_path, target=target)
+
+
 def test_rendering_is_deterministic(tmp_path: Path):
     (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
@@ -364,8 +401,9 @@ def test_databricks_needs_the_security_deviation_for_a_policy(tmp_path: Path):
                 'kairos-ext:lookupConditionValue "CORPORATE"'
             )
         },
+        {"target": f'kairos-ext:targetColumn "Client.city", "Client.client_id" ; {_OR_LOOKUP}'},
     ),
-    ids=("default", "direct", "upn-or-object-id", "lookup"),
+    ids=("default", "direct", "upn-or-object-id", "lookup", "lookup-or"),
 )
 def test_generated_security_deserializes_with_tom(tmp_path: Path, kwargs: dict):
     from kairos_ontology.core.projections.dbt.tmdl_validate import validate_tmdl_artifacts

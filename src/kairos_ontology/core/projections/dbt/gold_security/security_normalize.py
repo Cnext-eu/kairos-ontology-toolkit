@@ -126,12 +126,6 @@ def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> Entitlemen
             "a lookup needs exactly one lookupTable, lookupKeyColumn and lookupReturnColumn",
             table_uri,
         )
-    if len(columns) != 1:
-        raise _fail(
-            "security.invalid-lookup",
-            "a lookup target has exactly one targetColumn, matched against lookupReturnColumn",
-            table_uri,
-        )
     if bool(condition_column) != bool(condition_values) or len(condition_column) > 1:
         raise _fail(
             "security.invalid-lookup",

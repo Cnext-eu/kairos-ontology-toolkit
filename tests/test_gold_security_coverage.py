@@ -161,6 +161,24 @@ def test_protected_dimension_filtering_an_or_target_conflicts():
         check_security_coverage(security, TABLES, EDGES, ())
 
 
+def test_protected_dimension_filtering_an_or_lookup_target_conflicts():
+    """#1189: a lookup over several columns is an OR target like a direct one."""
+    from dataclasses import replace
+
+    from kairos_ontology.core.projections.dbt.gold_specs import GoldEntitlementLookupSpec
+
+    staff = _entitlement("StaffPermissions", ("fact_job", ("client_code", "controlling_code")))
+    lookup = GoldEntitlementLookupSpec("bridge_party_staff", "staff_code", "party_code")
+    staff = replace(staff, targets=(replace(staff.targets[0], lookup=lookup),))
+    security = _security(
+        staff,
+        _entitlement("CustomerDim", ("dim_customer", ("code",))),
+        protected=("dim_customer",),
+    )
+    with pytest.raises(GoldContractError, match="security.protected-dimension-conflict"):
+        check_security_coverage(security, TABLES, EDGES, ())
+
+
 def test_userelationship_against_a_secured_table_fails():
     edges = EDGES + (_edge("fact_job", "dim_customer", active=False, column="billed_sk"),)
     security = _security(_entitlement("CustomerPermissions", ("fact_job", ("client_code",))))

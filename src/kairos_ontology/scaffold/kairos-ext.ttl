@@ -1179,7 +1179,7 @@ kairos-ext:lookupKeyColumn a owl:AnnotationProperty ;
 
 kairos-ext:lookupReturnColumn a owl:AnnotationProperty ;
     rdfs:label "lookup return column"@en ;
-    rdfs:comment "Lookup-table column whose values are matched against the target column."@en ;
+    rdfs:comment "Lookup-table column whose values are matched against the target column. With several target columns, a row matching any of them is visible."@en ;
     rdfs:domain kairos-ext:EntitlementTarget ;
     rdfs:range xsd:string .
 
