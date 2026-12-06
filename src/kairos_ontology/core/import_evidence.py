@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from .document_text import BUSINESS_DOCUMENT_SUFFIXES
+from .tmdl_parser import model_name_for_definition_dir
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +164,19 @@ def find_powerbi_exports(import_dir: Path) -> list[Path]:
     return sorted(model_dirs | set(pointers))
 
 
+def export_model_name(export: Path) -> str:
+    """The name ``import-tmdl`` gives the engineering pack of a staged export.
+
+    A model folder is named by ``model_name_for_definition_dir``, the function
+    ``import-tmdl`` itself names packs with, so ``<Model>.SemanticModel/definition/``
+    is ``<Model>`` and not ``definition`` (#1184). A ``.pbip`` pointer names its model
+    without the extension.
+    """
+    if export.suffix.casefold() == ".pbip":
+        return export.stem
+    return model_name_for_definition_dir(export)
+
+
 def find_misplaced_documents(import_dir: Path) -> list[Path]:
     """Business documents staged under ``.import/`` where no command will look."""
     if not import_dir.is_dir():
@@ -229,8 +243,7 @@ def audit_import_evidence(repo_root: Path, hub_root: Path) -> ImportEvidenceRepo
     } if bi_dir.is_dir() else set()
     for export in find_powerbi_exports(import_dir):
         report.powerbi_total += 1
-        stem = export.name.removesuffix(".SemanticModel").removesuffix(".Report")
-        if stem in imported_stems:
+        if export_model_name(export) in imported_stems:
             report.powerbi_imported += 1
             continue
         report.findings.append(
