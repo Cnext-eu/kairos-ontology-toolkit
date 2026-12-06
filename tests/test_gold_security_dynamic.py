@@ -775,3 +775,53 @@ def test_two_policies_can_share_an_entitlement_table(tmp_path: Path, monkeypatch
     assert result.exit_code == 0, result.output
     roles = publish_root(hub) / "powerbi/service/Service.SemanticModel/definition/roles"
     assert "USERPRINCIPALNAME" in (roles / "security.tmdl").read_text(encoding="utf-8")
+
+
+# --- #1178 review 4/5: all findings at once; coverage in the report -----------------------
+
+
+def test_compile_check_reports_every_security_finding(tmp_path: Path, monkeypatch):
+    from click.testing import CliRunner
+
+    from kairos_ontology.cli.main import cli
+
+    hub = party_hub(tmp_path, security="entitled", target="Nowhere.code")
+    policy = party_security_file(hub)
+    policy.write_text(
+        policy.read_text(encoding="utf-8")
+        + '\nparty:PartySecurity kairos-ext:securityProtectedTable "Elsewhere" .\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["compile", "party", "--check"])
+
+    assert result.exit_code == 1, result.output
+    assert "[error] security.unknown-target-column" in result.output
+    assert "[error] security.unknown-protected-table" in result.output
+
+
+def test_emit_gold_lists_every_security_finding(tmp_path: Path, monkeypatch):
+    from click.testing import CliRunner
+
+    from kairos_ontology.cli.main import cli
+
+    hub = party_hub(tmp_path, security="entitled", target="Nowhere.code")
+    policy = party_security_file(hub)
+    policy.write_text(
+        policy.read_text(encoding="utf-8")
+        + '\nparty:PartySecurity kairos-ext:securityProtectedTable "Elsewhere" .\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(hub)
+    result = CliRunner().invoke(cli, ["emit-gold", "party", "--confirm-emit"])
+
+    assert result.exit_code != 0
+    assert "2 findings" in result.output
+    assert "Nowhere.code" in result.output and "'Elsewhere'" in result.output
+
+
+def test_the_report_records_coverage_and_the_policy_file(tmp_path: Path):
+    report = json.loads(_emit(tmp_path)[_REPORT])["security"]
+    assert report["role"] == "ClientReader"
+    assert report["entitlement_tables"][0]["wildcard"] == "*"
+    assert isinstance(report["coverage"], list)

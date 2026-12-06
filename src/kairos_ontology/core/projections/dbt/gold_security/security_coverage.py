@@ -15,6 +15,10 @@ never writes ``securityFilteringBehavior: bothDirections``; Power BI then propag
 security filter one way across it. An inactive edge does not count, and a measure that
 activates one with ``USERELATIONSHIP`` against a secured table is refused, as Power BI
 itself refuses that combination at query time.
+
+Every hole is reported, each with the nearest table the filter does reach and the
+relationship that breaks the path (#1178 review 5); :func:`coverage_paths` records how
+each fact and bridge is reached, for the product report.
 """
 
 from __future__ import annotations
@@ -36,8 +40,8 @@ _RULE = "DD-263-security"
 _SECURED_ROLES = (GoldTableRole.FACT, GoldTableRole.BRIDGE)
 
 
-def _fail(code: str, message: str, resource_uri: str) -> None:
-    raise GoldContractError(code, message, rule_id=_RULE, resource_uri=resource_uri)
+def _error(code: str, message: str, resource_uri: str) -> GoldContractError:
+    return GoldContractError(code, message, rule_id=_RULE, resource_uri=resource_uri)
 
 
 def _downstream(relationships: tuple[GoldRelationshipSpec, ...]) -> dict[str, set[str]]:
@@ -49,15 +53,106 @@ def _downstream(relationships: tuple[GoldRelationshipSpec, ...]) -> dict[str, se
     return edges
 
 
-def _reached(seeds: set[str], edges: dict[str, set[str]]) -> set[str]:
-    seen = set(seeds)
+def _parents(seeds: set[str], edges: dict[str, set[str]]) -> dict[str, str]:
+    """Breadth-first from *seeds* along *edges*: each reached table -> the one before it."""
+    parents = {seed: "" for seed in seeds}
     queue = deque(sorted(seeds))
     while queue:
-        for other in sorted(edges.get(queue.popleft(), ())):
-            if other not in seen:
-                seen.add(other)
+        current = queue.popleft()
+        for other in sorted(edges.get(current, ())):
+            if other not in parents:
+                parents[other] = current
                 queue.append(other)
-    return seen
+    return parents
+
+
+def _reached(seeds: set[str], edges: dict[str, set[str]]) -> set[str]:
+    return set(_parents(seeds, edges))
+
+
+def _path(parents: dict[str, str], table: str) -> list[str]:
+    path = [table]
+    while parents[path[-1]]:
+        path.append(parents[path[-1]])
+    return path[::-1]
+
+
+def _why_unreached(
+    seeds: set[str],
+    reached: set[str],
+    table: str,
+    relationships: tuple[GoldRelationshipSpec, ...],
+    names: dict[str, str],
+) -> str:
+    """The nearest reached table on the shortest path to *table*, and the edge that breaks.
+
+    The path is found over every relationship, either way and active or not; the first
+    hop that does not carry a filter from its one side to its many side is the break.
+    """
+    undirected: dict[str, set[str]] = {}
+    for item in relationships:
+        many, one = item.source_table.casefold(), item.target_table.casefold()
+        undirected.setdefault(many, set()).add(one)
+        undirected.setdefault(one, set()).add(many)
+    parents = _parents(seeds, undirected)
+    if table not in parents:
+        return (
+            "No relationship, in either direction, connects it to a table this entitlement "
+            "filters"
+        )
+    path = _path(parents, table)
+    for here, there in zip(path, path[1:]):
+        if there in reached:
+            continue
+        between = [
+            item
+            for item in relationships
+            if {item.source_table.casefold(), item.target_table.casefold()} == {here, there}
+        ]
+        forward = [item for item in between if item.target_table.casefold() == here]
+        if forward:
+            edge = forward[0]
+            problem = "is inactive, so the filter does not cross it"
+        else:
+            edge = between[0]
+            problem = (
+                f"points the wrong way: {names[here]!r} is its many side, and a filter only "
+                "flows from the one side to the many side"
+            )
+        route = " -> ".join(names[name] for name in path)
+        return (
+            f"The filter reaches {names[here]!r} (path {route}); relationship "
+            f"{edge.source_table}.{edge.source_column} -> "
+            f"{edge.target_table}.{edge.target_column} {problem}"
+        )
+    return ""
+
+
+def coverage_paths(
+    security: GoldSecuritySpec,
+    tables: tuple[GoldTableSpec, ...],
+    relationships: tuple[GoldRelationshipSpec, ...],
+) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
+    """How each fact and bridge is reached: ``(table, entitlement model, path)``.
+
+    The path runs from a targeted table to the table along active relationships; a
+    ``securityPublicTable`` is recorded with the path ``("public",)``.
+    """
+    names = {table.name.casefold(): table.name for table in tables}
+    edges = _downstream(relationships)
+    public = {name.casefold() for name, _reason in security.public_tables}
+    secured = sorted(table.name for table in tables if table.role in _SECURED_ROLES)
+    rows: list[tuple[str, str, tuple[str, ...]]] = []
+    for entitlement in security.entitlement_tables:
+        parents = _parents({target.table_name.casefold() for target in entitlement.targets}, edges)
+        for name in secured:
+            key = name.casefold()
+            if key in public:
+                rows.append((name, entitlement.model_name, ("public",)))
+            elif key in parents:
+                path = tuple(names.get(item, item) for item in _path(parents, key))
+                rows.append((name, entitlement.model_name, path))
+    return tuple(sorted(rows))
 
 
 def check_security_coverage(
@@ -66,8 +161,10 @@ def check_security_coverage(
     relationships: tuple[GoldRelationshipSpec, ...],
     measures: tuple[GoldMeasureSpec, ...],
 ) -> tuple[GoldAdvisory, ...]:
-    """Raise on a coverage hole; return the warnings (none today)."""
+    """Raise every coverage hole together; return the warnings (none today)."""
     by_name = {table.name.casefold(): table for table in tables}
+    names = {key: table.name for key, table in by_name.items()}
+    findings: list[GoldContractError] = []
     edges = _downstream(relationships)
     protected = {name.casefold() for name in security.protected_tables}
     public = {name.casefold() for name, _reason in security.public_tables}
@@ -86,31 +183,39 @@ def check_security_coverage(
         for name in facts:
             if name.casefold() not in reached:
                 table = by_name[name.casefold()]
-                _fail(
-                    "security.uncovered-table",
-                    (
-                        f"{table.role.value} {name!r} is not reached by entitlement table "
-                        f"{entitlement.schema}.{entitlement.table_name}: no target is on it, "
-                        "and no active one-to-many relationship carries the filter there "
-                        "from a target. A user's rows are the AND of every entitlement "
-                        "table, so this one must reach it too. Add an entitlementTarget on "
-                        "it, a relationship from a targeted table, or, when no user's "
-                        'access depends on its rows, securityPublicTable "<table>: <reason>"'
-                    ),
-                    table.resource_uri,
+                why = _why_unreached(seeds, reached, name.casefold(), relationships, names)
+                findings.append(
+                    _error(
+                        "security.uncovered-table",
+                        (
+                            f"{table.role.value} {name!r} is not reached by entitlement table "
+                            f"{entitlement.schema}.{entitlement.table_name}. {why}. A user's "
+                            "rows are the AND of every entitlement table, so this one must "
+                            "reach it too. Add an entitlementTarget on it, fix or add the "
+                            "relationship, or, when no user's access depends on its rows, "
+                            'securityPublicTable "<table>: <reason>"'
+                        ),
+                        table.resource_uri,
+                    )
                 )
     for name in sorted(security.protected_tables):
         if name.casefold() not in reached_by_any:
-            _fail(
-                "security.uncovered-table",
-                (
-                    f"protected dimension {name!r} is reached by no entitlement table; "
-                    "target it (or a dimension above it) in one, or stop protecting it"
-                ),
-                by_name[name.casefold()].resource_uri,
+            findings.append(
+                _error(
+                    "security.uncovered-table",
+                    (
+                        f"protected dimension {name!r} is reached by no entitlement table; "
+                        "target it (or a dimension above it) in one, or stop protecting it"
+                    ),
+                    by_name[name.casefold()].resource_uri,
+                )
             )
-    _check_protected_conflicts(security, by_name, relationships, protected)
-    _check_userelationship(by_name, relationships, measures, filtered | protected)
+    findings.extend(_check_protected_conflicts(security, by_name, relationships, protected))
+    findings.extend(
+        _check_userelationship(by_name, relationships, measures, filtered | protected)
+    )
+    if findings:
+        raise GoldContractError.collected(findings)
     return ()
 
 
@@ -119,7 +224,7 @@ def _check_protected_conflicts(
     by_name: dict[str, GoldTableSpec],
     relationships: tuple[GoldRelationshipSpec, ...],
     protected: set[str],
-) -> None:
+) -> list[GoldContractError]:
     """A protected dimension filtering a table whose own filter ORs several columns.
 
     The dimension's filter reaches the table through its relationship and is ANDed with
@@ -131,20 +236,23 @@ def _check_protected_conflicts(
         for target in entitlement.targets
         if len(target.columns) > 1
     }
-    for item in relationships:
-        one, many = item.target_table.casefold(), item.source_table.casefold()
-        if item.is_active and one in protected and many in or_tables:
-            _fail(
-                "security.protected-dimension-conflict",
-                (
-                    f"protected dimension {item.target_table!r} filters "
-                    f"{item.source_table!r} through {item.source_column!r}, but "
-                    f"{item.source_table!r} carries an OR filter over several columns; "
-                    "the two are ANDed and hide rows the OR grants. Do not protect the "
-                    "dimension, or target one column"
-                ),
-                by_name[one].resource_uri,
-            )
+    return [
+        _error(
+            "security.protected-dimension-conflict",
+            (
+                f"protected dimension {item.target_table!r} filters "
+                f"{item.source_table!r} through {item.source_column!r}, but "
+                f"{item.source_table!r} carries an OR filter over several columns; "
+                "the two are ANDed and hide rows the OR grants. Do not protect the "
+                "dimension, or target one column"
+            ),
+            by_name[item.target_table.casefold()].resource_uri,
+        )
+        for item in relationships
+        if item.is_active
+        and item.target_table.casefold() in protected
+        and item.source_table.casefold() in or_tables
+    ]
 
 
 def _check_userelationship(
@@ -152,11 +260,12 @@ def _check_userelationship(
     relationships: tuple[GoldRelationshipSpec, ...],
     measures: tuple[GoldMeasureSpec, ...],
     secured: set[str],
-) -> None:
+) -> list[GoldContractError]:
     """A measure activating a relationship to a secured table fails at query time."""
     activated = activated_edges(measures)
+    findings: list[GoldContractError] = []
     if not activated:
-        return
+        return findings
     for item in relationships:
         ends = frozenset(
             {
@@ -170,14 +279,17 @@ def _check_userelationship(
             name for name in (item.source_table, item.target_table) if name.casefold() in secured
         )
         if hit:
-            _fail(
-                "security.userelationship-conflict",
-                (
-                    f"a measure activates {item.source_table}.{item.source_column} -> "
-                    f"{item.target_table}.{item.target_column} with USERELATIONSHIP, and "
-                    f"{hit[0]!r} carries a row filter; Power BI refuses that combination "
-                    "when the query runs. Make the relationship active, or rewrite the "
-                    "measure with TREATAS"
-                ),
-                by_name[hit[0].casefold()].resource_uri,
+            findings.append(
+                _error(
+                    "security.userelationship-conflict",
+                    (
+                        f"a measure activates {item.source_table}.{item.source_column} -> "
+                        f"{item.target_table}.{item.target_column} with USERELATIONSHIP, "
+                        f"and {hit[0]!r} carries a row filter; Power BI refuses that "
+                        "combination when the query runs. Make the relationship active, or "
+                        "rewrite the measure with TREATAS"
+                    ),
+                    by_name[hit[0].casefold()].resource_uri,
+                )
             )
+    return findings

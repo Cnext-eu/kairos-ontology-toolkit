@@ -15,7 +15,7 @@ from .gold_shape_checks import _USERELATIONSHIP, check_model_shape
 from .gold_materialize import _TMDL_TYPES
 from .calendar_columns import CALENDAR_COLUMN_NAMES, CALENDAR_DATE_TABLE_KEY
 from ..uri_utils import camel_to_snake
-from .gold_security.security_coverage import check_security_coverage
+from .gold_security.security_coverage import check_security_coverage, coverage_paths
 from .gold_security.security_shape import shape_security
 from .gold_specs import (
     DimensionalGoldSpec,
@@ -2942,6 +2942,9 @@ def with_security(spec: DimensionalGoldSpec, policy: SecurityPolicySpec) -> Dime
     security = shape_security(policy, spec.tables, _table_aliases(spec.tables))
     advisories = check_security_coverage(
         security, spec.tables, spec.relationships, spec.measures
+    )
+    security = replace(
+        security, coverage=coverage_paths(security, spec.tables, spec.relationships)
     )
     return replace(
         spec,

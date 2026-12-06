@@ -104,13 +104,16 @@ def product_security_policy(
     loaded = load_product_security(security_folder(hub_root))
     findings = loaded.findings_for(product_name)
     if findings:
-        first = findings[0]
-        where = f" ({first.source_path})" if first.source_path else ""
-        raise GoldContractError(
-            first.code,
-            f"{first.message}{where}",
-            rule_id="DD-263-security",
-            resource_uri=first.resource_uri,
+        raise GoldContractError.collected(
+            [
+                GoldContractError(
+                    item.code,
+                    item.message + (f" ({item.source_path})" if item.source_path else ""),
+                    rule_id="DD-263-security",
+                    resource_uri=item.resource_uri,
+                )
+                for item in findings
+            ]
         )
     return loaded.policies.get(product_name)
 

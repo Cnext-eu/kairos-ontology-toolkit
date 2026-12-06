@@ -24,7 +24,12 @@ from .policy_specs import (
 
 
 class GoldContractError(ValueError):
-    """An authored Gold product cannot be bound to actual Silver materialization."""
+    """An authored Gold product cannot be bound to actual Silver materialization.
+
+    ``findings`` holds every error a check collected before raising (DD-263: a product's
+    security findings are reported together, not one per run). For a single error it is
+    the error itself.
+    """
 
     def __init__(
         self,
@@ -33,12 +38,32 @@ class GoldContractError(ValueError):
         *,
         rule_id: str,
         resource_uri: str = "",
+        findings: tuple["GoldContractError", ...] = (),
     ) -> None:
         self.code = code
         self.rule_id = rule_id
         self.resource_uri = resource_uri
+        self.message = message
         self.blocking_rules = ((rule_id, message),)
+        self.findings = findings or (self,)
         super().__init__(f"{code}: {message}")
+
+    @classmethod
+    def collected(cls, errors: "list[GoldContractError] | tuple[GoldContractError, ...]"):
+        """One error carrying every one of *errors*; the error itself when there is one."""
+        errors = tuple(item for error in errors for item in error.findings)
+        if len(errors) == 1:
+            return errors[0]
+        first = errors[0]
+        error = cls(
+            first.code,
+            f"{len(errors)} findings:\n" + "\n".join(f"  - {item}" for item in errors),
+            rule_id=first.rule_id,
+            resource_uri=first.resource_uri,
+            findings=errors,
+        )
+        error.blocking_rules = tuple(rule for item in errors for rule in item.blocking_rules)
+        return error
 
 
 class GoldProductLogicalSpec(Protocol):

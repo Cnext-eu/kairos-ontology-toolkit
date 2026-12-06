@@ -232,17 +232,71 @@ def test_shape_public_rejects_a_dimension_and_a_targeted_fact():
 
     aliases = {table.name.casefold(): table for table in TABLES}
     entitlements = (_entitlement("CustomerPermissions", ("fact_job", ("client_code",))),)
-    with pytest.raises(GoldContractError, match="is a dimension"):
-        _shape_public(_public_source(("dim_customer", "x")), aliases, None, entitlements)
-    with pytest.raises(GoldContractError, match="filtered or public, not both"):
-        _shape_public(_public_source(("fact_job", "x")), aliases, None, entitlements)
-    with pytest.raises(GoldContractError, match="names no Gold table"):
-        _shape_public(_public_source(("fact_nowhere", "x")), aliases, None, entitlements)
-    deferred: list = []
-    assert (
-        _shape_public(_public_source(("fact_nowhere", "x")), aliases, deferred, entitlements) == ()
+    findings: list = []
+    source = _public_source(
+        ("dim_customer", "x"), ("fact_job", "x"), ("fact_nowhere", "x"), ("fact_shipment", "rates")
     )
-    assert deferred == [("securityPublicTable", "fact_nowhere")]
-    assert _shape_public(
-        _public_source(("fact_shipment", "rates")), aliases, None, entitlements
-    ) == (("fact_shipment", "rates"),)
+    assert _shape_public(source, aliases, entitlements, findings) == (("fact_shipment", "rates"),)
+    # Every bad value is reported, not only the first (#1178 review 4).
+    messages = [str(item) for item in findings]
+    assert len(messages) == 3, messages
+    assert "is a dimension" in messages[0]
+    assert "filtered or public, not both" in messages[1]
+    assert "names no Gold table" in messages[2]
+
+
+# --- #1178 review 4/5: every hole, each with the nearest reached table and the broken edge
+
+
+def test_a_wrong_way_edge_is_named_with_the_nearest_reached_table():
+    security = _security(_entitlement("CustomerPermissions", ("fact_shipment", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    message = str(caught.value)
+    assert "The filter reaches 'fact_shipment' (path fact_shipment -> fact_job)" in message
+    assert "fact_shipment.fact_job_sk -> fact_job.fact_job_sk points the wrong way" in message
+
+
+def test_an_inactive_edge_is_named_as_the_break():
+    edges = (_edge("fact_job", "dim_customer", active=False), EDGES[1])
+    security = _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, edges, ())
+    assert "fact_job.dim_customer_sk -> dim_customer.dim_customer_sk is inactive" in str(
+        caught.value
+    )
+
+
+def test_a_table_with_no_relationship_at_all_says_so():
+    security = _security(_entitlement("CountryPermissions", ("dim_country", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    assert "No relationship, in either direction, connects it" in str(caught.value)
+
+
+def test_every_uncovered_table_is_reported_at_once():
+    security = _security(_entitlement("CountryPermissions", ("dim_country", ("code",))))
+    with pytest.raises(GoldContractError) as caught:
+        check_security_coverage(security, TABLES, EDGES, ())
+    uncovered = [item for item in caught.value.findings if item.code == "security.uncovered-table"]
+    assert sorted(item.resource_uri for item in uncovered) == [
+        "urn:test#fact_job",
+        "urn:test#fact_shipment",
+    ]
+
+
+def test_coverage_paths_record_how_each_fact_is_reached():
+    from dataclasses import replace
+
+    from kairos_ontology.core.projections.dbt.gold_security.security_coverage import (
+        coverage_paths,
+    )
+
+    security = replace(
+        _security(_entitlement("CustomerPermissions", ("dim_customer", ("code",)))),
+        public_tables=(("fact_shipment", "rates"),),
+    )
+    assert coverage_paths(security, TABLES, EDGES) == (
+        ("fact_job", "entitlement_CustomerPermissions", ("dim_customer", "fact_job")),
+        ("fact_shipment", "entitlement_CustomerPermissions", ("public",)),
+    )

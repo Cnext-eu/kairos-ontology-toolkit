@@ -254,16 +254,18 @@ def _gold_product_checks(
             )
         except GoldContractError as exc:
             if str(getattr(exc, "code", "")).startswith("security."):
+                # Every finding of the product, each its own diagnostic (#1178 review 4).
                 return (
                     product.name,
                     [
                         CompileDiagnostic(
-                            code=exc.code,
-                            message=str(exc).removeprefix(f"{exc.code}: "),
+                            code=item.code,
+                            message=str(item).removeprefix(f"{item.code}: "),
                             severity=DiagnosticSeverity.ERROR,
                             location=SourceLocation(path=f"gold product {product.name}"),
-                            rule_id=exc.rule_id or "DD-263-security",
+                            rule_id=item.rule_id or "DD-263-security",
                         )
+                        for item in exc.findings
                     ],
                     "",
                 )
@@ -486,8 +488,13 @@ def _report_gold_product_checks(
             continue
         for diagnostic in diagnostics:
             click.echo(diagnostic.render())
+        errors = sum(
+            getattr(item.severity, "value", item.severity) == "error" for item in diagnostics
+        )
         click.echo(
-            f"✓ Gold product {name}: shape check found {len(diagnostics)} finding(s)"
+            f"✗ Gold product {name}: {errors} blocking finding(s) of {len(diagnostics)}"
+            if errors
+            else f"✓ Gold product {name}: shape check found {len(diagnostics)} finding(s)"
             if diagnostics
             else f"✓ Gold product {name}: shape check clean"
         )

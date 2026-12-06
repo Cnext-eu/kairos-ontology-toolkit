@@ -120,21 +120,18 @@ def _shape_lookup(
     table: EntitlementTableSpec,
     target_column: GoldColumnSpec,
     aliases: dict[str, GoldTableSpec],
-    deferred: list[tuple[str, str]] | None,
-) -> GoldEntitlementLookupSpec | None:
+) -> GoldEntitlementLookupSpec:
     lookup = target.lookup
     assert lookup is not None
     source = aliases.get(lookup.table.casefold())
     if source is None:
-        if deferred is not None:
-            deferred.append(("lookupTable", lookup.table))
-            return None
         _fail(
             "security.lookup-column-unknown",
             f"lookupTable {lookup.table!r} is not a Gold table of this product",
             rule_id=_DYNAMIC_RULE,
             resource_uri=table.resource_uri,
         )
+        raise AssertionError("unreachable")
     code = "security.lookup-column-unknown"
     key = _column(source, lookup.key_column, lookup.key_column, table.resource_uri, code)
     _business_key(key, table.key_type, f"{source.name}.{key.name}", table.resource_uri)
@@ -161,56 +158,59 @@ def _shape_lookup(
     )
 
 
+def _shape_target(
+    target: EntitlementTargetSpec,
+    table: EntitlementTableSpec,
+    aliases: dict[str, GoldTableSpec],
+) -> GoldEntitlementTargetSpec:
+    table_part = target.columns[0].split(".", 1)[0]
+    gold_table = aliases.get(table_part.casefold())
+    if gold_table is None:
+        _fail(
+            "security.unknown-target-column",
+            f"target {target.columns[0]!r} names no Gold table of this product",
+            rule_id=_DYNAMIC_RULE,
+            resource_uri=table.resource_uri,
+        )
+        raise AssertionError("unreachable")
+    columns: list[str] = []
+    for value in target.columns:
+        column = _column(
+            gold_table,
+            value.split(".", 1)[1],
+            value,
+            table.resource_uri,
+            "security.unknown-target-column",
+        )
+        if target.lookup is None:
+            _business_key(column, table.key_type, value, table.resource_uri)
+        columns.append(column.name)
+    lookup = None
+    if target.lookup is not None:
+        target_column = _column(
+            gold_table,
+            columns[0],
+            target.columns[0],
+            table.resource_uri,
+            "security.unknown-target-column",
+        )
+        lookup = _shape_lookup(target, table, target_column, aliases)
+    return GoldEntitlementTargetSpec(
+        table_name=gold_table.name, columns=tuple(columns), lookup=lookup
+    )
+
+
 def _shape_entitlement_table(
     table: EntitlementTableSpec,
     aliases: dict[str, GoldTableSpec],
-    deferred: list[tuple[str, str]] | None,
+    findings: list[GoldContractError],
 ) -> GoldEntitlementTableSpec:
     targets: list[GoldEntitlementTargetSpec] = []
     for target in table.targets:
-        table_part = target.columns[0].split(".", 1)[0]
-        gold_table = aliases.get(table_part.casefold())
-        if gold_table is None:
-            if deferred is not None:
-                # Another domain's table: unknowable on a single-domain compile, checked
-                # when the whole product is shaped (#1003).
-                deferred.extend(("entitlementTarget", value) for value in target.columns)
-                continue
-            _fail(
-                "security.unknown-target-column",
-                f"target {target.columns[0]!r} names no Gold table of this product",
-                rule_id=_DYNAMIC_RULE,
-                resource_uri=table.resource_uri,
-            )
-        columns: list[str] = []
-        for value in target.columns:
-            column = _column(
-                gold_table,
-                value.split(".", 1)[1],
-                value,
-                table.resource_uri,
-                "security.unknown-target-column",
-            )
-            if target.lookup is None:
-                _business_key(column, table.key_type, value, table.resource_uri)
-            columns.append(column.name)
-        lookup = None
-        if target.lookup is not None:
-            target_column = _column(
-                gold_table,
-                columns[0],
-                target.columns[0],
-                table.resource_uri,
-                "security.unknown-target-column",
-            )
-            lookup = _shape_lookup(target, table, target_column, aliases, deferred)
-            if lookup is None:
-                continue
-        targets.append(
-            GoldEntitlementTargetSpec(
-                table_name=gold_table.name, columns=tuple(columns), lookup=lookup
-            )
-        )
+        try:
+            targets.append(_shape_target(target, table, aliases))
+        except GoldContractError as exc:
+            findings.append(exc)
     return GoldEntitlementTableSpec(
         model_name=f"entitlement_{table.table_name}",
         schema=table.schema,
@@ -227,22 +227,24 @@ def _shape_entitlements(
     source: SecurityPolicySpec,
     tables: tuple[GoldTableSpec, ...],
     aliases: dict[str, GoldTableSpec],
-    deferred: list[tuple[str, str]] | None,
+    findings: list[GoldContractError],
 ) -> tuple[GoldEntitlementTableSpec, ...]:
     shaped = tuple(
-        _shape_entitlement_table(item, aliases, deferred) for item in source.entitlement_tables
+        _shape_entitlement_table(item, aliases, findings) for item in source.entitlement_tables
     )
     taken = {table.name.casefold() for table in tables}
     for item in shaped:
         if item.model_name.casefold() in taken:
-            _fail(
-                "security.entitlement-name-collision",
-                (
-                    f"entitlement table {item.schema}.{item.table_name} would be carried as "
-                    f"{item.model_name!r}, which another model table already uses"
-                ),
-                rule_id=_DYNAMIC_RULE,
-                resource_uri=source.resource_uri,
+            findings.append(
+                GoldContractError(
+                    "security.entitlement-name-collision",
+                    (
+                        f"entitlement table {item.schema}.{item.table_name} would be carried "
+                        f"as {item.model_name!r}, which another model table already uses"
+                    ),
+                    rule_id=_DYNAMIC_RULE,
+                    resource_uri=source.resource_uri,
+                )
             )
         taken.add(item.model_name.casefold())
     return shaped
@@ -251,41 +253,38 @@ def _shape_entitlements(
 def _shape_protected(
     source: SecurityPolicySpec,
     aliases: dict[str, GoldTableSpec],
-    deferred: list[tuple[str, str]] | None,
+    findings: list[GoldContractError],
 ) -> tuple[str, ...]:
     """Resolve ``securityProtectedTable`` to dimension model names."""
     names: set[str] = set()
     for value in source.protected_tables:
         table = aliases.get(value.casefold())
         if table is None:
-            if deferred is not None:
-                deferred.append(("securityProtectedTable", value))
-                continue
-            _fail(
+            problem = "names no Gold table of this product"
+        elif table.role is not GoldTableRole.DIMENSION:
+            problem = (
+                f"is a {table.role.value}; facts and bridges are always secured, only a "
+                "dimension is listed here"
+            )
+        else:
+            names.add(table.name)
+            continue
+        findings.append(
+            GoldContractError(
                 "security.unknown-protected-table",
-                f"securityProtectedTable {value!r} names no Gold table of this product",
+                f"securityProtectedTable {value!r} {problem}",
                 rule_id=_DYNAMIC_RULE,
                 resource_uri=source.resource_uri,
             )
-        if table.role is not GoldTableRole.DIMENSION:
-            _fail(
-                "security.unknown-protected-table",
-                (
-                    f"securityProtectedTable {value!r} is a {table.role.value}; facts and "
-                    "bridges are always secured, only a dimension is listed here"
-                ),
-                rule_id=_DYNAMIC_RULE,
-                resource_uri=source.resource_uri,
-            )
-        names.add(table.name)
+        )
     return tuple(sorted(names))
 
 
 def _shape_public(
     source: SecurityPolicySpec,
     aliases: dict[str, GoldTableSpec],
-    deferred: list[tuple[str, str]] | None,
     entitlements: tuple[GoldEntitlementTableSpec, ...],
+    findings: list[GoldContractError],
 ) -> tuple[tuple[str, str], ...]:
     """Resolve ``securityPublicTable`` to fact and bridge model names."""
     targeted = {
@@ -295,9 +294,6 @@ def _shape_public(
     for value, reason in source.public_tables:
         table = aliases.get(value.casefold())
         if table is None:
-            if deferred is not None:
-                deferred.append(("securityPublicTable", value))
-                continue
             problem = "names no Gold table of this product"
         elif table.role is GoldTableRole.DIMENSION:
             problem = "is a dimension, and dimensions are public unless protected already"
@@ -306,11 +302,13 @@ def _shape_public(
         else:
             resolved[table.name] = reason
             continue
-        _fail(
-            "security.invalid-public-table",
-            f"securityPublicTable {value!r} {problem}",
-            rule_id=_DYNAMIC_RULE,
-            resource_uri=source.resource_uri,
+        findings.append(
+            GoldContractError(
+                "security.invalid-public-table",
+                f"securityPublicTable {value!r} {problem}",
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=source.resource_uri,
+            )
         )
     return tuple(sorted(resolved.items()))
 
@@ -322,10 +320,15 @@ def shape_security(
 ) -> GoldSecuritySpec:
     """Resolve a product's policy against that product's shaped tables (DD-263).
 
-    Always called on the whole product, so every table a policy names is known.
+    Always called on the whole product, so every table a policy names is known. Every
+    target, protected and public table is checked; all failures are raised together.
     """
-    deferred = None
-    entitlements = _shape_entitlements(source, tables, aliases, deferred)
+    findings: list[GoldContractError] = []
+    entitlements = _shape_entitlements(source, tables, aliases, findings)
+    protected = _shape_protected(source, aliases, findings)
+    public = _shape_public(source, aliases, entitlements, findings)
+    if findings:
+        raise GoldContractError.collected(findings)
     return GoldSecuritySpec(
         resource_uri=source.resource_uri,
         identity_expression=source.identity_expression.value,
@@ -336,6 +339,6 @@ def shape_security(
         negative_tests=source.negative_tests,
         test_evidence=source.test_evidence,
         wildcard=source.wildcard,
-        protected_tables=_shape_protected(source, aliases, deferred),
-        public_tables=_shape_public(source, aliases, deferred, entitlements),
+        protected_tables=protected,
+        public_tables=public,
     )
