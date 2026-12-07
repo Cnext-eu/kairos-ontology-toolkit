@@ -37,6 +37,127 @@ Model the access-relevant relationships as distinct, role-specific columns in Go
 (`local_client_code`, `shipper_code`). Filtering a role bridge with bidirectional security
 filtering ORs the roles together: a wildcard on shipper then shows every client's rows.
 
+### How AND and OR combine
+
+Four rules decide what a user sees. Each is shown below on the same five jobs.
+
+| Rule | Where | Meaning |
+|---|---|---|
+| **OR** between a user's rows | one entitlement table | The user's rows are a list: any value in it matches. |
+| **AND** between tables | entitlement tables and grant tables of one policy | A row must pass every table. No row in one of them: nothing. |
+| **OR** between columns | the `targetColumn` values of one target or dimension | The value may match any of the columns. |
+| **OR** between grants, **AND** inside a grant | one grant table | Any one grant must match, on every one of its columns. |
+
+| Job | Company | Mode | Client | Controlling customer |
+|---|---|---|---|---|
+| J1 | BE | ROAD | C1 | C9 |
+| J2 | BE | RAIL | C2 | C1 |
+| J3 | US | ROAD | C1 | C3 |
+| J4 | US | RAIL | C3 | C3 |
+| J5 | FR | SEA | C2 | C2 |
+
+**1. Several rows in one entitlement table: a list (OR).**
+
+| CompanyPermissions | |
+|---|---|
+| anna | BE |
+| anna | US |
+
+Anna sees the jobs of BE **or** US: J1, J2, J3, J4.
+
+**2. Two entitlement tables: both must grant (AND).**
+
+| CompanyPermissions | | | ModePermissions | |
+|---|---|---|---|---|
+| anna | BE | | anna | ROAD |
+| anna | US | | carl | RAIL |
+| bob | BE | | | |
+| carl | * | | | |
+
+- Anna: company in {BE, US} **and** mode in {ROAD}: J1, J3.
+- Bob: a company grant but no mode grant: **nothing**. A table with no row for the user
+  closes everything; to leave a dimension open, give the wildcard.
+- Carl: every company (`*`) **and** mode RAIL: J2, J4.
+
+**3. Several columns in one target: either may match (OR).**
+
+`CustomerPermissions` targets `Job.local_client_code` and `Job.controlling_customer_code`.
+Dora is granted customer C1. She sees the jobs where C1 is the client **or** the controlling
+customer: J1, J3 (client) and J2 (controlling customer). With a company grant for BE as well,
+the two tables are ANDed: J1, J2.
+
+**4. Where entitlement tables stop: combinations.**
+
+Eve should see **road jobs of BE** and **rail jobs of US**: J1 and J4. Entitlement tables
+can only hold the two lists:
+
+| CompanyPermissions | | | ModePermissions | |
+|---|---|---|---|---|
+| eve | BE | | eve | ROAD |
+| eve | US | | eve | RAIL |
+
+Company in {BE, US} **and** mode in {ROAD, RAIL} is every combination of the two lists: J1,
+J2, J3, J4. Rail jobs of BE (J2) and road jobs of US (J3) are shown although nobody granted
+them. The tables have lost which company goes with which mode.
+
+A grant table keeps them together, one row per grant:
+
+| StaffGrants | grant | company | mode |
+|---|---|---|---|
+| eve | 1 | BE | ROAD |
+| eve | 2 | US | RAIL |
+
+Grant 1 (BE **and** ROAD) **or** grant 2 (US **and** RAIL): J1, J4.
+
+**5. Grants that leave different columns open.**
+
+Fay should see **everything of BE** and **every sea job**: J1, J2, J5.
+
+| StaffGrants | grant | company | mode |
+|---|---|---|---|
+| fay | 1 | BE | * |
+| fay | 2 | * | SEA |
+
+Grant 1 matches J1 and J2; grant 2 matches J5. In entitlement tables the same access cannot be
+written at all: with the wildcards it reads company in {BE, `*`} and mode in {`*`, SEA}, which
+is every job; without them it reads company BE and mode SEA, which is no job here.
+
+**6. A grant table and an entitlement table together: AND.**
+
+Eve's two grants from example 4, plus `CustomerPermissions` granting her customer C1. She
+must pass both: of J1 and J4, only J1 has C1. A policy can link several grant tables too;
+each is one more condition.
+
+**7. When it is not a grant table: every combination.**
+
+Gus is granted (BE, ROAD), (BE, RAIL), (US, ROAD) and (US, RAIL). That is every combination
+of two companies and two modes, so nothing is lost by writing it as two lists: company in {BE,
+US} and mode in {ROAD, RAIL}, four rows in two entitlement tables, as in example 2. Use a
+grant table only when the grants are **not** every combination. An access application that
+writes thousands of grants for one user has usually written out such a product.
+
+**Blank is never "any".** A grant (BE, *blank*) gives nothing: only the wildcard opens a
+column. The same holds for an entitlement table: no row is no access.
+
+Put together, a row is visible when:
+
+```text
+    every entitlement table grants it        (AND between tables)
+        = one of the user's keys, or the wildcard, matches
+          one of the target's columns        (OR between rows, OR between columns)
+AND every grant table grants it              (AND between tables)
+        = at least one of the user's grants  (OR between grants)
+          matches on all of its columns      (AND inside a grant)
+```
+
+| You need | Use |
+|---|---|
+| One dimension, or several that every user needs together | one entitlement table per dimension |
+| "Client or controlling customer" | several `targetColumn` values on one target |
+| Combinations that go together (BE with road, US with rail) | a grant table |
+| Grants that leave different columns open (all of BE, plus all sea) | a grant table |
+| Every combination of a few lists | entitlement tables, not a grant table |
+
 ## 2. Author the policy
 
 Security belongs to a **Gold product**, not to a domain: two products can read the same
