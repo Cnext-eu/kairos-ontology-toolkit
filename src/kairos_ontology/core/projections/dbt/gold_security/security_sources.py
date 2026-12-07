@@ -19,7 +19,13 @@ import re
 
 import yaml
 
-from ..gold_specs import GoldEntitlementTableSpec, GoldSecuritySpec, GoldTableSpec
+from ..gold_specs import (
+    GoldEntitlementTableSpec,
+    GoldGrantDimensionSpec,
+    GoldGrantTableSpec,
+    GoldSecuritySpec,
+    GoldTableSpec,
+)
 from ..policy_specs import GoldTableRole
 
 
@@ -114,16 +120,122 @@ def _case_collisions(item: GoldEntitlementTableSpec, seen: set[tuple[str, str]])
     return tests
 
 
+_WARN = {"config": {"severity": "warn"}}
+
+
+def _dimension_tests(
+    dimension: GoldGrantDimensionSpec,
+    grant: GoldGrantTableSpec,
+    roles: dict[str, GoldTableRole],
+    seen: set[tuple[str, str]],
+) -> list:
+    """The warn-level tests of one grant dimension column (DD-265).
+
+    Only the wildcard means "any", so a null or blank value is a loader mistake. The row
+    filter already ignores such a grant, so these warn: the build reports the rows, and
+    a grant that grants nothing does not stop a deploy. The others are the tests of an
+    entitlement key: a value no row of a dimension has, and compared values that differ
+    only by case (#1181).
+    """
+    tests: list = [{"not_null": dict(_WARN)}]
+    if dimension.tmdl_type == "string":
+        tests.append({"kairos_not_blank": dict(_WARN)})
+        literal = "'" + dimension.wildcard.replace("'", "''") + "'"
+    else:
+        literal = dimension.wildcard
+    if len(dimension.columns) == 1 and roles.get(grant.target_table) is GoldTableRole.DIMENSION:
+        tests.append(
+            {
+                "relationships": {
+                    "arguments": {
+                        "to": f"ref('{grant.target_table}')",
+                        "field": dimension.columns[0],
+                    },
+                    "config": {"severity": "warn", "where": f"{dimension.column} <> {literal}"},
+                }
+            }
+        )
+    if dimension.tmdl_type == "string":
+        for column in dimension.columns:
+            if (grant.target_table, column) in seen:
+                continue
+            seen.add((grant.target_table, column))
+            tests.append(
+                {
+                    "kairos_case_collision": {
+                        "arguments": {"to": f"ref('{grant.target_table}')", "field": column},
+                        "config": {"severity": "warn"},
+                    }
+                }
+            )
+    return tests
+
+
+def _grant_source(
+    product_name: str,
+    grant: GoldGrantTableSpec,
+    security: GoldSecuritySpec,
+    roles: dict[str, GoldTableRole],
+    seen: set[tuple[str, str]],
+) -> dict:
+    return {
+        "name": grant.table_name,
+        "description": (
+            f"Grant table read by the {product_name} semantic model's row-level security: "
+            "one row per grant, one column per dimension. A row is visible when any of "
+            "the user's grants matches it on every dimension; only a dimension's wildcard "
+            "means any value, and a blank grants nothing. Loaded by the dataplatform."
+        ),
+        "meta": {
+            "kairos_entitlement_schema": grant.schema,
+            "kairos_security_policy": security.resource_uri,
+        },
+        "columns": [
+            {
+                "name": grant.user_column,
+                "description": "The user identity the role compares with "
+                f"{security.identity_expression or 'the identity expression'}.",
+                "tests": ["not_null"],
+            },
+            {
+                "name": grant.grant_id_column,
+                "description": "Identifies the grant among the user's grants.",
+                "tests": ["not_null"],
+            },
+            *(
+                {
+                    "name": dimension.column,
+                    "description": (
+                        f"Dimension of the grant; {dimension.wildcard!r} means any value."
+                    ),
+                    "tests": _dimension_tests(dimension, grant, roles, seen),
+                }
+                for dimension in grant.dimensions
+            ),
+        ],
+        "tests": [
+            {
+                "dbt_utils.unique_combination_of_columns": {
+                    "arguments": {
+                        "combination_of_columns": [grant.user_column, grant.grant_id_column]
+                    },
+                    "config": {"severity": "warn"},
+                }
+            }
+        ],
+    }
+
+
 def entitlement_sources_yaml(
     product_name: str,
     security: GoldSecuritySpec | None,
     gold_tables: tuple[GoldTableSpec, ...] = (),
 ) -> str | None:
-    """The catalog, or None when the product has no entitlement tables."""
-    if security is None or not security.entitlement_tables:
+    """The catalog, or None when the product has no entitlement or grant tables."""
+    if security is None or not (security.entitlement_tables or security.grant_tables):
         return None
-    tables = []
     seen: set[tuple[str, str]] = set()
+    tables = []
     for item in sorted(security.entitlement_tables, key=lambda entry: entry.table_name):
         tables.append(
             {
@@ -167,6 +279,11 @@ def entitlement_sources_yaml(
                 ],
             }
         )
+    roles = {table.name: table.role for table in gold_tables}
+    tables.extend(
+        _grant_source(product_name, grant, security, roles, seen)
+        for grant in sorted(security.grant_tables, key=lambda entry: entry.table_name)
+    )
     document = {
         "version": 2,
         "sources": [

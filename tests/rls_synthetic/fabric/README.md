@@ -80,3 +80,28 @@ default (`real`) only the personas whose grants are stored by UPN can pass in th
 - Open a new XMLA session per persona; a long-lived one returned rows from before the refresh.
 - REST `executeQueries` with `impersonatedUserName` and embed tokens with an effective identity
   are both refused for Direct Lake with SSO, which is what the toolkit emits.
+
+## The grant-table run (DD-265, #1194)
+
+`grants_run.py` deploys the same hub under another policy: one grant table,
+`permissions.ClientGrants`, whose grants the row filter of `dim_client` evaluates
+(`tests/rls_synthetic/grants_hub.py`). Same setup and variables; give it its own
+`RLS_E2E_WORKDIR` and `RLS_E2E_MODEL_NAME`, or it replaces the other run's model.
+
+```bash
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run prepare
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run load
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run build
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run deploy
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run personas
+```
+
+`load` also fills `permissions.ClientGrants`; `build` and `deploy` are the phases above.
+`personas` rewrites the grant table per persona, refreshes until the model holds it, queries
+over XMLA with `Roles=Reader` and compares with `grants_hub.expected_for`. Expect warnings
+from `build`: the personas hold blank and null grants on purpose.
+
+Not run yet when this was written. Its first run is the first time the engine evaluates the
+grant filter, so it is where three things the CI interpreter only models are settled: `==`
+between a text column and a text literal, `TRIM ( … ) <> ""` on a blank, and `FILTER` over a
+table variable inside a row filter on a Direct Lake model.

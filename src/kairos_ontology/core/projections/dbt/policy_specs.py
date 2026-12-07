@@ -956,6 +956,31 @@ class EntitlementTargetFact:
 
 
 @dataclass(frozen=True, slots=True)
+class GrantDimensionFact:
+    """One ``kairos-ext:grantDimension``: a grant column and what it matches (DD-265)."""
+
+    resource_uri: str
+    sort_key: str
+    key_column: AuthoredValuesFact
+    key_type: AuthoredValuesFact
+    wildcard: AuthoredValuesFact
+    target: EntitlementTargetFact
+
+
+@dataclass(frozen=True, slots=True)
+class GrantTableFact:
+    """One ``kairos-ext:GrantTable``: a warehouse table with one row per grant (DD-265)."""
+
+    resource_uri: str
+    sort_key: str
+    schema: AuthoredValuesFact
+    table_name: AuthoredValuesFact
+    user_column: AuthoredValuesFact
+    grant_id_column: AuthoredValuesFact
+    dimensions: tuple[GrantDimensionFact, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class EntitlementTableFact:
     """One ``kairos-ext:EntitlementTable``: a warehouse table of user grants (DD-263)."""
 
@@ -988,6 +1013,8 @@ class SecurityFact:
     identity_expression: AuthoredValuesFact | None = None
     wildcard: AuthoredValuesFact | None = None
     entitlement_tables: tuple[EntitlementTableFact, ...] = ()
+    #: ``kairos-ext:grantTable``: tables with one row per grant (DD-265).
+    grant_tables: tuple[GrantTableFact, ...] = ()
     protected_tables: AuthoredValuesFact | None = None
     public_tables: AuthoredValuesFact | None = None
     #: Local names of the retired DD-113 placeholder terms authored on the policy
@@ -1195,6 +1222,33 @@ class EntitlementTargetSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class GrantDimensionSpec:
+    """One dimension of a grant table: its column and what the value is matched with."""
+
+    column: str
+    key_type: EntitlementKeyType
+    #: The value meaning "any"; never empty (``security.grant-wildcard-missing``).
+    wildcard: str
+    target: EntitlementTargetSpec
+
+
+@dataclass(frozen=True, slots=True)
+class GrantTableSpec:
+    """A normalized ``kairos-ext:GrantTable`` (DD-265): OR across rows, AND inside a row.
+
+    The semantic model carries the table hidden and the row filter of the target table
+    tests the user's grants against each row, so a grant change is live.
+    """
+
+    resource_uri: str
+    schema: str
+    table_name: str
+    user_column: str
+    grant_id_column: str
+    dimensions: tuple[GrantDimensionSpec, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class EntitlementTableSpec:
     """A normalized ``kairos-ext:EntitlementTable`` (DD-263)."""
 
@@ -1228,6 +1282,8 @@ class SecurityPolicySpec:
     protected_tables: tuple[str, ...] = ()
     #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
     public_tables: tuple[tuple[str, str], ...] = ()
+    #: Grant tables (DD-265), ANDed with the entitlement tables and with each other.
+    grant_tables: tuple[GrantTableSpec, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

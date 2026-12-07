@@ -203,6 +203,12 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
   (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
   its bridge with a role condition. Never propose bidirectional security filtering on a role
   bridge: it ORs the roles and leaks under the wildcard.
+- Entitlement tables are ANDed per dimension. When one user holds several grants that add up
+  ("road for company BE, rail for company US"), declare the application's table as a
+  `GrantTable` linked with `grantTable` (DD-265): OR across a user's grants, AND inside one,
+  only the wildcard means "any", every dimension a column of one Gold table. Read "Grant
+  tables" in `row-level-security.md` and ask its questions first; a cross product of values is
+  not a grant table.
 - Every fact and bridge must be reached by every entitlement table through active one-to-many
   relationships (`security.uncovered-table`). Dimensions are public unless listed in
   `securityProtectedTable`. A fact no access rule is about (exchange rates) is declared

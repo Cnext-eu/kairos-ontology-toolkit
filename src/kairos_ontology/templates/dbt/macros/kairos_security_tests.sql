@@ -16,3 +16,15 @@ where {{ adapter.quote(field) }} is not null
 group by lower({{ adapter.quote(field) }})
 having count(distinct {{ adapter.quote(field) }}) > 1
 {% endmacro %}
+
+{#-
+  DD-265 grant tables. Only a dimension's wildcard means "any value", so text that is
+  empty or only spaces is a loader mistake: the row filter ignores such a grant. One row
+  per offending row; a null is `not_null`'s to report.
+-#}
+{% macro test_kairos_not_blank(model, column_name) %}
+select {{ adapter.quote(column_name) }} as blank_value
+from {{ model }}
+where {{ adapter.quote(column_name) }} is not null
+  and trim({{ adapter.quote(column_name) }}) = ''
+{% endmacro %}

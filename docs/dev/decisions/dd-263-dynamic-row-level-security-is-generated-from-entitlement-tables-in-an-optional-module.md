@@ -95,6 +95,10 @@ The semantics:
   entitlement table, the target's columns are **OR**ed, and the wildcard grants every row. A
   text key takes the policy's wildcard; an `EntitlementTable` may declare its own, and an
   integer key has one only when its table declares an integer literal (`-1`).
+  *Amended 2026-12-08 (#1194):* a policy may also link grant tables
+  ([DD-265](dd-265-a-grant-table-is-evaluated-in-the-row-filter-or-across-grants-and-inside-one.md)),
+  one row per grant, OR across a user's grants and AND inside one. A grant table is ANDed
+  with the entitlement tables, and a policy needs at least one of either.
 - A policy generates **one role**. Roles are unioned, so every role would have to carry every
   filter and a second role could never differ; several groups are assigned to the one role
   (`security.several-roles`). `failClosed` is optional and can only be `true`.

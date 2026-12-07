@@ -365,7 +365,7 @@ checked against the shaped product in `security_shape.py`. All block:
 | Code | Raised when |
 |---|---|
 | `security.identity-expression-missing` / `-unknown` | a policy without an `identityExpression`, or a value outside `upn`, `objectId`, `upnOrObjectId` |
-| `security.entitlement-table-missing` | a policy with no entitlement table |
+| `security.entitlement-table-missing` | a policy with no entitlement table and no grant table |
 | `security.invalid-entitlement-table` | a missing or non-identifier schema/table/column, an unknown key type, or user column = key column |
 | `security.duplicate-entitlement-table` | two entitlement tables with the same schema and name |
 | `security.entitlement-target-missing` | an entitlement table with no target |
@@ -382,6 +382,10 @@ checked against the shaped product in `security_shape.py`. All block:
 | `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
 | `security.invalid-public-table` | a `securityPublicTable` without `"<table>: <reason>"`, naming no table, a dimension, a table also targeted, or a table twice |
 | `security.unknown-protected-table` | a `securityProtectedTable` names no Gold table, or names a fact or bridge |
+| `security.invalid-grant-table` | a `GrantTable` (DD-265) without schema, table, user column or `grantIdColumn`; a dimension without its own `entitlementKeyColumn`, using a column twice, or using a lookup; or a warehouse table declared twice |
+| `security.grant-dimension-missing` | a grant table declares no `grantDimension` |
+| `security.grant-wildcard-missing` | an integer grant dimension without an integer `entitlementWildcard` |
+| `security.grant-dimension-table-mismatch` | the dimensions of one grant table are on more than one Gold table |
 
 Checked on the whole product only (`gold_security/security_coverage.py`), in `emit-gold` and
 in `compile --check` and `compile --emit` once every domain of the product compiled in the run;
@@ -391,9 +395,9 @@ the path:
 
 | Code | Raised when |
 |---|---|
-| `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every entitlement table, or a protected dimension by none, through active one-to-many relationships |
+| `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every entitlement table and every grant table, or a protected dimension by none, through active one-to-many relationships |
 | `security.coverage-unchecked` | the product requires security, but it does not shape or its shape pass fails, so coverage was never proven; a skipped proof fails the run instead of becoming a note |
-| `security.protected-dimension-conflict` | a protected dimension filters a table whose own target ORs several columns |
+| `security.protected-dimension-conflict` | a protected dimension filters a table whose own target, or a grant dimension on it, ORs several columns |
 | `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |
 | `security.product-undeclared` | the hub enabled security (`gold.security: required` or a file in `model/security/`) and the product has neither a policy nor a waiver |
 | `security.conflicting-declaration` | a product has a policy and a waiver in `kairos.yaml` |

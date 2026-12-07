@@ -264,6 +264,10 @@ reads them directly from the warehouse; dbt does not build them. This repository
   `overrides: <hub package>` and the real database and schema, in `models/_sources.yml`;
   `kairos-ontology validate-source-bindings` fails until you do, and `dbt build` then tests the
   rows before the model is refreshed.
+- **Grant tables:** a policy can also read a grant table: one row per grant, with the user,
+  a grant id and one column per dimension. Load it like an entitlement table, in the same
+  place, and write the wildcard (`*`) for "any value". A blank or null dimension gives that
+  grant nothing; `dbt build` warns about such rows and does not stop.
 - **Grants:** viewers who read the model with their own identity (SSO) need read access on the
   entitlement schema, like on Gold. A fixed-identity connection needs it for that identity only.
 - **Test before go-live:** as a Viewer without Build permission, check one user per access

@@ -89,3 +89,39 @@ def test_compare_reports_leaks_over_blocking_and_entitlement_rows():
     assert problems[0].startswith("LEAK dim_client: ['c999']")
     assert problems[1].startswith("OVER-BLOCKED dim_client: ['c002']")
     assert problems[2].startswith("ENTITLEMENT entitlement_X")
+
+
+# --- the grant-table run (DD-265, #1194) ------------------------------------------------
+
+
+def test_the_grant_run_swaps_only_the_persona_under_test():
+    from tests.rls_synthetic import grants_hub
+
+    cast = grants_hub.swapped("be-sme", "runner@example.test", "oid-runner")
+    users = {row["user_reference"] for row in grants_hub.grant_rows(cast)}
+    assert "oid-runner" in users and "oid-bes" not in users
+    assert grants_hub.swapped(None, "runner@example.test", "oid-runner") == grants_hub.PERSONAS
+
+
+def test_the_grant_run_identity_swap_keeps_visibility():
+    from tests.rls_synthetic import grants_hub
+
+    rows = rls_hub.product_rows()
+    for persona in grants_hub.PERSONAS:
+        cast = grants_hub.swapped(persona.name, "runner@example.test", "oid-runner")
+        me = next(item for item in cast if item.name == persona.name)
+        assert grants_hub.expected_for(me, rows, cast) == grants_hub.expected_for(
+            persona, rows
+        ), persona.name
+        assert len(grants_hub.own_grants(me, cast)) == len(persona.grants), persona.name
+
+
+def test_the_grant_run_writes_and_reads_the_same_rows():
+    from tests.rls_synthetic import grants_hub
+    from tests.rls_synthetic.fabric import grants_run
+
+    rows = grants_hub.grant_rows()
+    assert all(len(line) == 5 for line in grants_run.grant_table_rows(rows))
+    seen = grants_run.model_rows(rows)
+    assert len(seen) == len(rows) and all(len(line) == 4 for line in seen)
+    assert ["oid-blank", "nl", "", "*"] in seen  # a null comes back as a blank

@@ -75,6 +75,35 @@ must have the return column's type.
 - Keys are **business keys** matching the Gold column's values and type
   (`entitlementKeyType "integer"` for numeric keys). A surrogate target is refused.
 
+## Grant tables: several grants per user (DD-265)
+
+Entitlement tables are ANDed per dimension, so they cannot express "road jobs of company BE,
+and rail jobs of company US": per dimension that also shows rail jobs of BE and road jobs of
+US. When the access application stores one row per **grant**, with one column per dimension,
+propose a `GrantTable` linked from the policy with `grantTable`. The semantic model carries it
+as a hidden table and the row filter tests the user's grants against each row. The authoring
+example is in the how-to guide.
+
+| Rule | Effect |
+|---|---|
+| OR across grants, AND inside a grant | A row is visible when any of the user's grants matches it on every dimension. |
+| Only the wildcard means "any" | A blank or null dimension gives nothing, and `dbt build` warns. Never accept "empty means all" from the loader. |
+| One target table, direct columns | Every dimension is a column of the same Gold table. No lookup: bring the value onto that table, or keep that dimension in an entitlement table. |
+| ANDed with entitlement tables | A policy can link both; a user must pass all of them. |
+| Live | A grant change works like an entitlement change; nothing is built in dbt. |
+
+Ask before proposing one:
+
+1. Is it a list of grants, or a cross product written out row by row (three companies, each
+   with the same thirty countries)? A cross product is two entitlement tables, not a grant
+   table.
+2. How many grants does one user hold? A few is the case it is built for; hundreds on a
+   table of millions of rows must be measured first.
+3. What marks "any value"? If it is an empty value, the loader must write the wildcard.
+4. Do grants carry a report or scope name? Load one scope per grant table: every report's
+   grants together make a user who is open on one report open on all. Scope per report is
+   not generated; record the need.
+
 ## Public facts
 
 A fact with no link to an access dimension (exchange rates, public holidays, terminal
@@ -87,7 +116,9 @@ does hold customer data: add a target or a relationship instead.
 ## Questions to ask the business
 
 1. Which dimensions decide what a user sees? (customer, country, company, cost centre)
-2. Does a user need a grant on every dimension (AND), or is one enough?
+2. Does a user need a grant on every dimension (AND), or is one enough? Can one user hold
+   several grants that add up (road for company BE, rail for company US)? Then see "Grant
+   tables".
 3. Which columns does one grant cover? (local client *or* controlling customer)
 4. Who sees everything, and how is that granted? (`*`)
 5. What does a user with no grant see? (Nothing. Confirm it.)

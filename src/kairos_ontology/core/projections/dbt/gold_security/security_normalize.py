@@ -27,6 +27,10 @@ from ..policy_specs import (
     EntitlementTableSpec,
     EntitlementTargetFact,
     EntitlementTargetSpec,
+    GrantDimensionFact,
+    GrantDimensionSpec,
+    GrantTableFact,
+    GrantTableSpec,
     IdentityExpression,
     SecurityFact,
     SecurityPolicySpec,
@@ -79,14 +83,29 @@ def _one(fact: AuthoredValuesFact | None, label: str, resource_uri: str, code: s
     return values[0]
 
 
-def _identifier(value: str, label: str, resource_uri: str) -> str:
+def _identifier(
+    value: str,
+    label: str,
+    resource_uri: str,
+    code: str = "security.invalid-entitlement-table",
+) -> str:
     if not _IDENTIFIER.fullmatch(value):
-        raise _fail(
-            "security.invalid-entitlement-table",
-            f"{label} {value!r} is not a plain identifier",
-            resource_uri,
-        )
+        raise _fail(code, f"{label} {value!r} is not a plain identifier", resource_uri)
     return value
+
+
+def _key_type(fact: AuthoredValuesFact | None, uri: str, code: str) -> EntitlementKeyType:
+    raw_type = _values(fact)
+    if len(raw_type) > 1:
+        raise _fail(code, f"entitlementKeyType has several values {list(raw_type)!r}", uri)
+    try:
+        return EntitlementKeyType(raw_type[0]) if raw_type else EntitlementKeyType.STRING
+    except ValueError:
+        raise _fail(
+            code,
+            f"entitlementKeyType {raw_type[0]!r} is not one of: string, integer",
+            uri,
+        ) from None
 
 
 def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> EntitlementTargetSpec:
@@ -167,17 +186,7 @@ def _normalize_table(fact: EntitlementTableFact, policy_wildcard: str) -> Entitl
     key = _identifier(_one(fact.key_column, "entitlementKeyColumn", uri, code), "key column", uri)
     if user.casefold() == key.casefold():
         raise _fail(code, "the user column and the key column must differ", uri)
-    raw_type = _values(fact.key_type)
-    if len(raw_type) > 1:
-        raise _fail(code, f"entitlementKeyType has several values {list(raw_type)!r}", uri)
-    try:
-        key_type = EntitlementKeyType(raw_type[0]) if raw_type else EntitlementKeyType.STRING
-    except ValueError:
-        raise _fail(
-            code,
-            f"entitlementKeyType {raw_type[0]!r} is not one of: string, integer",
-            uri,
-        ) from None
+    key_type = _key_type(fact.key_type, uri, code)
     if not fact.targets:
         raise _fail(
             "security.entitlement-target-missing",
@@ -205,8 +214,91 @@ def _normalize_table(fact: EntitlementTableFact, policy_wildcard: str) -> Entitl
     )
 
 
+def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantTableSpec:
+    """One row per grant, one column per dimension (DD-265).
+
+    Every dimension needs a wildcard: a dimension that can never be "any" would force
+    every grant to name a value for it, which is never what a grant table means.
+    """
+    uri = fact.resource_uri
+    code = "security.invalid-grant-table"
+    schema = _identifier(_one(fact.schema, "entitlementSchema", uri, code), "schema", uri, code)
+    name = _identifier(
+        _one(fact.table_name, "entitlementTableName", uri, code), "table", uri, code
+    )
+    user = _identifier(
+        _one(fact.user_column, "entitlementUserColumn", uri, code), "user column", uri, code
+    )
+    grant_id = _identifier(
+        _one(fact.grant_id_column, "grantIdColumn", uri, code), "grant id column", uri, code
+    )
+    if not fact.dimensions:
+        raise _fail(
+            "security.grant-dimension-missing",
+            f"grant table {schema}.{name} declares no grantDimension",
+            uri,
+        )
+    taken = {user.casefold(), grant_id.casefold()}
+    if len(taken) != 2:
+        raise _fail(code, "the user column and the grant id column must differ", uri)
+    dimensions: list[GrantDimensionSpec] = []
+    for item in fact.dimensions:
+        column = _identifier(
+            _one(item.key_column, "a grantDimension's entitlementKeyColumn", uri, code),
+            "dimension column",
+            uri,
+            code,
+        )
+        if column.casefold() in taken:
+            raise _fail(
+                code,
+                f"grant table {schema}.{name} uses column {column!r} twice; a dimension "
+                "column is neither the user column, the grant id nor another dimension",
+                uri,
+            )
+        taken.add(column.casefold())
+        key_type = _key_type(item.key_type, uri, code)
+        wildcard = _table_wildcard(item, key_type, policy_wildcard, uri)
+        if not wildcard:
+            raise _fail(
+                "security.grant-wildcard-missing",
+                (
+                    f"dimension {column!r} of grant table {schema}.{name} has an integer key "
+                    'and no wildcard, so no grant could leave it open; declare an integer '
+                    'entitlementWildcard on the dimension, such as "-1"'
+                ),
+                uri,
+            )
+        target = _normalize_target(item.target, uri)
+        if target.lookup is not None:
+            raise _fail(
+                code,
+                (
+                    f"dimension {column!r} of grant table {schema}.{name} uses a lookup; a "
+                    "grant dimension is matched with columns of its target table only. "
+                    "Bring the value onto that table, or keep that dimension in an "
+                    "entitlement table of its own"
+                ),
+                uri,
+            )
+        dimensions.append(
+            GrantDimensionSpec(column=column, key_type=key_type, wildcard=wildcard, target=target)
+        )
+    return GrantTableSpec(
+        resource_uri=uri,
+        schema=schema,
+        table_name=name,
+        user_column=user,
+        grant_id_column=grant_id,
+        dimensions=tuple(sorted(dimensions, key=lambda item: item.column.casefold())),
+    )
+
+
 def _table_wildcard(
-    fact: EntitlementTableFact, key_type: EntitlementKeyType, policy_wildcard: str, uri: str
+    fact: EntitlementTableFact | GrantDimensionFact,
+    key_type: EntitlementKeyType,
+    policy_wildcard: str,
+    uri: str,
 ) -> str:
     """The table's own wildcard, else the policy's for a text key; an integer key has none
     unless the table declares an integer one."""
@@ -346,7 +438,7 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
     _refuse_retired(fact)
     product = _product(fact)
     _fail_closed(fact)
-    if not fact.entitlement_tables:
+    if not fact.entitlement_tables and not fact.grant_tables:
         raise _fail(
             "security.entitlement-table-missing",
             (
@@ -373,6 +465,17 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
             "the same warehouse entitlement table is declared twice",
             fact.resource_uri,
         )
+    grants = tuple(_normalize_grant_table(item, wildcard) for item in fact.grant_tables)
+    for grant in grants:
+        location = f"{grant.schema}.{grant.table_name}".casefold()
+        if location in locations:
+            raise _fail(
+                "security.invalid-grant-table",
+                f"warehouse table {grant.schema}.{grant.table_name} is declared twice, as a "
+                "grant table or as an entitlement table",
+                fact.resource_uri,
+            )
+        locations.append(location)
     return SecurityPolicySpec(
         resource_uri=fact.resource_uri,
         product=product,
@@ -386,6 +489,7 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
         wildcard=wildcard,
         protected_tables=tuple(sorted(set(_values(fact.protected_tables)))),
         public_tables=_public_tables(fact),
+        grant_tables=grants,
     )
 
 

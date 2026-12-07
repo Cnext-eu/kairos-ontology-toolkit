@@ -251,11 +251,17 @@ def _cli(config: Config, *args: str) -> None:
     )
 
 
-def prepare(config: Config) -> None:
-    """Copy the hub, bind it to the workspace, emit dbt and TMDL, configure the dbt project."""
+def prepare(config: Config, policy: str | None = None) -> None:
+    """Copy the hub, bind it to the workspace, emit dbt and TMDL, configure the dbt project.
+
+    *policy*, when given, replaces the hub's ``model/security/sales.ttl``: the grant-table
+    run (``grants_run``) deploys the same hub under another policy.
+    """
     if config.workdir.exists():
         shutil.rmtree(config.workdir)
     shutil.copytree(rls_hub.HUB, config.hub)
+    if policy is not None:
+        (config.hub / "model" / "security" / "sales.ttl").write_text(policy, encoding="utf-8")
     settings_path = config.hub / "kairos.yaml"
     settings = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
     settings["gold"]["direct_lake_connection"]["environments"]["DEV"] = {

@@ -156,6 +156,65 @@ sec:CompanyPermissions a kairos-ext:EntitlementTable ;
 
 A non-integer wildcard on an integer key fails with `security.invalid-wildcard`.
 
+### Several grants per user: a grant table
+
+Entitlement tables are ANDed, one per dimension. That cannot say "road jobs of company BE,
+**and** rail jobs of company US": per dimension it becomes company in {BE, US} and mode in
+{ROAD, RAIL}, which also shows rail jobs of BE and road jobs of US. Grants that leave different
+columns open ("everything of BE", "every SEA job") become everything. When the access
+application stores **grants**, one row per grant with one column per dimension, declare that
+table as a `GrantTable`:
+
+```turtle
+sec:SalesSecurity a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "sales" ;
+    kairos-ext:identityExpression "objectId" ;
+    kairos-ext:grantTable sec:StaffGrants .
+
+sec:StaffGrants a kairos-ext:GrantTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "StaffGrants" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:grantIdColumn "grant_id" ;
+    kairos-ext:grantDimension
+      [ kairos-ext:entitlementKeyColumn "company_reference" ;
+        kairos-ext:targetColumn "Job.company_code" ] ,
+      [ kairos-ext:entitlementKeyColumn "branch_reference" ;
+        kairos-ext:targetColumn "Job.branch_code" ] ,
+      [ kairos-ext:entitlementKeyColumn "party_reference" ;
+        kairos-ext:targetColumn "Job.local_client_code" , "Job.controlling_customer_code" ] .
+```
+
+| user | grant_id | company_reference | branch_reference | party_reference |
+|---|---|---|---|---|
+| anna | 1 | ACME BE | * | * |
+| anna | 2 | ACME US | HOU | * |
+
+Anna sees every job of ACME BE and the Houston jobs of ACME US, and nothing else of ACME US.
+The rules:
+
+- A row is visible when **any** of the user's grants matches it on **every** dimension.
+- **Only the wildcard means "any value"** (`*`, or the dimension's own `entitlementWildcard`;
+  an integer dimension must declare an integer one). **A blank or null is not "any"**: that
+  grant gives nothing, and `dbt build` warns about it. Never load "no restriction" as an
+  empty value.
+- A grant with the wildcard in every dimension sees everything. No grant sees nothing.
+- **Every dimension is a column of the same Gold table** (here `Job`), because a grant is
+  matched on one row. Facts and bridges follow through relationships, as for any target. A
+  value that lives on another table is brought onto that table in Gold, or stays in an
+  entitlement table of its own. A lookup is not available in a grant dimension.
+- A policy can link grant tables and entitlement tables together; they are ANDed.
+- A grant change is live, like an entitlement table: nothing is built in dbt.
+
+Two things to check before choosing a grant table:
+
+- **Is it really a list of grants, or a cross product?** Three companies, each with the same
+  thirty countries, written as ninety rows, is one entitlement table for company and one for
+  country. A grant table is for sets that are *not* every combination. Keep it to a few
+  grants per user; a user with hundreds on a table of millions of rows should be measured.
+- **Do the grants carry a report or scope name?** Load one scope's grants into a grant table.
+  Every report's grants together give a user who is open on one report everything on all.
+
 ### Secure by design: turn on the requirement
 
 Once one product is secured, the others should not ship open by accident. A hub enables the
@@ -297,6 +356,12 @@ The `relationships` test is written only for a direct, single-column target on a
 target on a fact or bridge, or through a lookup, gets none: a customer with no jobs yet is a
 valid grant.
 
+A grant table is declared in the same source and loaded the same way, with its user column,
+its grant id and one column per dimension. Its user column and grant id are tested with
+`not_null` (error). Every dimension column gets `not_null` and, for text, `kairos_not_blank`,
+both at **warn**: a blank dimension is a loader mistake, but that grant gives nothing, so the
+build reports the rows and goes on.
+
 ## 5. Assign members and test
 
 Roles ship without members. After the first deploy, the workspace admin adds users or groups to
@@ -328,11 +393,14 @@ The common ones:
 | `security.duplicate-product-policy` | keep one policy per product; share entitlement tables instead |
 | `security.several-roles` | keep one `rolePolicy` value; assign several groups to the role |
 | `security.invalid-wildcard` | one wildcard per policy or table; an integer key's must be an integer |
-| `security.entitlement-table-missing` | a policy needs at least one `entitlementTable`; with none, record a waiver instead |
+| `security.entitlement-table-missing` | a policy needs at least one `entitlementTable` or `grantTable`; with none, record a waiver instead |
 | `security.uncovered-table` | fix the relationship the message names, or target the fact (or a dimension related to it by an active relationship) in the entitlement table it names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
 | `security.coverage-unchecked` | the product does not shape, or the shape pass failed, so coverage could not be proven; fix the error the message carries (run `emit-gold <product>` to see it in full), or report a toolkit bug if it is an internal error |
 | `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
 | `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
+| `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs schema, table, user column, `grantIdColumn` and at least one `grantDimension`; a dimension needs its own `entitlementKeyColumn`, used once, and no lookup |
+| `security.grant-wildcard-missing` | give the integer dimension an integer `entitlementWildcard` such as `"-1"` |
+| `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table; bring a value held elsewhere onto it, or keep it in an entitlement table |
 
 ## Retired: security in a domain file
 

@@ -327,5 +327,6 @@ during cleanup.
 | [DD-262](decisions/dd-262-report-parameters-and-calculation-groups-are-authored-in-the-hub.md) | Report parameters and calculation groups are authored in the hub | Accepted | 2026-11-25 |
 | [DD-263](decisions/dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md) | Dynamic row-level security is generated from entitlement tables, in an optional module | Accepted | 2026-12-05 |
 | [DD-264](decisions/dd-264-the-hub-mcp-server-is-opt-in.md) | The hub MCP server is opt-in | Accepted | 2026-12-06 |
+| [DD-265](decisions/dd-265-a-grant-table-is-evaluated-in-the-row-filter-or-across-grants-and-inside-one.md) | A grant table is evaluated in the row filter: OR across grants, AND inside one | Accepted | 2026-12-08 |
 
 ---

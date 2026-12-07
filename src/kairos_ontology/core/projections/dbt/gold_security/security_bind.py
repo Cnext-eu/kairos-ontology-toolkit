@@ -13,7 +13,13 @@ from __future__ import annotations
 from rdflib import RDF, BNode, Graph, URIRef
 
 from ..policy_rdf import EXT, _required, _subjects_of_type, _values
-from ..policy_specs import EntitlementTableFact, EntitlementTargetFact, SecurityFact
+from ..policy_specs import (
+    EntitlementTableFact,
+    EntitlementTargetFact,
+    GrantDimensionFact,
+    GrantTableFact,
+    SecurityFact,
+)
 
 #: Terms a policy may no longer carry: the DD-113 placeholder terms.
 RETIRED_TERMS = (
@@ -39,10 +45,13 @@ _SECURITY_PREDICATES = (
     EXT.negativeSecurityTest,
     EXT.securityTestEvidence,
     EXT.failClosed,
+    EXT.grantTable,
+    EXT.grantDimension,
+    EXT.grantIdColumn,
     *RETIRED_LINKS,
     *RETIRED_TERMS,
 )
-_SECURITY_CLASSES = (EXT.SecurityPolicy, EXT.EntitlementTable)
+_SECURITY_CLASSES = (EXT.SecurityPolicy, EXT.EntitlementTable, EXT.GrantTable)
 
 
 def local_name(term: URIRef) -> str:
@@ -86,22 +95,63 @@ _TARGET_KEY = (
 _TABLE_KEY = (EXT.entitlementSchema, EXT.entitlementTableName)
 
 
+def _target(graph: Graph, node: URIRef | BNode) -> EntitlementTargetFact:
+    return EntitlementTargetFact(
+        resource_uri=str(node),
+        sort_key=_sort_key(graph, node, _TARGET_KEY),
+        columns=_required(graph, node, EXT.targetColumn),
+        lookup_table=_required(graph, node, EXT.lookupTable),
+        lookup_key_column=_required(graph, node, EXT.lookupKeyColumn),
+        lookup_return_column=_required(graph, node, EXT.lookupReturnColumn),
+        lookup_condition_column=_required(graph, node, EXT.lookupConditionColumn),
+        lookup_condition_values=_required(graph, node, EXT.lookupConditionValue),
+    )
+
+
 def _targets(graph: Graph, table: URIRef | BNode) -> tuple[EntitlementTargetFact, ...]:
     targets = [
-        EntitlementTargetFact(
-            resource_uri=str(node),
-            sort_key=_sort_key(graph, node, _TARGET_KEY),
-            columns=_required(graph, node, EXT.targetColumn),
-            lookup_table=_required(graph, node, EXT.lookupTable),
-            lookup_key_column=_required(graph, node, EXT.lookupKeyColumn),
-            lookup_return_column=_required(graph, node, EXT.lookupReturnColumn),
-            lookup_condition_column=_required(graph, node, EXT.lookupConditionColumn),
-            lookup_condition_values=_required(graph, node, EXT.lookupConditionValue),
-        )
+        _target(graph, node)
         for node in graph.objects(table, EXT.entitlementTarget)
         if isinstance(node, (URIRef, BNode))
     ]
     return tuple(sorted(targets, key=lambda item: item.sort_key))
+
+
+def _grant_dimension(graph: Graph, node: URIRef | BNode) -> GrantDimensionFact:
+    """A dimension is a target plus the grant column whose value is matched (DD-265)."""
+    return GrantDimensionFact(
+        resource_uri=str(node),
+        sort_key=_sort_key(graph, node, (EXT.entitlementKeyColumn, *_TARGET_KEY)),
+        key_column=_required(graph, node, EXT.entitlementKeyColumn),
+        key_type=_required(graph, node, EXT.entitlementKeyType),
+        wildcard=_required(graph, node, EXT.entitlementWildcard),
+        target=_target(graph, node),
+    )
+
+
+def _grant_tables(graph: Graph, policy: URIRef) -> tuple[GrantTableFact, ...]:
+    """The ``grantTable`` resources of a policy (DD-265)."""
+    facts = []
+    for node in graph.objects(policy, EXT.grantTable):
+        if not isinstance(node, (URIRef, BNode)):
+            continue
+        dimensions = [
+            _grant_dimension(graph, item)
+            for item in graph.objects(node, EXT.grantDimension)
+            if isinstance(item, (URIRef, BNode))
+        ]
+        facts.append(
+            GrantTableFact(
+                resource_uri=str(node),
+                sort_key=_sort_key(graph, node, _TABLE_KEY),
+                schema=_required(graph, node, EXT.entitlementSchema),
+                table_name=_required(graph, node, EXT.entitlementTableName),
+                user_column=_required(graph, node, EXT.entitlementUserColumn),
+                grant_id_column=_required(graph, node, EXT.grantIdColumn),
+                dimensions=tuple(sorted(dimensions, key=lambda item: item.sort_key)),
+            )
+        )
+    return tuple(sorted(facts, key=lambda item: item.sort_key))
 
 
 def _entitlement_tables(graph: Graph, policy: URIRef) -> tuple[EntitlementTableFact, ...]:
@@ -138,6 +188,7 @@ def bind_security(graph: Graph, sources: dict[str, str] | None = None) -> tuple[
             identity_expression=_values(graph, resource, EXT.identityExpression),
             wildcard=_values(graph, resource, EXT.entitlementWildcard),
             entitlement_tables=_entitlement_tables(graph, resource),
+            grant_tables=_grant_tables(graph, resource),
             protected_tables=_values(graph, resource, EXT.securityProtectedTable),
             public_tables=_values(graph, resource, EXT.securityPublicTable),
             retired_terms=tuple(

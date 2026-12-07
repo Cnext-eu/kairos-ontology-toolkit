@@ -389,6 +389,14 @@ kairos-ext:EntitlementTarget a owl:Class ;
     rdfs:label "Entitlement target"@en ;
     rdfs:comment "Where an entitlement table filters: one or more Gold columns on one table (matched with OR), optionally reached through a lookup table (DD-263)."@en .
 
+kairos-ext:GrantTable a owl:Class ;
+    rdfs:label "Grant table"@en ;
+    rdfs:comment "A warehouse table with one row per grant and one column per dimension, written by an access-management application. A row of the Gold table its dimensions are on is visible when any of the user's grants matches it on every dimension; only a dimension's wildcard means any value, and a blank grants nothing. The semantic model carries it as a hidden table, so a grant change is live (DD-265)."@en .
+
+kairos-ext:GrantDimension a owl:Class ;
+    rdfs:label "Grant dimension"@en ;
+    rdfs:comment "One dimension column of a grant table (entitlementKeyColumn) and the Gold columns its value is matched with (targetColumn; several on one table are ORed). All dimensions of a grant table are on one Gold table (DD-265)."@en .
+
 kairos-ext:AdapterSupport a owl:Class ;
     rdfs:label "Adapter support"@en ;
     rdfs:comment "Versioned capability and compile-evidence statement for one required adapter."@en .
@@ -1095,7 +1103,7 @@ kairos-ext:identityExpression a owl:AnnotationProperty ;
 
 kairos-ext:entitlementWildcard a owl:AnnotationProperty ;
     rdfs:label "entitlement wildcard"@en ;
-    rdfs:comment "The key value meaning 'all values of this dimension'. On a SecurityPolicy it applies to every text key and defaults to \"*\". On an EntitlementTable it overrides the policy's for that table, and is the only wildcard an integer key can have: an integer literal such as -1, no default (security.invalid-wildcard otherwise)."@en ;
+    rdfs:comment "The key value meaning 'all values of this dimension'. On a SecurityPolicy it applies to every text key and defaults to \"*\". On an EntitlementTable it overrides the policy's for that table, and is the only wildcard an integer key can have: an integer literal such as -1, no default (security.invalid-wildcard otherwise). On a grantDimension it is that dimension's value for 'any'; an integer dimension must declare one (security.grant-wildcard-missing)."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementTable a owl:AnnotationProperty ;
@@ -1125,32 +1133,45 @@ kairos-ext:securityNotRequired a owl:AnnotationProperty ;
 
 kairos-ext:entitlementSchema a owl:AnnotationProperty ;
     rdfs:label "entitlement schema"@en ;
-    rdfs:comment "Warehouse schema of the entitlement table, in the same OneLake item as Gold."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:comment "Warehouse schema of an EntitlementTable or a GrantTable, in the same OneLake item as Gold."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementTableName a owl:AnnotationProperty ;
     rdfs:label "entitlement table name"@en ;
-    rdfs:comment "Warehouse table name of the entitlement table."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:comment "Warehouse table name of an EntitlementTable or a GrantTable."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementUserColumn a owl:AnnotationProperty ;
     rdfs:label "entitlement user column"@en ;
-    rdfs:comment "Column holding the user identity the identity expression is compared with."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:comment "Column of an EntitlementTable or a GrantTable holding the user identity the identity expression is compared with."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementKeyColumn a owl:AnnotationProperty ;
     rdfs:label "entitlement key column"@en ;
-    rdfs:comment "Column holding the allowed key value (or the wildcard)."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:comment "On an EntitlementTable: the column holding the allowed key value (or the wildcard). On a grantDimension: the grant table column holding that dimension's value."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementKeyType a owl:AnnotationProperty ;
     rdfs:label "entitlement key type"@en ;
-    rdfs:comment "Data type of the key column: string (default) or integer. Must match every target column."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    rdfs:comment "Data type of the key column of an EntitlementTable or of a grantDimension: string (default) or integer. Must match every target column."@en ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantTable a owl:AnnotationProperty ;
+    rdfs:label "grant table"@en ;
+    rdfs:comment "Links a security policy to a grant table. Grant tables are ANDed with the policy's entitlement tables and with each other; no grant means no access."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range kairos-ext:GrantTable .
+
+kairos-ext:grantDimension a owl:AnnotationProperty ;
+    rdfs:label "grant dimension"@en ;
+    rdfs:comment "One dimension column of a grant table and what it is matched with. A grant matches a row when every dimension matches (AND); a user's grants add up (OR)."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range kairos-ext:GrantDimension .
+
+kairos-ext:grantIdColumn a owl:AnnotationProperty ;
+    rdfs:label "grant id column"@en ;
+    rdfs:comment "Column identifying a grant among a user's grants; used by the generated source tests, not carried into the semantic model."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementTarget a owl:AnnotationProperty ;
@@ -1161,8 +1182,7 @@ kairos-ext:entitlementTarget a owl:AnnotationProperty ;
 
 kairos-ext:targetColumn a owl:AnnotationProperty ;
     rdfs:label "target column"@en ;
-    rdfs:comment "A \"Table.column\" business-key column the entitlement key is matched against. Several values on one table are ORed. Never a generated surrogate key."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:comment "A \"Table.column\" business-key column the entitlement key, or a grant dimension's value, is matched against. Several values on one table are ORed. Never a generated surrogate key. Used on an EntitlementTarget and on a GrantDimension."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupTable a owl:AnnotationProperty ;

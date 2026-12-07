@@ -1,0 +1,716 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Cnext.eu
+"""DD-265: a grant table is authored, checked, rendered and declared.
+
+Policy-level tests over small authored policies: what binds and normalizes, every
+``security.*`` code the grant form adds, the row filter (interpreted and compared with
+the independent oracle in ``tests/rls_synthetic/grant_oracle``), the hidden table and
+the dbt source. The end-to-end run through the CLI is ``test_gold_security_grants_hub``.
+"""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+import yaml
+from rdflib import Graph
+
+from kairos_ontology.core.projections.dbt.gold_security.security_bind import (
+    bind_security,
+    misplaced_security_terms,
+)
+from kairos_ontology.core.projections.dbt.gold_security.security_coverage import (
+    check_security_coverage,
+    coverage_paths,
+)
+from kairos_ontology.core.projections.dbt.gold_security.security_normalize import (
+    normalize_security,
+)
+from kairos_ontology.core.projections.dbt.gold_security.security_render import (
+    _role_permissions,
+    security_report,
+    table_filters,
+)
+from kairos_ontology.core.projections.dbt.gold_security.security_shape import shape_security
+from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
+    entitlement_sources_yaml,
+)
+from kairos_ontology.core.projections.dbt.gold_specs import (
+    GoldColumnSpec,
+    GoldContractError,
+    GoldRelationshipSpec,
+    GoldTableSpec,
+)
+from kairos_ontology.core.projections.dbt.policy_common import PolicyNormalizationError
+from kairos_ontology.core.projections.dbt.policy_specs import (
+    CanonicalTypeKind,
+    CanonicalTypeSpec,
+    GoldTableRole,
+)
+from tests.rls_synthetic import dax_eval, grant_oracle
+from tests.rls_synthetic.grant_oracle import Dimension, GrantPolicy
+
+_HEADER = """@prefix tms: <https://example.test/security/tms#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+"""
+
+_DIMENSIONS = """
+      [ kairos-ext:entitlementKeyColumn "company_reference" ;
+        kairos-ext:targetColumn "dim_job.company_code" ] ,
+      [ kairos-ext:entitlementKeyColumn "branch_reference" ;
+        kairos-ext:entitlementKeyType "integer" ;
+        kairos-ext:entitlementWildcard "-1" ;
+        kairos-ext:targetColumn "dim_job.branch_id" ] ,
+      [ kairos-ext:entitlementKeyColumn "party_reference" ;
+        kairos-ext:targetColumn "dim_job.local_client", "dim_job.controlling_customer" ]"""
+
+_COMPANY_PERMISSIONS = """
+tms:CompanyPermissions a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "CompanyPermissions" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:entitlementKeyColumn "company_reference" ;
+    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "dim_job.company_code" ] .
+"""
+
+
+def policy_ttl(
+    *,
+    dimensions: str = _DIMENSIONS,
+    grant_id: str = 'kairos-ext:grantIdColumn "grant_id" ;',
+    policy_extra: str = "",
+    tail: str = "",
+    identity: str = "objectId",
+) -> str:
+    return f"""{_HEADER}
+tms:Security a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "tms" ;
+    kairos-ext:identityExpression "{identity}" ;
+{policy_extra}    kairos-ext:grantTable tms:StaffGrants .
+
+tms:StaffGrants a kairos-ext:GrantTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "StaffGrants" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    {grant_id}
+    kairos-ext:grantDimension {dimensions} .
+{tail}"""
+
+
+def bind(text: str):
+    graph = Graph()
+    graph.parse(data=text, format="turtle")
+    return bind_security(graph, {})
+
+
+def normalize(text: str):
+    (fact,) = bind(text)
+    return normalize_security(fact)
+
+
+def _column(name: str, kind=CanonicalTypeKind.STRING, role: str = "attribute") -> GoldColumnSpec:
+    return GoldColumnSpec(
+        source_name=name,
+        name=name,
+        canonical_type=CanonicalTypeSpec(kind),
+        nullable=True,
+        role=role,
+        comment="",
+        provenance=(),
+    )
+
+
+def _table(name: str, role: GoldTableRole, *columns: GoldColumnSpec) -> GoldTableSpec:
+    return GoldTableSpec(
+        resource_uri=f"urn:test#{name}",
+        name=name,
+        schema_name="gold",
+        role=role,
+        source_model=name,
+        source_version="1.0.0",
+        columns=columns,
+        primary_key=f"{name}_sk",
+    )
+
+
+def _relationship(many: str, one: str, column: str = "") -> GoldRelationshipSpec:
+    return GoldRelationshipSpec(
+        name=f"{many}.{one}",
+        source_table=many,
+        source_column=column or f"{one}_sk",
+        target_table=one,
+        target_column=f"{one}_sk",
+        cardinality="many-to-one",
+        version_binding=None,
+    )
+
+
+TABLES = (
+    _table(
+        "dim_job",
+        GoldTableRole.DIMENSION,
+        _column("job_no"),
+        _column("company_code"),
+        _column("local_client"),
+        _column("controlling_customer"),
+        _column("branch_id", CanonicalTypeKind.INT32),
+        _column("job_sk", role="surrogate-join-key"),
+    ),
+    _table("dim_company", GoldTableRole.DIMENSION, _column("company_code")),
+    _table("fact_consignment", GoldTableRole.FACT, _column("job_no"), _column("mode")),
+)
+ALIASES = {table.name.casefold(): table for table in TABLES}
+RELATIONSHIPS = (_relationship("fact_consignment", "dim_job"),)
+
+
+def shape(text: str):
+    return shape_security(normalize(text), TABLES, ALIASES)
+
+
+def shape_codes(text: str) -> list[str]:
+    with pytest.raises(GoldContractError) as raised:
+        shape(text)
+    return sorted({item.code for item in raised.value.findings})
+
+
+# --- what is authored is what is read ---------------------------------------------------
+
+
+def test_a_grant_table_binds_and_normalizes():
+    policy = normalize(policy_ttl())
+    assert policy.entitlement_tables == ()
+    (grant,) = policy.grant_tables
+    assert (grant.schema, grant.table_name) == ("permissions", "StaffGrants")
+    assert (grant.user_column, grant.grant_id_column) == ("user_reference", "grant_id")
+    assert [(item.column, item.wildcard) for item in grant.dimensions] == [
+        ("branch_reference", "-1"),
+        ("company_reference", "*"),
+        ("party_reference", "*"),
+    ]
+    assert grant.dimensions[2].target.columns == (
+        "dim_job.controlling_customer",
+        "dim_job.local_client",
+    )
+
+
+def test_the_policy_wildcard_is_the_default_of_a_text_dimension():
+    text = policy_ttl(policy_extra='    kairos-ext:entitlementWildcard "ALL" ;\n')
+    grant = normalize(text).grant_tables[0]
+    assert {item.column: item.wildcard for item in grant.dimensions} == {
+        "branch_reference": "-1",
+        "company_reference": "ALL",
+        "party_reference": "ALL",
+    }
+
+
+def test_the_shaped_policy_is_stable_across_parses():
+    """Dimensions are blank nodes, whose identifiers change on every parse."""
+    assert normalize(policy_ttl()) == normalize(policy_ttl())
+    assert table_filters(shape(policy_ttl())) == table_filters(shape(policy_ttl()))
+
+
+def test_grant_terms_in_a_domain_file_are_refused_as_security():
+    graph = Graph()
+    graph.parse(data=policy_ttl(), format="turtle")
+    found = misplaced_security_terms(graph)
+    assert {"GrantTable", "grantDimension", "grantIdColumn", "grantTable"} <= set(found)
+
+
+def test_a_policy_needs_an_entitlement_table_or_a_grant_table():
+    text = _HEADER + (
+        'tms:Security a kairos-ext:SecurityPolicy ; kairos-ext:securesProduct "tms" ; '
+        'kairos-ext:identityExpression "objectId" .'
+    )
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(text)
+    assert raised.value.code == "security.entitlement-table-missing"
+
+
+# --- authoring errors, one code each ----------------------------------------------------
+
+_ONE = '[ kairos-ext:entitlementKeyColumn "{column}" ; {rest} ]'
+
+
+@pytest.mark.parametrize(
+    ("change", "code", "says"),
+    [
+        ({"grant_id": ""}, "security.invalid-grant-table", "grantIdColumn"),
+        (
+            {"grant_id": 'kairos-ext:grantIdColumn "user_reference" ;'},
+            "security.invalid-grant-table",
+            "must differ",
+        ),
+        (
+            {"dimensions": '[ kairos-ext:targetColumn "dim_job.company_code" ]'},
+            "security.invalid-grant-table",
+            "entitlementKeyColumn",
+        ),
+        (
+            {
+                "dimensions": _ONE.format(
+                    column="grant_id", rest='kairos-ext:targetColumn "dim_job.company_code"'
+                )
+            },
+            "security.invalid-grant-table",
+            "twice",
+        ),
+        (
+            {
+                "dimensions": _ONE.format(
+                    column="x", rest='kairos-ext:targetColumn "dim_job.company_code"'
+                )
+                + " , "
+                + _ONE.format(column="X", rest='kairos-ext:targetColumn "dim_job.local_client"')
+            },
+            "security.invalid-grant-table",
+            "twice",
+        ),
+        (
+            {
+                "dimensions": _ONE.format(
+                    column="branch_reference",
+                    rest='kairos-ext:entitlementKeyType "integer" ; '
+                    'kairos-ext:targetColumn "dim_job.branch_id"',
+                )
+            },
+            "security.grant-wildcard-missing",
+            "branch_reference",
+        ),
+        (
+            {"dimensions": _ONE.format(column="x", rest='kairos-ext:targetColumn "company_code"')},
+            "security.invalid-target",
+            "Table.column",
+        ),
+        (
+            {
+                "dimensions": _ONE.format(
+                    column="mode_reference",
+                    rest='kairos-ext:targetColumn "dim_job.job_no" ; '
+                    'kairos-ext:lookupTable "fact_consignment" ; '
+                    'kairos-ext:lookupKeyColumn "mode" ; kairos-ext:lookupReturnColumn "job_no"',
+                )
+            },
+            "security.invalid-grant-table",
+            "uses a lookup",
+        ),
+    ],
+)
+def test_a_malformed_grant_table_is_refused(change, code, says):
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(policy_ttl(**change))
+    assert raised.value.code == code
+    assert says in str(raised.value)
+
+
+def test_a_grant_table_without_dimensions_is_refused():
+    text = policy_ttl().split("    kairos-ext:grantDimension")[0].rstrip().rstrip(";") + " .\n"
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(text)
+    assert raised.value.code == "security.grant-dimension-missing"
+
+
+def test_one_warehouse_table_is_not_a_grant_table_and_an_entitlement_table():
+    clash = _COMPANY_PERMISSIONS.replace('"CompanyPermissions"', '"StaffGrants"')
+    text = policy_ttl(
+        policy_extra="    kairos-ext:entitlementTable tms:CompanyPermissions ;\n", tail=clash
+    )
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(text)
+    assert raised.value.code == "security.invalid-grant-table"
+    assert "declared twice" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("dimensions", "code"),
+    [
+        # a grant is matched on one row: every dimension on the same table
+        (
+            _DIMENSIONS
+            + " ,\n      "
+            + _ONE.format(
+                column="other", rest='kairos-ext:targetColumn "dim_company.company_code"'
+            ),
+            "security.grant-dimension-table-mismatch",
+        ),
+        # dimensions obey the rules of any target
+        (
+            _ONE.format(column="x", rest='kairos-ext:targetColumn "dim_job.no_such_column"'),
+            "security.unknown-target-column",
+        ),
+        (
+            _ONE.format(column="x", rest='kairos-ext:targetColumn "dim_job.job_sk"'),
+            "security.surrogate-target",
+        ),
+        (
+            _ONE.format(column="x", rest='kairos-ext:targetColumn "dim_job.branch_id"'),
+            "security.key-type-mismatch",
+        ),
+    ],
+)
+def test_a_grant_table_that_does_not_fit_the_product_is_refused(dimensions, code):
+    assert shape_codes(policy_ttl(dimensions=dimensions)) == [code]
+
+
+def test_a_grant_table_and_a_gold_table_cannot_share_a_model_name():
+    tables = (*TABLES, _table("entitlement_StaffGrants", GoldTableRole.DIMENSION, _column("x")))
+    with pytest.raises(GoldContractError) as raised:
+        shape_security(normalize(policy_ttl()), tables, ALIASES)
+    assert [item.code for item in raised.value.findings] == ["security.entitlement-name-collision"]
+
+
+# --- coverage ---------------------------------------------------------------------------
+
+
+def test_a_grant_table_must_reach_every_fact():
+    security = shape(policy_ttl())
+    assert check_security_coverage(security, TABLES, RELATIONSHIPS, ()) == ()
+    assert coverage_paths(security, TABLES, RELATIONSHIPS) == (
+        ("fact_consignment", "entitlement_StaffGrants", ("dim_job", "fact_consignment")),
+    )
+    with pytest.raises(GoldContractError) as raised:
+        check_security_coverage(security, TABLES, (), ())
+    (finding,) = raised.value.findings
+    assert finding.code == "security.uncovered-table"
+    assert "grant table permissions.StaffGrants" in str(finding)
+
+
+def test_a_protected_dimension_conflicts_with_a_dimension_over_several_columns():
+    party = _table("dim_party", GoldTableRole.DIMENSION, _column("party_code"))
+    tables = (*TABLES, party)
+    aliases = {table.name.casefold(): table for table in tables}
+    party_permissions = _COMPANY_PERMISSIONS.replace("Company", "Party").replace(
+        "dim_job.company_code", "dim_party.party_code"
+    )
+    text = policy_ttl(
+        policy_extra=(
+            "    kairos-ext:entitlementTable tms:PartyPermissions ;\n"
+            '    kairos-ext:securityProtectedTable "dim_party" ;\n'
+        ),
+        tail=party_permissions.replace("company_reference", "party_reference"),
+    )
+    security = shape_security(normalize(text), tables, aliases)
+    relationships = (
+        *RELATIONSHIPS,
+        _relationship("dim_job", "dim_party", "local_client"),
+    )
+    with pytest.raises(GoldContractError) as raised:
+        check_security_coverage(security, tables, relationships, ())
+    assert "security.protected-dimension-conflict" in {item.code for item in raised.value.findings}
+
+
+# --- the row filter ---------------------------------------------------------------------
+
+POLICY = GrantPolicy(
+    identity="objectId",
+    user_column="user_reference",
+    dimensions=(
+        Dimension("company_reference", ("company_code",)),
+        Dimension("branch_reference", ("branch_id",), wildcard=-1),
+        Dimension("party_reference", ("local_client", "controlling_customer")),
+    ),
+)
+
+_JOB = ("job_no", "company_code", "branch_id", "local_client", "controlling_customer")
+JOBS = [
+    dict(zip(_JOB, item))
+    for item in (
+        ("J1", "ACME BE", 10, "P1", "P2"),
+        ("J2", "ACME BE", 20, "P3", None),
+        ("J3", "ACME US", 30, "P1", "CUSTOMER X"),
+        ("J4", "ACME US", 40, "CUSTOMER X", "P4"),
+        ("J5", "ACME US", 30, "P5", "P6"),
+        ("J6", "ACME FR", 10, "P7", "P8"),
+        ("J7", "acme be", 0, "", "P2"),  # case, zero and blank variants of real values
+        ("J8", None, None, None, None),
+    )
+]
+
+
+def _grant(user, **values) -> dict:
+    row = {
+        "user_reference": user,
+        "company_reference": "*",
+        "branch_reference": -1,
+        "party_reference": "*",
+    }
+    row.update(values)
+    return row
+
+
+GRANTS = [
+    # anna: everything of ACME BE, and branch 30 of ACME US
+    _grant("anna", company_reference="ACME BE"),
+    _grant("anna", company_reference="ACME US", branch_reference=30),
+    # bob: CUSTOMER X jobs of ACME US (either party column), and everything of ACME FR
+    _grant("bob", company_reference="ACME US", party_reference="CUSTOMER X"),
+    _grant("bob", company_reference="ACME FR"),
+    _grant("carl"),  # the wildcard everywhere
+    # a blank is not "any", and matches no blank or zero column either
+    _grant("eve", company_reference="ACME BE", party_reference=""),
+    _grant("eve", company_reference="ACME BE", party_reference="  "),
+    _grant("eve", company_reference="ACME BE", branch_reference=None),
+    _grant("eve", company_reference=None),
+    _grant("fay", company_reference="Acme be"),  # case-insensitive, like the engine
+    _grant("gus", company_reference="NO SUCH COMPANY"),
+    _grant(None, company_reference="ACME BE"),
+    _grant("hal", branch_reference=0),  # a real zero, not a blank
+]
+
+
+def _visible(security, grants, jobs, user: str) -> set[str]:
+    filters = table_filters(security)
+    ctx = dax_eval.Context(
+        upn=f"{user}@example.test",
+        object_id=user,
+        tables={"dim_job": jobs, "entitlement_StaffGrants": grants},
+    )
+    return {row["job_no"] for row in dax_eval.visible(filters["dim_job"], "dim_job", ctx)}
+
+
+def _expected(grants, jobs, user: str, policy: GrantPolicy = POLICY) -> set[str]:
+    shown = grant_oracle.visible(policy, grants, jobs, f"{user}@example.test", user)
+    return {row["job_no"] for row in shown}
+
+
+@pytest.mark.parametrize(
+    ("user", "jobs"),
+    [
+        ("anna", {"J1", "J2", "J3", "J5", "J7"}),  # not J4: ACME US, but branch 40
+        ("bob", {"J3", "J4", "J6"}),  # not J5: ACME US without CUSTOMER X
+        ("carl", {"J1", "J2", "J3", "J4", "J5", "J6", "J7", "J8"}),
+        ("dora", set()),
+        ("eve", set()),
+        ("fay", {"J1", "J2", "J7"}),
+        ("gus", set()),
+        ("hal", {"J7"}),
+    ],
+)
+def test_the_row_filter_shows_what_the_grants_give(user, jobs):
+    security = shape(policy_ttl())
+    assert _visible(security, GRANTS, JOBS, user) == jobs
+    assert _expected(GRANTS, JOBS, user) == jobs
+
+
+def test_a_user_sees_only_their_own_grants():
+    """Hidden is not secured: the role filters the grant table to the user's own rows."""
+    security = shape(policy_ttl())
+    own_rows = "'entitlement_StaffGrants'[user_reference] = USEROBJECTID ()"
+    permissions = _role_permissions(security, table_filters(security))
+    assert f"\ttablePermission entitlement_StaffGrants = {own_rows}" in permissions
+    ctx = dax_eval.Context("anna@example.test", "anna", {"entitlement_StaffGrants": GRANTS})
+    assert dax_eval.visible(own_rows, "entitlement_StaffGrants", ctx) == GRANTS[:2]
+
+
+def test_the_filter_text_is_the_reviewed_shape():
+    """The exact DAX: a change here is a change to what every hub with grants ships."""
+    assert table_filters(shape(policy_ttl()))["dim_job"] == "\n".join(
+        [
+            "VAR __grants_1 =",
+            "    CALCULATETABLE (",
+            "        'entitlement_StaffGrants',",
+            "        'entitlement_StaffGrants'[user_reference] = USEROBJECTID ()",
+            "    )",
+            "RETURN",
+            "    NOT ISEMPTY (",
+            "            FILTER (",
+            "                __grants_1,",
+            "                ( 'entitlement_StaffGrants'[branch_reference] == -1"
+            " || ( NOT ISBLANK ( 'entitlement_StaffGrants'[branch_reference] )"
+            " && ( 'entitlement_StaffGrants'[branch_reference] == 'dim_job'[branch_id] ) ) )",
+            "                    && ( 'entitlement_StaffGrants'[company_reference] == \"*\""
+            " || ( TRIM ( 'entitlement_StaffGrants'[company_reference] ) <> \"\""
+            " && ( 'entitlement_StaffGrants'[company_reference] == 'dim_job'[company_code] ) ) )",
+            "                    && ( 'entitlement_StaffGrants'[party_reference] == \"*\""
+            " || ( TRIM ( 'entitlement_StaffGrants'[party_reference] ) <> \"\""
+            " && ( 'entitlement_StaffGrants'[party_reference]"
+            " == 'dim_job'[controlling_customer]"
+            " || 'entitlement_StaffGrants'[party_reference] == 'dim_job'[local_client] ) ) )",
+            "            )",
+            "        )",
+        ]
+    )
+
+
+def test_a_grant_table_is_anded_with_an_entitlement_table():
+    text = policy_ttl(
+        policy_extra="    kairos-ext:entitlementTable tms:CompanyPermissions ;\n",
+        tail=_COMPANY_PERMISSIONS,
+    )
+    security = shape(text)
+    body = table_filters(security)["dim_job"]
+    assert "VAR __allowed_1 =" in body and "VAR __grants_1 =" in body
+    ctx = dax_eval.Context(
+        upn="anna@example.test",
+        object_id="anna",
+        tables={
+            "dim_job": JOBS[:-1],  # the entitlement interpreter reads text keys only
+            "entitlement_StaffGrants": GRANTS,
+            "entitlement_CompanyPermissions": [
+                {"user_reference": "anna", "company_reference": "ACME US"}
+            ],
+        },
+    )
+    shown = {row["job_no"] for row in dax_eval.visible(body, "dim_job", ctx)}
+    assert shown == {"J3", "J5"}  # anna's grants, narrowed to ACME US
+
+
+def test_the_harness_catches_a_filter_without_the_blank_guard():
+    """Without the guard a blank grant value equals a blank column: eve would see J7."""
+    security = shape(policy_ttl())
+    body = table_filters(security)["dim_job"].replace(
+        "TRIM ( 'entitlement_StaffGrants'[party_reference] ) <> \"\" && ", ""
+    )
+    assert body != table_filters(security)["dim_job"]
+    ctx = dax_eval.Context(
+        "eve@example.test", "eve", {"dim_job": JOBS, "entitlement_StaffGrants": GRANTS}
+    )
+    leaked = {row["job_no"] for row in dax_eval.visible(body, "dim_job", ctx)}
+    assert leaked == {"J7"}
+    assert _expected(GRANTS, JOBS, "eve") == set()
+
+
+def test_the_harness_catches_a_filter_written_with_the_loose_equals():
+    """With ``=`` a blank equals zero: hal's grant for branch 0 would show J8 (no branch)."""
+    security = shape(policy_ttl())
+    body = table_filters(security)["dim_job"].replace(" == ", " = ")
+    ctx = dax_eval.Context(
+        "hal@example.test", "hal", {"dim_job": JOBS, "entitlement_StaffGrants": GRANTS}
+    )
+    leaked = {row["job_no"] for row in dax_eval.visible(body, "dim_job", ctx)}
+    assert leaked == {"J7", "J8"}
+    assert _expected(GRANTS, JOBS, "hal") == {"J7"}
+
+
+def _random_case(seed: int):
+    rng = random.Random(seed)
+    companies = ["ACME BE", "ACME US", "acme be", None]
+    parties = ["P1", "P2", "CUSTOMER X", "", None]
+    branches = [0, 10, 20, None]
+    jobs = [
+        dict(
+            zip(
+                _JOB,
+                (
+                    f"J{index}",
+                    rng.choice(companies),
+                    rng.choice(branches),
+                    rng.choice(parties),
+                    rng.choice(parties),
+                ),
+            )
+        )
+        for index in range(rng.randint(1, 25))
+    ]
+
+    def pick(values, wildcard, blanks):
+        roll = rng.random()
+        if roll < 0.5:
+            return wildcard
+        if roll < 0.6:
+            return rng.choice(blanks)
+        return rng.choice(values)
+
+    grants = [
+        _grant(
+            rng.choice(["u1", "u2", "u3"]),
+            company_reference=pick(["ACME BE", "ACME US", "Acme Be"], "*", (None, "", " ")),
+            branch_reference=pick([0, 10, 20], -1, (None,)),
+            party_reference=pick(["P1", "P2", "customer x"], "*", (None, "", " ")),
+        )
+        for _ in range(rng.randint(0, 10))
+    ]
+    return grants, jobs
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_random_grants_match_the_oracle(seed):
+    grants, jobs = _random_case(seed)
+    security = shape(policy_ttl())
+    for user in ("u1", "u2", "u3"):
+        assert _visible(security, grants, jobs, user) == _expected(grants, jobs, user), user
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_removing_a_grant_never_widens_visibility(seed):
+    grants, jobs = _random_case(seed)
+    security = shape(policy_ttl())
+    for user in ("u1", "u2", "u3"):
+        before = _visible(security, grants, jobs, user)
+        for index in range(len(grants)):
+            fewer = grants[:index] + grants[index + 1 :]
+            assert _visible(security, fewer, jobs, user) <= before
+
+
+# --- what is emitted --------------------------------------------------------------------
+
+
+def test_the_grant_table_is_a_source_and_blank_dimensions_only_warn():
+    security = shape(policy_ttl())
+    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    (table,) = source["tables"]
+    assert table["name"] == "StaffGrants"
+    assert table["meta"]["kairos_entitlement_schema"] == "permissions"
+    columns = {column["name"]: column["tests"] for column in table["columns"]}
+    assert list(columns) == [
+        "user_reference",
+        "grant_id",
+        "branch_reference",
+        "company_reference",
+        "party_reference",
+    ]
+    assert columns["user_reference"] == ["not_null"]
+    assert columns["grant_id"] == ["not_null"]
+    warn = {"config": {"severity": "warn"}}
+    # A blank grants nothing; the filter ignores it, so the build reports it and goes on.
+    assert columns["company_reference"][:2] == [{"not_null": warn}, {"kairos_not_blank": warn}]
+    assert columns["branch_reference"][0] == {"not_null": warn}
+    assert all("kairos_not_blank" not in test for test in columns["branch_reference"])
+    assert columns["company_reference"][2] == {
+        "relationships": {
+            "arguments": {"to": "ref('dim_job')", "field": "company_code"},
+            "config": {"severity": "warn", "where": "company_reference <> '*'"},
+        }
+    }
+    assert columns["branch_reference"][1]["relationships"]["config"]["where"] == (
+        "branch_reference <> -1"
+    )
+    collisions = [
+        test["kairos_case_collision"]["arguments"]["field"]
+        for tests in columns.values()
+        for test in tests
+        if isinstance(test, dict) and "kairos_case_collision" in test
+    ]
+    assert collisions == ["company_code", "controlling_customer", "local_client"]
+    for tests in [table["tests"], *columns.values()]:
+        for test in tests:
+            if isinstance(test, dict):  # dbt 1.10+ (#789): arguments nest under `arguments`
+                ((_name, body),) = test.items()
+                assert set(body) <= {"arguments", "config"}, test
+
+
+def test_the_product_report_lists_the_grant_table():
+    report = security_report(shape(policy_ttl()))
+    assert report["entitlement_tables"] == []
+    (grant,) = report["grant_tables"]
+    assert grant["model_table"] == "entitlement_StaffGrants"
+    assert grant["target_table"] == "dim_job"
+    assert [item["column"] for item in grant["dimensions"]] == [
+        "branch_reference",
+        "company_reference",
+        "party_reference",
+    ]
+    assert report["filtered_tables"] == ["dim_job"]
+
+
+def test_a_policy_without_a_grant_table_reports_and_declares_what_it_did():
+    text = policy_ttl(
+        policy_extra="    kairos-ext:entitlementTable tms:CompanyPermissions ;\n",
+        tail=_COMPANY_PERMISSIONS,
+    ).replace("    kairos-ext:grantTable tms:StaffGrants .", "    kairos-ext:failClosed true .")
+    security = shape(text)
+    assert security.grant_tables == ()
+    assert "grant_tables" not in security_report(security)
+    assert "__grants" not in table_filters(security)["dim_job"]
+    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    assert [table["name"] for table in source["tables"]] == ["CompanyPermissions"]

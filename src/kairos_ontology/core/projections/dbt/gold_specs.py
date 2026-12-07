@@ -332,6 +332,8 @@ class GoldSecuritySpec:
     #: path)``, the path being the model tables from a target to the table, or
     #: ``("public",)`` for a ``securityPublicTable``.
     coverage: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    #: Grant tables (DD-265), ANDed with the entitlement tables and with each other.
+    grant_tables: tuple["GoldGrantTableSpec", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,6 +374,40 @@ class GoldEntitlementTableSpec:
     targets: tuple[GoldEntitlementTargetSpec, ...]
     #: The key value granting every row, or empty when this table has none.
     wildcard: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class GoldGrantDimensionSpec:
+    """One grant dimension resolved against the target table (DD-265).
+
+    ``columns`` are columns of the grant table's target table; the grant's value matching
+    any of them is enough.
+    """
+
+    column: str
+    #: ``string`` or ``int64``, like an entitlement key.
+    tmdl_type: str
+    #: The value meaning "any"; never empty.
+    wildcard: str
+    columns: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GoldGrantTableSpec:
+    """A grant table as the semantic model carries it: hidden, no relationships (DD-265).
+
+    One row per grant, one column per dimension. ``target_table`` is the one Gold table
+    every dimension is matched on: its row filter shows a row when any of the user's
+    grants matches it on every dimension.
+    """
+
+    model_name: str
+    schema: str
+    table_name: str
+    user_column: str
+    grant_id_column: str
+    target_table: str
+    dimensions: tuple[GoldGrantDimensionSpec, ...]
 
 
 @dataclass(frozen=True, slots=True)
