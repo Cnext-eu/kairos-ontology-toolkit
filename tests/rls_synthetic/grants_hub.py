@@ -24,7 +24,7 @@ from tests.rls_synthetic.grant_oracle import Dimension, GrantPolicy
 PRODUCT = rls_hub.PRODUCT
 ROLE = rls_hub.ROLE
 GRANTS = "ClientGrants"
-MODEL_TABLE = f"entitlement_{GRANTS}"
+MODEL_TABLE = f"grant_{GRANTS}"
 #: The grant table's columns in the warehouse; the model carries all but the grant id.
 GRANT_COLUMNS = (
     "user_reference",
@@ -51,16 +51,16 @@ sales:SalesSecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:failClosed true .
 
 sales:ClientGrants a kairos-ext:GrantTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "ClientGrants" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "ClientGrants" ;
+    kairos-ext:grantUserColumn "user_reference" ;
     kairos-ext:grantIdColumn "grant_id" ;
     kairos-ext:grantDimension
-        [ kairos-ext:entitlementKeyColumn "country_reference" ;
+        [ kairos-ext:grantColumn "country_reference" ;
           kairos-ext:targetColumn "Client.country" ] ,
-        [ kairos-ext:entitlementKeyColumn "city_reference" ;
+        [ kairos-ext:grantColumn "city_reference" ;
           kairos-ext:targetColumn "Client.city" ] ,
-        [ kairos-ext:entitlementKeyColumn "type_reference" ;
+        [ kairos-ext:grantColumn "type_reference" ;
           kairos-ext:targetColumn "Client.client_type" ] .
 """
 

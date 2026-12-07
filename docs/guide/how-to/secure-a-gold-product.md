@@ -293,16 +293,16 @@ sec:SalesSecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:grantTable sec:StaffGrants .
 
 sec:StaffGrants a kairos-ext:GrantTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "StaffGrants" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "StaffGrants" ;
+    kairos-ext:grantUserColumn "user_reference" ;
     kairos-ext:grantIdColumn "grant_id" ;
     kairos-ext:grantDimension
-      [ kairos-ext:entitlementKeyColumn "company_reference" ;
+      [ kairos-ext:grantColumn "company_reference" ;
         kairos-ext:targetColumn "Job.company_code" ] ,
-      [ kairos-ext:entitlementKeyColumn "branch_reference" ;
+      [ kairos-ext:grantColumn "branch_reference" ;
         kairos-ext:targetColumn "Job.branch_code" ] ,
-      [ kairos-ext:entitlementKeyColumn "party_reference" ;
+      [ kairos-ext:grantColumn "party_reference" ;
         kairos-ext:targetColumn "Job.local_client_code" , "Job.controlling_customer_code" ] .
 ```
 
@@ -315,7 +315,7 @@ Anna sees every job of ACME BE and the Houston jobs of ACME US, and nothing else
 The rules:
 
 - A row is visible when **any** of the user's grants matches it on **every** dimension.
-- **Only the wildcard means "any value"** (`*`, or the dimension's own `entitlementWildcard`;
+- **Only the wildcard means "any value"** (`*`, or the dimension's own `grantWildcard`;
   an integer dimension must declare an integer one). **A blank or null is not "any"**: that
   grant gives nothing, and `dbt build` warns about it. Never load "no restriction" as an
   empty value.
@@ -326,6 +326,11 @@ The rules:
   entitlement table of its own. A lookup is not available in a grant dimension.
 - A policy can link grant tables and entitlement tables together; they are ANDed.
 - A grant change is live, like an entitlement table: nothing is built in dbt.
+- `grantIdColumn` is optional. It is only used by the source test for duplicate grants;
+  without it the whole row must be unique.
+- **A grant table with one dimension is a plain list of values per user**, which is what an
+  entitlement table is. It gets the same set-based filter, and a blank value in the list
+  is ignored.
 
 Two things to check before choosing a grant table:
 

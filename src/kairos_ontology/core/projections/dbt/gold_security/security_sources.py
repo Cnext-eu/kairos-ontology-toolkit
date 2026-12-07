@@ -197,11 +197,17 @@ def _grant_source(
                 f"{security.identity_expression or 'the identity expression'}.",
                 "tests": ["not_null"],
             },
-            {
-                "name": grant.grant_id_column,
-                "description": "Identifies the grant among the user's grants.",
-                "tests": ["not_null"],
-            },
+            *(
+                [
+                    {
+                        "name": grant.grant_id_column,
+                        "description": "Identifies the grant among the user's grants.",
+                        "tests": ["not_null"],
+                    }
+                ]
+                if grant.grant_id_column
+                else []
+            ),
             *(
                 {
                     "name": dimension.column,
@@ -216,8 +222,16 @@ def _grant_source(
         "tests": [
             {
                 "dbt_utils.unique_combination_of_columns": {
+                    # Without a grant id, the same grant loaded twice is a duplicate row.
                     "arguments": {
-                        "combination_of_columns": [grant.user_column, grant.grant_id_column]
+                        "combination_of_columns": [
+                            grant.user_column,
+                            *(
+                                [grant.grant_id_column]
+                                if grant.grant_id_column
+                                else [item.column for item in grant.dimensions]
+                            ),
+                        ]
                     },
                     "config": {"severity": "warn"},
                 }

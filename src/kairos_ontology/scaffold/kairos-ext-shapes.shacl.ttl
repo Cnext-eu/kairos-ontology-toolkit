@@ -720,6 +720,7 @@ kairos-ext:SecurityPolicyShape a sh:NodeShape ;
     sh:property [ sh:path kairos-ext:identityExpression ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:in ( "upn" "objectId" "upnOrObjectId" ) ] ;
     sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantWildcard ; sh:maxCount 1 ] ;
     sh:or ( [ sh:path kairos-ext:entitlementTable ; sh:minCount 1 ]
             [ sh:path kairos-ext:grantTable ; sh:minCount 1 ] ) ;
     sh:property [ sh:path kairos-ext:entitlementTable ;
@@ -752,19 +753,19 @@ kairos-ext:EntitlementTargetShape a sh:NodeShape ;
 # on every dimension. A dimension is matched with columns of that table; no lookup.
 kairos-ext:GrantTableShape a sh:NodeShape ;
     sh:targetClass kairos-ext:GrantTable ;
-    sh:property [ sh:path kairos-ext:entitlementSchema ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementTableName ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementUserColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:grantIdColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantSchema ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantTableName ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantUserColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantIdColumn ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:grantDimension ; sh:minCount 1 ;
                   sh:node kairos-ext:GrantDimensionShape ] .
 
 kairos-ext:GrantDimensionShape a sh:NodeShape ;
     sh:targetClass kairos-ext:GrantDimension ;
-    sh:property [ sh:path kairos-ext:entitlementKeyColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementKeyType ; sh:maxCount 1 ;
+    sh:property [ sh:path kairos-ext:grantColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantColumnType ; sh:maxCount 1 ;
                   sh:in ( "string" "integer" ) ] ;
-    sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantWildcard ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 0 ] .
 

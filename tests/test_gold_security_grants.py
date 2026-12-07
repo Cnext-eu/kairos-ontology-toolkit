@@ -56,13 +56,13 @@ _HEADER = """@prefix tms: <https://example.test/security/tms#> .
 """
 
 _DIMENSIONS = """
-      [ kairos-ext:entitlementKeyColumn "company_reference" ;
+      [ kairos-ext:grantColumn "company_reference" ;
         kairos-ext:targetColumn "dim_job.company_code" ] ,
-      [ kairos-ext:entitlementKeyColumn "branch_reference" ;
-        kairos-ext:entitlementKeyType "integer" ;
-        kairos-ext:entitlementWildcard "-1" ;
+      [ kairos-ext:grantColumn "branch_reference" ;
+        kairos-ext:grantColumnType "integer" ;
+        kairos-ext:grantWildcard "-1" ;
         kairos-ext:targetColumn "dim_job.branch_id" ] ,
-      [ kairos-ext:entitlementKeyColumn "party_reference" ;
+      [ kairos-ext:grantColumn "party_reference" ;
         kairos-ext:targetColumn "dim_job.local_client", "dim_job.controlling_customer" ]"""
 
 _COMPANY_PERMISSIONS = """
@@ -90,9 +90,9 @@ tms:Security a kairos-ext:SecurityPolicy ;
 {policy_extra}    kairos-ext:grantTable tms:StaffGrants .
 
 tms:StaffGrants a kairos-ext:GrantTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "StaffGrants" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "StaffGrants" ;
+    kairos-ext:grantUserColumn "user_reference" ;
     {grant_id}
     kairos-ext:grantDimension {dimensions} .
 {tail}"""
@@ -195,7 +195,7 @@ def test_a_grant_table_binds_and_normalizes():
 
 
 def test_the_policy_wildcard_is_the_default_of_a_text_dimension():
-    text = policy_ttl(policy_extra='    kairos-ext:entitlementWildcard "ALL" ;\n')
+    text = policy_ttl(policy_extra='    kairos-ext:grantWildcard "ALL" ;\n')
     grant = normalize(text).grant_tables[0]
     assert {item.column: item.wildcard for item in grant.dimensions} == {
         "branch_reference": "-1",
@@ -229,13 +229,17 @@ def test_a_policy_needs_an_entitlement_table_or_a_grant_table():
 
 # --- authoring errors, one code each ----------------------------------------------------
 
-_ONE = '[ kairos-ext:entitlementKeyColumn "{column}" ; {rest} ]'
+_ONE = '[ kairos-ext:grantColumn "{column}" ; {rest} ]'
 
 
 @pytest.mark.parametrize(
     ("change", "code", "says"),
     [
-        ({"grant_id": ""}, "security.invalid-grant-table", "grantIdColumn"),
+        (
+            {"grant_id": 'kairos-ext:grantIdColumn "a", "b" ;'},
+            "security.invalid-grant-table",
+            "grantIdColumn",
+        ),
         (
             {"grant_id": 'kairos-ext:grantIdColumn "user_reference" ;'},
             "security.invalid-grant-table",
@@ -244,7 +248,7 @@ _ONE = '[ kairos-ext:entitlementKeyColumn "{column}" ; {rest} ]'
         (
             {"dimensions": '[ kairos-ext:targetColumn "dim_job.company_code" ]'},
             "security.invalid-grant-table",
-            "entitlementKeyColumn",
+            "grantColumn",
         ),
         (
             {
@@ -270,7 +274,7 @@ _ONE = '[ kairos-ext:entitlementKeyColumn "{column}" ; {rest} ]'
             {
                 "dimensions": _ONE.format(
                     column="branch_reference",
-                    rest='kairos-ext:entitlementKeyType "integer" ; '
+                    rest='kairos-ext:grantColumnType "integer" ; '
                     'kairos-ext:targetColumn "dim_job.branch_id"',
                 )
             },
@@ -353,7 +357,7 @@ def test_a_grant_table_that_does_not_fit_the_product_is_refused(dimensions, code
 
 
 def test_a_grant_table_and_a_gold_table_cannot_share_a_model_name():
-    tables = (*TABLES, _table("entitlement_StaffGrants", GoldTableRole.DIMENSION, _column("x")))
+    tables = (*TABLES, _table("grant_StaffGrants", GoldTableRole.DIMENSION, _column("x")))
     with pytest.raises(GoldContractError) as raised:
         shape_security(normalize(policy_ttl()), tables, ALIASES)
     assert [item.code for item in raised.value.findings] == ["security.entitlement-name-collision"]
@@ -366,7 +370,7 @@ def test_a_grant_table_must_reach_every_fact():
     security = shape(policy_ttl())
     assert check_security_coverage(security, TABLES, RELATIONSHIPS, ()) == ()
     assert coverage_paths(security, TABLES, RELATIONSHIPS) == (
-        ("fact_consignment", "entitlement_StaffGrants", ("dim_job", "fact_consignment")),
+        ("fact_consignment", "grant_StaffGrants", ("dim_job", "fact_consignment")),
     )
     with pytest.raises(GoldContractError) as raised:
         check_security_coverage(security, TABLES, (), ())
@@ -463,7 +467,7 @@ def _visible(security, grants, jobs, user: str) -> set[str]:
     ctx = dax_eval.Context(
         upn=f"{user}@example.test",
         object_id=user,
-        tables={"dim_job": jobs, "entitlement_StaffGrants": grants},
+        tables={"dim_job": jobs, "grant_StaffGrants": grants},
     )
     return {row["job_no"] for row in dax_eval.visible(filters["dim_job"], "dim_job", ctx)}
 
@@ -495,11 +499,11 @@ def test_the_row_filter_shows_what_the_grants_give(user, jobs):
 def test_a_user_sees_only_their_own_grants():
     """Hidden is not secured: the role filters the grant table to the user's own rows."""
     security = shape(policy_ttl())
-    own_rows = "'entitlement_StaffGrants'[user_reference] = USEROBJECTID ()"
+    own_rows = "'grant_StaffGrants'[user_reference] = USEROBJECTID ()"
     permissions = _role_permissions(security, table_filters(security))
-    assert f"\ttablePermission entitlement_StaffGrants = {own_rows}" in permissions
-    ctx = dax_eval.Context("anna@example.test", "anna", {"entitlement_StaffGrants": GRANTS})
-    assert dax_eval.visible(own_rows, "entitlement_StaffGrants", ctx) == GRANTS[:2]
+    assert f"\ttablePermission grant_StaffGrants = {own_rows}" in permissions
+    ctx = dax_eval.Context("anna@example.test", "anna", {"grant_StaffGrants": GRANTS})
+    assert dax_eval.visible(own_rows, "grant_StaffGrants", ctx) == GRANTS[:2]
 
 
 def test_the_filter_text_is_the_reviewed_shape():
@@ -508,24 +512,24 @@ def test_the_filter_text_is_the_reviewed_shape():
         [
             "VAR __grants_1 =",
             "    CALCULATETABLE (",
-            "        'entitlement_StaffGrants',",
-            "        'entitlement_StaffGrants'[user_reference] = USEROBJECTID ()",
+            "        'grant_StaffGrants',",
+            "        'grant_StaffGrants'[user_reference] = USEROBJECTID ()",
             "    )",
             "RETURN",
             "    NOT ISEMPTY (",
             "            FILTER (",
             "                __grants_1,",
-            "                ( 'entitlement_StaffGrants'[branch_reference] == -1"
-            " || ( NOT ISBLANK ( 'entitlement_StaffGrants'[branch_reference] )"
-            " && ( 'entitlement_StaffGrants'[branch_reference] == 'dim_job'[branch_id] ) ) )",
-            "                    && ( 'entitlement_StaffGrants'[company_reference] == \"*\""
-            " || ( TRIM ( 'entitlement_StaffGrants'[company_reference] ) <> \"\""
-            " && ( 'entitlement_StaffGrants'[company_reference] == 'dim_job'[company_code] ) ) )",
-            "                    && ( 'entitlement_StaffGrants'[party_reference] == \"*\""
-            " || ( TRIM ( 'entitlement_StaffGrants'[party_reference] ) <> \"\""
-            " && ( 'entitlement_StaffGrants'[party_reference]"
+            "                ( 'grant_StaffGrants'[branch_reference] == -1"
+            " || ( NOT ISBLANK ( 'grant_StaffGrants'[branch_reference] )"
+            " && ( 'grant_StaffGrants'[branch_reference] == 'dim_job'[branch_id] ) ) )",
+            "                    && ( 'grant_StaffGrants'[company_reference] == \"*\""
+            " || ( TRIM ( 'grant_StaffGrants'[company_reference] ) <> \"\""
+            " && ( 'grant_StaffGrants'[company_reference] == 'dim_job'[company_code] ) ) )",
+            "                    && ( 'grant_StaffGrants'[party_reference] == \"*\""
+            " || ( TRIM ( 'grant_StaffGrants'[party_reference] ) <> \"\""
+            " && ( 'grant_StaffGrants'[party_reference]"
             " == 'dim_job'[controlling_customer]"
-            " || 'entitlement_StaffGrants'[party_reference] == 'dim_job'[local_client] ) ) )",
+            " || 'grant_StaffGrants'[party_reference] == 'dim_job'[local_client] ) ) )",
             "            )",
             "        )",
         ]
@@ -545,7 +549,7 @@ def test_a_grant_table_is_anded_with_an_entitlement_table():
         object_id="anna",
         tables={
             "dim_job": JOBS[:-1],  # the entitlement interpreter reads text keys only
-            "entitlement_StaffGrants": GRANTS,
+            "grant_StaffGrants": GRANTS,
             "entitlement_CompanyPermissions": [
                 {"user_reference": "anna", "company_reference": "ACME US"}
             ],
@@ -559,11 +563,11 @@ def test_the_harness_catches_a_filter_without_the_blank_guard():
     """Without the guard a blank grant value equals a blank column: eve would see J7."""
     security = shape(policy_ttl())
     body = table_filters(security)["dim_job"].replace(
-        "TRIM ( 'entitlement_StaffGrants'[party_reference] ) <> \"\" && ", ""
+        "TRIM ( 'grant_StaffGrants'[party_reference] ) <> \"\" && ", ""
     )
     assert body != table_filters(security)["dim_job"]
     ctx = dax_eval.Context(
-        "eve@example.test", "eve", {"dim_job": JOBS, "entitlement_StaffGrants": GRANTS}
+        "eve@example.test", "eve", {"dim_job": JOBS, "grant_StaffGrants": GRANTS}
     )
     leaked = {row["job_no"] for row in dax_eval.visible(body, "dim_job", ctx)}
     assert leaked == {"J7"}
@@ -575,7 +579,7 @@ def test_the_harness_catches_a_filter_written_with_the_loose_equals():
     security = shape(policy_ttl())
     body = table_filters(security)["dim_job"].replace(" == ", " = ")
     ctx = dax_eval.Context(
-        "hal@example.test", "hal", {"dim_job": JOBS, "entitlement_StaffGrants": GRANTS}
+        "hal@example.test", "hal", {"dim_job": JOBS, "grant_StaffGrants": GRANTS}
     )
     leaked = {row["job_no"] for row in dax_eval.visible(body, "dim_job", ctx)}
     assert leaked == {"J7", "J8"}
@@ -642,6 +646,106 @@ def test_removing_a_grant_never_widens_visibility(seed):
             assert _visible(security, fewer, jobs, user) <= before
 
 
+# --- one dimension: a plain list --------------------------------------------------------
+
+_COMPANY_ONLY = '[ kairos-ext:grantColumn "company_reference" ; ' + (
+    'kairos-ext:targetColumn "dim_job.company_code" ]'
+)
+_BRANCH_ONLY = (
+    '[ kairos-ext:grantColumn "branch_reference" ; kairos-ext:grantColumnType "integer" ; '
+    'kairos-ext:grantWildcard "-1" ; kairos-ext:targetColumn "dim_job.branch_id" ]'
+)
+_PARTY_ONLY = '[ kairos-ext:grantColumn "party_reference" ; ' + (
+    'kairos-ext:targetColumn "dim_job.local_client", "dim_job.controlling_customer" ]'
+)
+
+
+def test_a_one_dimension_grant_table_gets_the_set_based_filter():
+    """A list of values per user: read once, tested with IN, blanks dropped."""
+    security = shape(policy_ttl(dimensions=_COMPANY_ONLY, grant_id=""))
+    assert table_filters(security)["dim_job"] == "\n".join(
+        [
+            "VAR __allowed_1 =",
+            "    CALCULATETABLE (",
+            "        VALUES ( 'grant_StaffGrants'[company_reference] ),",
+            "        'grant_StaffGrants'[user_reference] = USEROBJECTID (),",
+            "        TRIM ( 'grant_StaffGrants'[company_reference] ) <> \"\"",
+            "    )",
+            "RETURN",
+            '    ( "*" IN __allowed_1',
+            "        || 'dim_job'[company_code] IN __allowed_1 )",
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("dimensions", "dimension", "values"),
+    [
+        (
+            _COMPANY_ONLY,
+            Dimension("company_reference", ("company_code",)),
+            ["ACME BE", "Acme us", "*", "", " ", None, "NO SUCH"],
+        ),
+        (
+            _BRANCH_ONLY,
+            Dimension("branch_reference", ("branch_id",), wildcard=-1),
+            [0, 10, 30, -1, None, 99],
+        ),
+        (
+            _PARTY_ONLY,
+            Dimension("party_reference", ("local_client", "controlling_customer")),
+            ["P1", "customer x", "*", "", None],
+        ),
+    ],
+)
+def test_a_one_dimension_grant_table_matches_the_oracle(dimensions, dimension, values):
+    """Every single value, and every pair of values, as one user's list."""
+    security = shape(policy_ttl(dimensions=dimensions, grant_id=""))
+    policy = GrantPolicy("objectId", "user_reference", (dimension,))
+    lists = [[value] for value in values]
+    lists += [[first, second] for first in values for second in values]
+    for granted in lists:
+        grants = [{"user_reference": "u", dimension.column: value} for value in granted]
+        shown = _visible(security, grants, JOBS, "u")
+        assert shown == _expected(grants, JOBS, "u", policy), granted
+
+
+def test_the_harness_catches_a_list_that_keeps_its_blank_values():
+    """Without the filter a blank in the list matches every job whose company is blank."""
+    security = shape(policy_ttl(dimensions=_COMPANY_ONLY, grant_id=""))
+    body = table_filters(security)["dim_job"].replace(
+        ",\n        TRIM ( 'grant_StaffGrants'[company_reference] ) <> \"\"", ""
+    )
+    assert body != table_filters(security)["dim_job"]
+    grants = [{"user_reference": "u", "company_reference": None}]
+    ctx = dax_eval.Context("u@example.test", "u", {"dim_job": JOBS, "grant_StaffGrants": grants})
+    assert {row["job_no"] for row in dax_eval.visible(body, "dim_job", ctx)} == {"J8"}
+    assert _visible(security, grants, JOBS, "u") == set()
+
+
+def test_a_grant_table_without_a_grant_id_is_tested_for_duplicate_rows():
+    security = shape(policy_ttl(grant_id=""))
+    assert security.grant_tables[0].grant_id_column == ""
+    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    (table,) = source["tables"]
+    assert [column["name"] for column in table["columns"]] == [
+        "user_reference",
+        "branch_reference",
+        "company_reference",
+        "party_reference",
+    ]
+    (unique,) = table["tests"]
+    assert unique["dbt_utils.unique_combination_of_columns"]["arguments"] == {
+        "combination_of_columns": [
+            "user_reference",
+            "branch_reference",
+            "company_reference",
+            "party_reference",
+        ]
+    }
+    assert security_report(security)["grant_tables"][0]["grant_id_column"] is None
+
+
 # --- what is emitted --------------------------------------------------------------------
 
 
@@ -693,7 +797,7 @@ def test_the_product_report_lists_the_grant_table():
     report = security_report(shape(policy_ttl()))
     assert report["entitlement_tables"] == []
     (grant,) = report["grant_tables"]
-    assert grant["model_table"] == "entitlement_StaffGrants"
+    assert grant["model_table"] == "grant_StaffGrants"
     assert grant["target_table"] == "dim_job"
     assert [item["column"] for item in grant["dimensions"]] == [
         "branch_reference",

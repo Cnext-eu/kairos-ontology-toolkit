@@ -1015,6 +1015,8 @@ class SecurityFact:
     entitlement_tables: tuple[EntitlementTableFact, ...] = ()
     #: ``kairos-ext:grantTable``: tables with one row per grant (DD-265).
     grant_tables: tuple[GrantTableFact, ...] = ()
+    #: ``kairos-ext:grantWildcard`` on the policy: the default of every text dimension.
+    grant_wildcard: AuthoredValuesFact | None = None
     protected_tables: AuthoredValuesFact | None = None
     public_tables: AuthoredValuesFact | None = None
     #: Local names of the retired DD-113 placeholder terms authored on the policy

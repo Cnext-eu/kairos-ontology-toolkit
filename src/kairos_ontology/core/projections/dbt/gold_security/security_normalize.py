@@ -94,16 +94,21 @@ def _identifier(
     return value
 
 
-def _key_type(fact: AuthoredValuesFact | None, uri: str, code: str) -> EntitlementKeyType:
+def _key_type(
+    fact: AuthoredValuesFact | None,
+    uri: str,
+    code: str,
+    term: str = "entitlementKeyType",
+) -> EntitlementKeyType:
     raw_type = _values(fact)
     if len(raw_type) > 1:
-        raise _fail(code, f"entitlementKeyType has several values {list(raw_type)!r}", uri)
+        raise _fail(code, f"{term} has several values {list(raw_type)!r}", uri)
     try:
         return EntitlementKeyType(raw_type[0]) if raw_type else EntitlementKeyType.STRING
     except ValueError:
         raise _fail(
             code,
-            f"entitlementKeyType {raw_type[0]!r} is not one of: string, integer",
+            f"{term} {raw_type[0]!r} is not one of: string, integer",
             uri,
         ) from None
 
@@ -222,29 +227,33 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
     """
     uri = fact.resource_uri
     code = "security.invalid-grant-table"
-    schema = _identifier(_one(fact.schema, "entitlementSchema", uri, code), "schema", uri, code)
-    name = _identifier(
-        _one(fact.table_name, "entitlementTableName", uri, code), "table", uri, code
-    )
+    schema = _identifier(_one(fact.schema, "grantSchema", uri, code), "schema", uri, code)
+    name = _identifier(_one(fact.table_name, "grantTableName", uri, code), "table", uri, code)
     user = _identifier(
-        _one(fact.user_column, "entitlementUserColumn", uri, code), "user column", uri, code
+        _one(fact.user_column, "grantUserColumn", uri, code), "user column", uri, code
     )
-    grant_id = _identifier(
-        _one(fact.grant_id_column, "grantIdColumn", uri, code), "grant id column", uri, code
-    )
+    # A plain list (one user, one value per row) has no grant id; it is only ever used by
+    # the uniqueness test of the source.
+    grant_id = ""
+    if _values(fact.grant_id_column):
+        grant_id = _identifier(
+            _one(fact.grant_id_column, "grantIdColumn", uri, code), "grant id column", uri, code
+        )
     if not fact.dimensions:
         raise _fail(
             "security.grant-dimension-missing",
             f"grant table {schema}.{name} declares no grantDimension",
             uri,
         )
-    taken = {user.casefold(), grant_id.casefold()}
-    if len(taken) != 2:
-        raise _fail(code, "the user column and the grant id column must differ", uri)
+    taken = {user.casefold()}
+    if grant_id:
+        if grant_id.casefold() in taken:
+            raise _fail(code, "the user column and the grant id column must differ", uri)
+        taken.add(grant_id.casefold())
     dimensions: list[GrantDimensionSpec] = []
     for item in fact.dimensions:
         column = _identifier(
-            _one(item.key_column, "a grantDimension's entitlementKeyColumn", uri, code),
+            _one(item.key_column, "a grantDimension's grantColumn", uri, code),
             "dimension column",
             uri,
             code,
@@ -257,15 +266,15 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
                 uri,
             )
         taken.add(column.casefold())
-        key_type = _key_type(item.key_type, uri, code)
-        wildcard = _table_wildcard(item, key_type, policy_wildcard, uri)
+        key_type = _key_type(item.key_type, uri, code, "grantColumnType")
+        wildcard = _table_wildcard(item, key_type, policy_wildcard, uri, "grantWildcard")
         if not wildcard:
             raise _fail(
                 "security.grant-wildcard-missing",
                 (
-                    f"dimension {column!r} of grant table {schema}.{name} has an integer key "
-                    'and no wildcard, so no grant could leave it open; declare an integer '
-                    'entitlementWildcard on the dimension, such as "-1"'
+                    f"dimension {column!r} of grant table {schema}.{name} is an integer "
+                    'and has no wildcard, so no grant could leave it open; declare an integer '
+                    'grantWildcard on the dimension, such as "-1"'
                 ),
                 uri,
             )
@@ -299,6 +308,7 @@ def _table_wildcard(
     key_type: EntitlementKeyType,
     policy_wildcard: str,
     uri: str,
+    term: str = "entitlementWildcard",
 ) -> str:
     """The table's own wildcard, else the policy's for a text key; an integer key has none
     unless the table declares an integer one."""
@@ -306,7 +316,7 @@ def _table_wildcard(
     if len(own) > 1:
         raise _fail(
             "security.invalid-wildcard",
-            f"entitlementWildcard has several values {list(own)!r}",
+            f"{term} has several values {list(own)!r}",
             uri,
         )
     if key_type is EntitlementKeyType.INTEGER:
@@ -315,7 +325,7 @@ def _table_wildcard(
         if not re.fullmatch(r"-?[0-9]+", own[0]):
             raise _fail(
                 "security.invalid-wildcard",
-                f"entitlementWildcard {own[0]!r} on an integer key must be an integer, such as -1",
+                f"{term} {own[0]!r} on an integer key must be an integer, such as -1",
                 uri,
             )
         return own[0]
@@ -465,7 +475,15 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
             "the same warehouse entitlement table is declared twice",
             fact.resource_uri,
         )
-    grants = tuple(_normalize_grant_table(item, wildcard) for item in fact.grant_tables)
+    grant_wildcards = _values(fact.grant_wildcard)
+    if len(grant_wildcards) > 1:
+        raise _fail(
+            "security.invalid-wildcard",
+            f"grantWildcard has several values {list(grant_wildcards)!r}",
+            fact.resource_uri,
+        )
+    grant_wildcard = grant_wildcards[0] if grant_wildcards else "*"
+    grants = tuple(_normalize_grant_table(item, grant_wildcard) for item in fact.grant_tables)
     for grant in grants:
         location = f"{grant.schema}.{grant.table_name}".casefold()
         if location in locations:

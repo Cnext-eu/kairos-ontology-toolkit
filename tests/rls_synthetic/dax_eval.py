@@ -22,7 +22,10 @@ _COLUMN = r"'(?P<{0}t>[^']+)'\[(?P<{0}c>[^\]]+)\]"
 _ALLOWED = re.compile(
     r"VAR (?P<var>__allowed_\d+) =\s*CALCULATETABLE \(\s*VALUES \( "
     + _COLUMN.format("k")
-    + r" \),\s*(?P<who>.+?)\n\s*\)",
+    + r" \),\s*(?P<who>.+?)"
+    # DD-265: a one-dimension grant table also drops the user's blank values.
+    + r"(?:,\s*(?P<usable>TRIM \( '[^']+'\[[^\]]+\] \) <> \"\"|NOT ISBLANK \( '[^']+'\[[^\]]+\] \)))?"
+    + r"\n\s*\)",
     re.DOTALL,
 )
 _REACHED = re.compile(
@@ -37,6 +40,7 @@ _REACHED = re.compile(
 )
 _IDENTITY = re.compile(_COLUMN.format("u") + r" = (?P<fn>USERPRINCIPALNAME \(\)|USEROBJECTID \(\))")
 _TERM_WILDCARD = re.compile(r'^"(?P<w>(?:[^"]|"")*)" IN (?P<var>__allowed_\d+)$')
+_TERM_NUMBER_WILDCARD = re.compile(r"^(?P<w>-?\d+) IN (?P<var>__allowed_\d+)$")
 _TERM_COLUMN = re.compile(r"^" + _COLUMN.format("x") + r" IN (?P<var>__(?:allowed|reached)_\d+)$")
 
 # DD-265: the user's grants, and one row of the target table tested against each of them.
@@ -61,8 +65,9 @@ class Context:
     tables: dict[str, list[dict[str, str]]]
 
 
-def _fold(value: str) -> str:
-    return value.casefold()
+def _fold(value):
+    """Text is compared case-insensitively; a number or a blank is compared as it is."""
+    return value.casefold() if isinstance(value, str) else value
 
 
 def _identity_rows(who: str, ctx: Context, entitlement: str) -> list[dict[str, str]]:
@@ -87,7 +92,18 @@ def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
     for match in _ALLOWED.finditer(body):
         entitlement = match.group("kt")
         rows = _identity_rows(match.group("who"), ctx, entitlement)
-        values[match.group("var")] = {_fold(row[match.group("kc")]) for row in rows}
+        keys = [row[match.group("kc")] for row in rows]
+        usable = match.group("usable")
+        if usable is not None:
+            expected = match.group("kt"), match.group("kc")
+            if f"'{expected[0]}'[{expected[1]}]" not in usable:
+                raise UnknownShape(f"blank filter {usable!r} is not on the key column")
+            keys = [
+                key
+                for key in keys
+                if key is not None and not (isinstance(key, str) and not key.strip())
+            ]
+        values[match.group("var")] = {_fold(key) for key in keys}
     for match in _REACHED.finditer(body):
         table = match.group("rt")
         if not table.startswith("security_lookup_"):
@@ -257,6 +273,9 @@ def _compile(text: str, table: str, variables: dict[str, set[str]]):
         grant_table, grants = variables[match.group("var")]
         test = _compile_grant(match.group("body"), table, grant_table)
         return lambda row: any(test(grant, row) for grant in grants)
+    if (match := _TERM_NUMBER_WILDCARD.fullmatch(text)) is not None:
+        hit = int(match.group("w")) in variables[match.group("var")]
+        return lambda row: hit
     if (match := _TERM_WILDCARD.fullmatch(text)) is not None:
         hit = _fold(match.group("w")) in variables[match.group("var")]
         return lambda row: hit

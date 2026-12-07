@@ -74,13 +74,13 @@
 # #     kairos-ext:grantTable sec:StaffGrants ;
 # # beside or instead of entitlementTable (all are ANDed).
 # sec:StaffGrants a kairos-ext:GrantTable ;
-#     kairos-ext:entitlementSchema "permissions" ;
-#     kairos-ext:entitlementTableName "StaffGrants" ;
-#     kairos-ext:entitlementUserColumn "user_reference" ;
+#     kairos-ext:grantSchema "permissions" ;
+#     kairos-ext:grantTableName "StaffGrants" ;
+#     kairos-ext:grantUserColumn "user_reference" ;
 #     kairos-ext:grantIdColumn "grant_id" ;
 #     # Every dimension is a column of the same Gold table; no lookup here.
 #     kairos-ext:grantDimension
-#         [ kairos-ext:entitlementKeyColumn "company_reference" ;
+#         [ kairos-ext:grantColumn "company_reference" ;
 #           kairos-ext:targetColumn "MyJob.company_code" ] ,
-#         [ kairos-ext:entitlementKeyColumn "party_reference" ;
+#         [ kairos-ext:grantColumn "party_reference" ;
 #           kairos-ext:targetColumn "MyJob.client_code" , "MyJob.controlling_customer_code" ] .

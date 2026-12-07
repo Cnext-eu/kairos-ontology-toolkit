@@ -9,7 +9,7 @@
   blank or null grants nothing, and `dbt build` warns about it. Every dimension is a column
   of one Gold table (no lookup). A grant table is ANDed with the policy's entitlement tables,
   a grant change is live, and a policy without a grant table emits what it emitted before.
-  New checks: `security.invalid-grant-table`, `security.grant-dimension-missing`,
+  A grant table with one dimension is a plain list and keeps the set-based filter. New checks: `security.invalid-grant-table`, `security.grant-dimension-missing`,
   `security.grant-wildcard-missing`, `security.grant-dimension-table-mismatch`. A new test
   macro, `kairos_not_blank`, ships with the entitlement source. See "Several grants per user"
   in `docs/guide/how-to/secure-a-gold-product.md`. (Refs #1194)

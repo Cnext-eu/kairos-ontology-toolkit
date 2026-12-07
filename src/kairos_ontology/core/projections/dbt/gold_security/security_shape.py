@@ -249,7 +249,7 @@ def _shape_grant_table(
         )
         return None
     return GoldGrantTableSpec(
-        model_name=f"entitlement_{grant.table_name}",
+        model_name=f"grant_{grant.table_name}",
         schema=grant.schema,
         table_name=grant.table_name,
         user_column=grant.user_column,

@@ -48,6 +48,12 @@ _SECURITY_PREDICATES = (
     EXT.grantTable,
     EXT.grantDimension,
     EXT.grantIdColumn,
+    EXT.grantWildcard,
+    EXT.grantSchema,
+    EXT.grantTableName,
+    EXT.grantUserColumn,
+    EXT.grantColumn,
+    EXT.grantColumnType,
     *RETIRED_LINKS,
     *RETIRED_TERMS,
 )
@@ -121,10 +127,10 @@ def _grant_dimension(graph: Graph, node: URIRef | BNode) -> GrantDimensionFact:
     """A dimension is a target plus the grant column whose value is matched (DD-265)."""
     return GrantDimensionFact(
         resource_uri=str(node),
-        sort_key=_sort_key(graph, node, (EXT.entitlementKeyColumn, *_TARGET_KEY)),
-        key_column=_required(graph, node, EXT.entitlementKeyColumn),
-        key_type=_required(graph, node, EXT.entitlementKeyType),
-        wildcard=_required(graph, node, EXT.entitlementWildcard),
+        sort_key=_sort_key(graph, node, (EXT.grantColumn, *_TARGET_KEY)),
+        key_column=_required(graph, node, EXT.grantColumn),
+        key_type=_required(graph, node, EXT.grantColumnType),
+        wildcard=_required(graph, node, EXT.grantWildcard),
         target=_target(graph, node),
     )
 
@@ -143,10 +149,10 @@ def _grant_tables(graph: Graph, policy: URIRef) -> tuple[GrantTableFact, ...]:
         facts.append(
             GrantTableFact(
                 resource_uri=str(node),
-                sort_key=_sort_key(graph, node, _TABLE_KEY),
-                schema=_required(graph, node, EXT.entitlementSchema),
-                table_name=_required(graph, node, EXT.entitlementTableName),
-                user_column=_required(graph, node, EXT.entitlementUserColumn),
+                sort_key=_sort_key(graph, node, (EXT.grantSchema, EXT.grantTableName)),
+                schema=_required(graph, node, EXT.grantSchema),
+                table_name=_required(graph, node, EXT.grantTableName),
+                user_column=_required(graph, node, EXT.grantUserColumn),
                 grant_id_column=_required(graph, node, EXT.grantIdColumn),
                 dimensions=tuple(sorted(dimensions, key=lambda item: item.sort_key)),
             )
@@ -189,6 +195,7 @@ def bind_security(graph: Graph, sources: dict[str, str] | None = None) -> tuple[
             wildcard=_values(graph, resource, EXT.entitlementWildcard),
             entitlement_tables=_entitlement_tables(graph, resource),
             grant_tables=_grant_tables(graph, resource),
+            grant_wildcard=_values(graph, resource, EXT.grantWildcard),
             protected_tables=_values(graph, resource, EXT.securityProtectedTable),
             public_tables=_values(graph, resource, EXT.securityPublicTable),
             retired_terms=tuple(

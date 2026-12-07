@@ -71,14 +71,20 @@ def _target_lines(
     table: GoldEntitlementTableSpec,
     target: GoldEntitlementTargetSpec,
     number: int,
+    usable: str = "",
 ) -> tuple[list[str], str]:
-    """Return the ``VAR`` lines for one entitlement and its boolean test."""
+    """Return the ``VAR`` lines for one entitlement and its boolean test.
+
+    *usable*, when given, is one more filter on the user's values: a one-dimension grant
+    table drops blank values there, because a blank grants nothing (DD-265).
+    """
     allowed = f"__allowed_{number}"
+    identity = _identity_filter(security, table)
     variables = [
         f"VAR {allowed} =",
         "    CALCULATETABLE (",
         f"        VALUES ( {_dax_column(table.model_name, table.key_column)} ),",
-        f"        {_identity_filter(security, table)}",
+        *([f"        {identity},", f"        {usable}"] if usable else [f"        {identity}"]),
         "    )",
     ]
     tests = _wildcard_test(table, allowed)
@@ -119,6 +125,38 @@ def _grant_literal(dimension: GoldGrantDimensionSpec) -> str:
     return dimension.wildcard
 
 
+def _usable(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec) -> str:
+    """True for a grant value that is a real value: a blank grants nothing (DD-265)."""
+    value = _dax_column(grant.model_name, dimension.column)
+    if dimension.tmdl_type == "string":
+        return f'TRIM ( {value} ) <> ""'
+    return f"NOT ISBLANK ( {value} )"
+
+
+def _as_list(
+    grant: GoldGrantTableSpec,
+) -> tuple[GoldEntitlementTableSpec, GoldEntitlementTargetSpec, str]:
+    """A grant table with one dimension is a list of values per user.
+
+    It gets the set-based filter of DD-263: the user's values are read once and the
+    target's columns are tested with ``IN``, which stays cheap for a long list. Testing
+    each grant against each row is only needed when a grant has several conditions.
+    """
+    (dimension,) = grant.dimensions
+    table = GoldEntitlementTableSpec(
+        model_name=grant.model_name,
+        schema=grant.schema,
+        table_name=grant.table_name,
+        user_column=grant.user_column,
+        key_column=dimension.column,
+        key_tmdl_type=dimension.tmdl_type,
+        targets=(),
+        wildcard=dimension.wildcard,
+    )
+    target = GoldEntitlementTargetSpec(table_name=grant.target_table, columns=dimension.columns)
+    return table, target, _usable(grant, dimension)
+
+
 def _dimension_test(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec) -> str:
     """One dimension of one grant against the current row of the target table.
 
@@ -129,10 +167,7 @@ def _dimension_test(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec
     of 0.
     """
     value = _dax_column(grant.model_name, dimension.column)
-    if dimension.tmdl_type == "string":
-        usable = f'TRIM ( {value} ) <> ""'
-    else:
-        usable = f"NOT ISBLANK ( {value} )"
+    usable = _usable(grant, dimension)
     matches = " || ".join(
         f"{value} == {_dax_column(grant.target_table, column)}" for column in dimension.columns
     )
@@ -172,19 +207,24 @@ def _grant_lines(
 def table_filters(security: GoldSecuritySpec) -> dict[str, str]:
     """The DAX filter per filtered Gold table: an AND of one test per entitlement table
     and per grant table that targets it."""
-    by_table: dict[str, list[tuple[GoldEntitlementTableSpec, GoldEntitlementTargetSpec]]] = {}
+    by_table: dict[
+        str, list[tuple[GoldEntitlementTableSpec, GoldEntitlementTargetSpec, str]]
+    ] = {}
     for table in security.entitlement_tables:
         for target in table.targets:
-            by_table.setdefault(target.table_name, []).append((table, target))
+            by_table.setdefault(target.table_name, []).append((table, target, ""))
     grants: dict[str, list[GoldGrantTableSpec]] = {}
     for grant in security.grant_tables:
-        grants.setdefault(grant.target_table, []).append(grant)
+        if len(grant.dimensions) == 1:
+            by_table.setdefault(grant.target_table, []).append(_as_list(grant))
+        else:
+            grants.setdefault(grant.target_table, []).append(grant)
     filters: dict[str, str] = {}
     for name in sorted(set(by_table) | set(grants)):
         variables: list[str] = []
         tests: list[str] = []
-        for number, (table, target) in enumerate(by_table.get(name, []), start=1):
-            lines, test = _target_lines(security, table, target, number)
+        for number, (table, target, usable) in enumerate(by_table.get(name, []), start=1):
+            lines, test = _target_lines(security, table, target, number, usable)
             variables.extend(lines)
             tests.append(test)
         for number, grant in enumerate(grants.get(name, []), start=1):
@@ -394,7 +434,7 @@ def security_report(security: GoldSecuritySpec) -> dict:
                         "schema": grant.schema,
                         "table": grant.table_name,
                         "user_column": grant.user_column,
-                        "grant_id_column": grant.grant_id_column,
+                        "grant_id_column": grant.grant_id_column or None,
                         "target_table": grant.target_table,
                         "dimensions": [
                             {

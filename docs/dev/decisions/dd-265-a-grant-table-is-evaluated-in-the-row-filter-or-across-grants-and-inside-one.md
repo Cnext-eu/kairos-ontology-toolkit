@@ -3,8 +3,9 @@
 **Status:** Accepted
 **Date:** 2026-12-08
 **Affects:** `scaffold/kairos-ext.ttl` and its SHACL shapes (`GrantTable`, `GrantDimension`,
-`grantTable`, `grantDimension`, `grantIdColumn`; the `entitlement*` terms shared with a grant
-table and `targetColumn` lose their single-class domain), `core/projections/dbt/gold_security/`
+`grantTable`, `grantSchema`, `grantTableName`, `grantUserColumn`, `grantIdColumn`,
+`grantDimension`, `grantColumn`, `grantColumnType`, `grantWildcard`; `targetColumn` loses its
+single-class domain), `core/projections/dbt/gold_security/`
 (`security_bind`, `security_normalize`, `security_shape`, `security_render`,
 `security_coverage`, `security_sources`), `policy_specs.py`, `gold_specs.py`,
 `templates/dbt/macros/kairos_security_tests.sql`. Amends
@@ -31,12 +32,24 @@ grants per user is the case to build for.
 ### Decision
 
 **1. A grant table is its own resource, linked from the policy.** `kairos-ext:grantTable`
-names a `GrantTable`: schema, table, user column, `grantIdColumn` and one `grantDimension`
-per dimension column. A dimension names its grant column (`entitlementKeyColumn`, optional
-`entitlementKeyType` and `entitlementWildcard`) and the Gold columns its value is matched with
-(`targetColumn`; several on one table are ORed). It is not a mode of `EntitlementTable`:
-DD-263 refuses two targets of one entitlement table on the same Gold table, and the grant form
-requires exactly that, so one predicate would carry opposite rules.
+names a `GrantTable`: `grantSchema`, `grantTableName`, `grantUserColumn`, an optional
+`grantIdColumn` and one `grantDimension` per dimension column. A dimension names its grant
+column (`grantColumn`, optional `grantColumnType` and `grantWildcard`) and the Gold columns
+its value is matched with (`targetColumn`; several on one table are ORed). It is not a mode of
+`EntitlementTable`: DD-263 refuses two targets of one entitlement table on the same Gold
+table, and the grant form requires exactly that, so one predicate would carry opposite rules.
+The terms are its own (`grant*`), not the `entitlement*` ones: the grant table is meant to
+become the only form, with the entitlement table as its one-dimension case (#1194), and
+nothing is deployed on either yet. The grant id is optional because a plain list has none; it
+is used only by the source test for duplicates.
+
+**1a. One dimension is a list, and keeps the set-based filter.** A grant table with a single
+dimension is a list of values per user. It gets the filter DD-263 generates for an entitlement
+table: the user's values are read once and the target's columns are tested with `IN`. That is
+the form already verified on a real engine, and it stays cheap for a long list. The one
+difference is that blank values are dropped from the list (`TRIM ( … ) <> ""`, or
+`NOT ISBLANK` for a number), so "a blank grants nothing" holds for every grant table. The
+generator chooses the form; the author does not.
 
 **2. The row filter evaluates the user's grants.** The semantic model carries the grant table
 as a hidden Direct Lake table with no relationships, filtered by the role to the user's own
@@ -45,14 +58,14 @@ and keeps a row when at least one of them matches it on every dimension:
 
 ```dax
 VAR __grants_1 =
-    CALCULATETABLE ( 'entitlement_StaffGrants',
-        'entitlement_StaffGrants'[user_reference] = USEROBJECTID () )
+    CALCULATETABLE ( 'grant_StaffGrants',
+        'grant_StaffGrants'[user_reference] = USEROBJECTID () )
 RETURN
     NOT ISEMPTY (
         FILTER ( __grants_1,
-            ( 'entitlement_StaffGrants'[company_reference] == "*"
-                || ( TRIM ( 'entitlement_StaffGrants'[company_reference] ) <> ""
-                    && ( 'entitlement_StaffGrants'[company_reference] == 'dim_job'[company_code] ) ) )
+            ( 'grant_StaffGrants'[company_reference] == "*"
+                || ( TRIM ( 'grant_StaffGrants'[company_reference] ) <> ""
+                    && ( 'grant_StaffGrants'[company_reference] == 'dim_job'[company_code] ) ) )
             && ... ) )
 ```
 
