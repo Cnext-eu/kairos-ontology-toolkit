@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""DD-263: dynamic row-level security generated from entitlement tables."""
+"""DD-263, DD-265: dynamic row-level security generated from grant tables."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ def _emit(tmp_path: Path, **kwargs: str) -> dict[str, str]:
     return generate_client(client_policy(tmp_path, **kwargs))
 
 
-def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: Path):
+def test_dynamic_policy_filters_the_target_and_the_grant_table(tmp_path: Path):
     artifacts = _emit(tmp_path)
     roles = artifacts[_ROLES]
     assert "FALSE()" not in roles
@@ -49,7 +49,7 @@ def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: P
     assert "'grant_CountryPermissions'[user_reference] = USEROBJECTID ()" in roles
     assert '"*" IN __allowed_1' in roles
     assert "'dim_client'[country] IN __allowed_1" in roles
-    # Hidden is not secured: the entitlement table is filtered to the user's own rows.
+    # Hidden is not secured: the grant table is filtered to the user's own rows.
     assert (
         "\ttablePermission grant_CountryPermissions = "
         "'grant_CountryPermissions'[user_reference] = USEROBJECTID ()"
@@ -58,7 +58,7 @@ def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: P
     assert "Kairos_EntitlementSource" not in roles
 
 
-def test_entitlement_table_is_hidden_direct_lake_without_relationships(tmp_path: Path):
+def test_grant_table_is_hidden_direct_lake_without_relationships(tmp_path: Path):
     artifacts = _emit(tmp_path)
     table = artifacts[f"{_TABLES}/grant_CountryPermissions.tmdl"]
     assert table.startswith("table grant_CountryPermissions\n\tisHidden\n")
@@ -228,7 +228,7 @@ def test_missing_identity_expression_fails(tmp_path: Path):
         generate_client(gold)
 
 
-def test_policy_without_entitlement_table_is_refused(tmp_path: Path):
+def test_policy_without_grant_table_is_refused(tmp_path: Path):
     gold = _edit_security(
         tmp_path, "    kairos-ext:grantTable acme:CountryPermissions ;\n"
     )
@@ -517,7 +517,7 @@ def test_protected_table_must_name_a_product_table(tmp_path: Path, monkeypatch):
     assert "security.unknown-protected-table" in result.output
 
 
-def test_protected_dimension_reached_by_its_entitlement_passes(tmp_path: Path, monkeypatch):
+def test_protected_dimension_reached_by_its_grant_table_passes(tmp_path: Path, monkeypatch):
     from click.testing import CliRunner
 
     from kairos_ontology.cli.main import cli
@@ -587,7 +587,7 @@ def test_compile_emit_declares_the_grant_tables_as_a_dbt_source(
     ]
 
 
-def test_no_entitlement_source_without_grant_tables(tmp_path: Path, monkeypatch):
+def test_no_grant_source_without_grant_tables(tmp_path: Path, monkeypatch):
     from kairos_ontology.core.hub_utils import publish_root
 
     hub = party_hub(tmp_path)
@@ -833,8 +833,8 @@ def test_a_policy_for_an_unknown_product_fails_the_check(tmp_path: Path, monkeyp
     assert "'pary'" in result.output
 
 
-def test_two_policies_can_share_an_entitlement_table(tmp_path: Path, monkeypatch):
-    """Entitlement tables are resources: declared once, linked by IRI from each policy."""
+def test_two_policies_can_share_a_grant_table(tmp_path: Path, monkeypatch):
+    """Grant tables are resources: declared once, linked by IRI from each policy."""
     import yaml
     from click.testing import CliRunner
 

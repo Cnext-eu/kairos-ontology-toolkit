@@ -1049,7 +1049,9 @@ def test_a_policy_with_only_a_list_has_no_per_row_grant_filter():
 
 def test_the_entitlement_vocabulary_is_refused_with_the_way_to_rewrite_it():
     """5.36 shipped entitlement tables; grant tables replaced them."""
-    text = _HEADER + """
+    text = (
+        _HEADER
+        + """
 tms:Security a kairos-ext:SecurityPolicy ;
     kairos-ext:securesProduct "tms" ;
     kairos-ext:identityExpression "objectId" ;
@@ -1063,6 +1065,7 @@ tms:CompanyPermissions a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementKeyColumn "company_reference" ;
     kairos-ext:entitlementTarget [ kairos-ext:targetColumn "dim_job.company_code" ] .
 """
+    )
     with pytest.raises(PolicyNormalizationError) as raised:
         normalize(text)
     message = str(raised.value)
@@ -1075,10 +1078,13 @@ tms:CompanyPermissions a kairos-ext:EntitlementTable ;
 
 def test_a_leftover_entitlement_table_blocks_a_policy_that_no_longer_links_it():
     """An unlinked resource would otherwise be dropped without a word."""
-    text = policy_ttl() + """
+    text = (
+        policy_ttl()
+        + """
 tms:Old a kairos-ext:EntitlementTable ;
     kairos-ext:entitlementSchema "permissions" .
 """
+    )
     with pytest.raises(PolicyNormalizationError) as raised:
         normalize(text)
     assert raised.value.code == "security.retired-term"

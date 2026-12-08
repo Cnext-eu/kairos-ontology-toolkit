@@ -354,7 +354,8 @@ errors are reported, not only the first. `normalize_security` validates a policy
 - Test labels and evidence are optional and only reach the product report.
 - `security.policy-in-domain-extension`: a security term in `<domain>-gold-ext.ttl`, or a
   `<domain>-security-ext.ttl` left in place; the diagnostic points at that file.
-- `security.retired-term`: the DD-113 placeholder terms `entitlementSource`,
+- `security.retired-term`: the entitlement-table terms of DD-263, which grant tables replaced
+  (DD-265; the message shows the rewrite); the DD-113 placeholder terms `entitlementSource`,
   `identityMapping`, `filterDirection` or `securityBinding` (static `RLS`/`OLS` bindings), or
   the domain links `securityPolicy` and `securityNotRequired`. They are no longer read.
   Produces `SecurityPolicySpec`.
@@ -365,13 +366,11 @@ checked against the shaped product in `security_shape.py`. All block:
 | Code | Raised when |
 |---|---|
 | `security.identity-expression-missing` / `-unknown` | a policy without an `identityExpression`, or a value outside `upn`, `objectId`, `upnOrObjectId` |
-| `security.entitlement-table-missing` | a policy with no entitlement table and no grant table |
-| `security.invalid-entitlement-table` | a missing or non-identifier schema/table/column, an unknown key type, or user column = key column |
-| `security.duplicate-entitlement-table` | two entitlement tables with the same schema and name |
-| `security.entitlement-target-missing` | an entitlement table with no target |
+| `security.grant-table-missing` | a policy with no grant table |
+| `security.duplicate-grant-table` | two grant tables of one policy with the same schema and name |
 | `security.invalid-target` | a target column not `Table.column`, columns on two tables, or one table targeted twice |
 | `security.invalid-lookup` | an incomplete lookup, or a condition value without a condition column |
-| `security.invalid-wildcard` | more than one `entitlementWildcard` on a policy or table, or a non-integer one on an integer key |
+| `security.invalid-wildcard` | more than one `grantWildcard` on a policy or dimension, or a non-integer one on an integer dimension |
 | `security.policy-without-product` | a policy without exactly one `securesProduct` |
 | `security.duplicate-product-policy` | two policies name the same product |
 | `security.several-roles` / `security.invalid-role` | more than one `rolePolicy`, or a name that is not an identifier |
@@ -379,12 +378,12 @@ checked against the shaped product in `security_shape.py`. All block:
 | `security.surrogate-target` | a target is a surrogate or generated join key |
 | `security.key-type-mismatch` | the key type does not match a target column's type |
 | `security.lookup-column-unknown` | the lookup table is not in the product, or a lookup column is not on it |
-| `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
+| `security.grant-name-collision` | an emitted grant table name (`grant_<name>`) clashes with a Gold table |
 | `security.invalid-public-table` | a `securityPublicTable` without `"<table>: <reason>"`, naming no table, a dimension, a table also targeted, or a table twice |
 | `security.unknown-protected-table` | a `securityProtectedTable` names no Gold table, or names a fact or bridge |
 | `security.invalid-grant-table` | a `GrantTable` (DD-265) without schema, table, or user column; a dimension without its own `grantColumn`, or using a column twice; or a warehouse table declared twice |
 | `security.grant-dimension-missing` | a grant table declares no `grantDimension` |
-| `security.grant-wildcard-missing` | an integer grant dimension without an integer `grantWildcard` |
+| `security.grant-wildcard-missing` | an integer dimension without an integer `grantWildcard`, in a grant table with several dimensions |
 | `security.grant-dimension-table-mismatch` | the dimensions of one grant table are not on the same Gold table, or not on each of the tables it filters |
 | `security.grant-lookup-with-other-dimensions` | a grant dimension uses a lookup and its table has other dimensions; a lookup is evaluated as a set, for a one-dimension table only |
 
@@ -396,7 +395,7 @@ the path:
 
 | Code | Raised when |
 |---|---|
-| `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every entitlement table and every grant table, or a protected dimension by none, through active one-to-many relationships |
+| `security.uncovered-table` | a fact or bridge (not declared `securityPublicTable`) is not reached by every grant table, or a protected dimension by none, through active one-to-many relationships |
 | `security.coverage-unchecked` | the product requires security, but it does not shape or its shape pass fails, so coverage was never proven; a skipped proof fails the run instead of becoming a note |
 | `security.protected-dimension-conflict` | a protected dimension filters a table whose own target, or a grant dimension on it, ORs several columns |
 | `security.userelationship-conflict` | a measure activates, with `USERELATIONSHIP`, a relationship to a table with a row filter |

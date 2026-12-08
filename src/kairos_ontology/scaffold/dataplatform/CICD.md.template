@@ -210,10 +210,10 @@ Set these up once per target before the first deploy (DD-239):
 - **Viewer access (SSO):** the model reads OneLake with each viewer's identity, so report users
   need read access on the Warehouse, not only on the model or report.
 - **Row-level security:** roles ship inside the model and are replaced on every deploy, so never
-  edit a role in the service. A policy ships real filters generated from entitlement tables
-  (DD-263). Roles have no members: assign
+  edit a role in the service. A policy ships real filters generated from grant tables
+  (DD-263, DD-265). Roles have no members: assign
   users or groups to each role after the first deploy. Workspace Admins, Members and
-  Contributors bypass RLS, so test it as a Viewer. See "Entitlement tables" below.
+  Contributors bypass RLS, so test it as a Viewer. See "Grant tables" below.
 
 After publishing, the workflow **refreshes (frames) every Direct Lake model** and fails the
 deploy when one cannot read its tables: a wrong `FABRIC_ITEM_ID`, a missing `gold_*` table in
@@ -243,33 +243,38 @@ partition keywords is **gone**. Everything it backfilled is emitted correctly by
 `///` comments are now load-bearing: they carry the ontology's descriptions into Power BI Desktop's
 field-list tooltip. Do not reintroduce a sanitizer.
 
-### Entitlement tables (row-level security)
+### Grant tables (row-level security)
 
-When the hub's Gold product has a security policy with entitlement tables, the semantic model
-reads them directly from the warehouse; dbt does not build them. This repository loads them.
+When the hub's Gold product has a security policy, the semantic model reads its grant tables
+directly from the warehouse; dbt does not build them. This repository loads them.
 
 - **Where:** in the same Fabric item as Gold (the Warehouse the model's Direct Lake expression
   points at), or behind a shortcut there, under the schema the hub declared. Use **the same
   schema name in every environment**: deploy parameterisation rewrites the item, not the schema.
-- **What:** one row per user and granted business key, plus `*` for "all". Only the user column
-  and the key column; no other personal data.
-- **When:** before the first deploy of a model that reads them. A missing entitlement table
+- **What:** one row per grant: the user, an optional grant id, and one column per dimension
+  (company, country, customer), holding business keys. A table with one such column is a plain
+  list of values per user. Write the wildcard (`*`) for "any value": a blank or null gives
+  that grant nothing, and `dbt build` warns about such rows without stopping. No other
+  personal data.
+- **Which rows go together:** inside a row every column must match; a user's rows add up;
+  several grant tables are combined with AND. The hub decides which dimensions share a table;
+  load them as the hub declared them, and one report or scope per table.
+- **When:** before the first deploy of a model that reads them. A missing grant table
   would fail the refresh of the whole model; the deploy workflow catches it first, because it
   runs the environment's `dbt build`, whose source tests fail on a missing table, before it
   deploys the model.
 - **dbt source:** the hub package declares each product's in
-  `models/gold/security/_<product>_entitlements__sources.yml` (source `<product>_entitlements`)
+  `models/gold/security/_<product>_grants__sources.yml` (source `<product>_grants`)
   with `not_null`, uniqueness and, where a grant filters a dimension, a `relationships` test
   that warns about grants for keys the dimension does not have. Rebind it like a bronze source, with
   `overrides: <hub package>` and the real database and schema, in `models/_sources.yml`;
   `kairos-ontology validate-source-bindings` fails until you do, and `dbt build` then tests the
   rows before the model is refreshed.
-- **Grant tables:** a policy can also read a grant table: one row per grant, with the user,
-  a grant id and one column per dimension. Load it like an entitlement table, in the same
-  place, and write the wildcard (`*`) for "any value". A blank or null dimension gives that
-  grant nothing; `dbt build` warns about such rows and does not stop.
-- **Grants:** viewers who read the model with their own identity (SSO) need read access on the
-  entitlement schema, like on Gold. A fixed-identity connection needs it for that identity only.
+- **Upgrading from 5.36:** the source was `<product>_entitlements` in
+  `_<product>_entitlements__sources.yml`. Rename the binding in `models/_sources.yml` to
+  `<product>_grants`. The warehouse tables themselves do not change.
+- **Access:** viewers who read the model with their own identity (SSO) need read access on the
+  grant schema, like on Gold. A fixed-identity connection needs it for that identity only.
 - **Test before go-live:** as a Viewer without Build permission, check one user per access
   pattern (everything, nothing, one dimension only, several dimensions) and, for a portal, the
   same users through its embed token.

@@ -1,19 +1,65 @@
-# Row-level security patterns (DD-263)
+# Row-level security patterns (DD-263, DD-265)
 
 Reference for the "Row-level security" section of `SKILL.md`. The operator guide with the
-full authoring example is `docs/toolkit/how-to/secure-a-gold-product.md`.
+full authoring examples is `docs/toolkit/how-to/secure-a-gold-product.md`.
 
 ## The semantics the toolkit generates
 
+A **grant table** has one row per grant and one column per dimension.
+
 | Rule | Effect |
 |---|---|
-| AND across entitlement tables | A user needs a grant in every entitlement table that targets a table. Granted a customer but no country: sees nothing. |
-| OR across the columns of one target | `targetColumn "Job.local_client_code" , "Job.controlling_customer_code"`: either column matching shows the row. |
-| Wildcard (`*` by default) | Grants every row of that dimension. An integer key has one only when its entitlement table declares an integer wildcard. |
+| AND inside a grant | Every column of the grant must match the row. "Company BE, mode ROAD" is road jobs of BE. |
+| OR between a user's grants | Any one grant is enough: a user's grants add up. |
+| Only the wildcard means "any" | `*` by default, per policy (`grantWildcard`) or per dimension. A blank or null gives nothing, and `dbt build` warns. Never accept "empty means all" from the loader. |
+| OR across the columns of one dimension | `targetColumn "Job.local_client_code" , "Job.controlling_customer_code"`: either column matching is enough. |
+| AND between grant tables | A row must pass every grant table of the policy. A grant in one table and none in another: sees nothing. |
+| One column is a list | A grant table with one dimension is a list of values per user. It may have no wildcard, and may use a lookup. |
 | One role per product | Power BI unions a user's roles, so a second role would need every filter too and could never differ. Several groups go into the one role. |
-| Entitlement tables are hidden **and** filtered | The role filters each entitlement table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
-| Filters travel down chains; orphans follow the blank row | A target on `dim_country` reaches a fact through `dim_client`. A fact row with no parent hangs off the blank row, which survives only a filter keeping every real row: a user seeing every row sees orphans, a restricted user never does. |
-| Lookups read a hidden copy | `security_lookup_<table>`, same Delta table, no relationships, so the lookup is never filtered by the security it computes. |
+| Grant tables are hidden **and** filtered | The role filters each grant table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
+| Filters travel down chains; orphans follow the blank row | A list on `dim_country` reaches a fact through `dim_client`. A fact row with no parent hangs off the blank row, which survives only a filter keeping every real row: a user seeing every row sees orphans, a restricted user never does. |
+| Live | A grant change works at the next model refresh of the table; nothing is built in dbt. |
+
+## One grant table or several: what goes together
+
+This is the decision that matters most.
+
+- **Dimensions that go together** go in **one** grant table. "Road for company BE, rail for
+  company US" as two lists (company in {BE, US}, mode in {ROAD, RAIL}) also shows rail for BE
+  and road for US. As one table with two columns it shows exactly the two.
+- **Grants that leave different columns open** ("everything of BE", "every sea job") can only
+  be written in one grant table. As two lists with wildcards they are everything.
+- **Independent dimensions** can each be a list: every user's countries apply to all of their
+  customers.
+- **Every combination of a few lists is lists.** Three companies, each with the same thirty
+  countries, is two lists of 3 and 30 rows, not a grant table of 90. An access application
+  that writes thousands of grants for one user has usually written out such a product.
+
+## The one-row rule
+
+A grant with several conditions is matched on **one row of one Gold table**. So:
+
+- every dimension of a grant table is a column of the same Gold table
+  (`security.grant-dimension-table-mismatch`);
+- a lookup is allowed only in a grant table with one dimension. Beside another dimension it
+  is refused (`security.grant-lookup-with-other-dimensions`).
+
+For a value that lives on another table (a job's transport mode on its consignments):
+
+1. **Bring it onto the target table in Gold** when a row has one value. Recommended: the grant
+   stays exact and the filter stays fast.
+2. **Give it a one-dimension grant table of its own** only when it is several-per-row *and*
+   independent of the other dimensions. The tables are ANDed, so the value is no longer kept
+   together with the others. Say this to the user before proposing it.
+
+Why the limit: a list is looked up once, as a set. Inside a grant with several conditions the
+lookup would run for every row and every grant, and two looked-up conditions would have to
+hold on the same lookup row, which is easy to get wrong. It may be added later, with that
+performance cost, after measuring.
+
+Keep a multi-dimension grant table to a few grants per user: each grant is tested against
+each row once per session. Hundreds of grants on a table of millions of rows must be measured
+first.
 
 ## Role-specific columns, not role bridges
 
@@ -25,84 +71,62 @@ access:
 
 - A filter on `dim_party` reaches the job through *any* role, so the roles are ORed: a user with
   `*` on shipper sees every client's jobs, which is a leak.
-- Two entitlement tables filtering the same `dim_party` AND on the same rows: the user sees
-  only parties that are both their client and their shipper, which blocks almost everything.
+- Two grant tables filtering the same `dim_party` AND on the same rows: the user sees only
+  parties that are both their client and their shipper, which blocks almost everything.
 - Bidirectional security filtering is evaluated per query over the bridge and is the slowest
   shape in Direct Lake.
 
 **Role-specific columns** (`fact_job.local_client_code`, `fact_job.shipper_code`). Preferred:
 
-- Each entitlement table filters its own column; AND and OR mean exactly what the business said.
-- The filter is a plain column test on the fact, which the engine caches per user.
-- It needs the Gold fact to carry the business key per role. Ask `kairos-design-domain` for
+- Each dimension is matched with its own column; AND and OR mean exactly what the business said.
+- The filter is a plain column test, which the engine caches per user.
+- It needs the Gold table to carry the business key per role. Ask `kairos-design-domain` for
   distinct object properties (`hasClient`, `hasShipper`) and `kairos-design-mapping` to bind
   them, if they do not exist yet.
 
-**Multi-valued roles** (several consignees per job) cannot be one column. Use a lookup:
-target the fact's key, look the granted party up in the bridge, with a role condition:
+**Multi-valued roles** (several consignees per job) cannot be one column. Use a list with a
+lookup: match the job's key, look the granted party up in the bridge, with a role condition:
 
 ```turtle
-kairos-ext:entitlementTarget [
-    kairos-ext:targetColumn "Job.job_key" ;
-    kairos-ext:lookupTable "JobPartyRole" ;
-    kairos-ext:lookupKeyColumn "party_code" ;
-    kairos-ext:lookupReturnColumn "job_key" ;
-    kairos-ext:lookupConditionColumn "role_code" ;
-    kairos-ext:lookupConditionValue "CONSIGNEE" ] .
+sec:ConsigneeList a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "ConsigneePermissions" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension [
+        kairos-ext:grantColumn "party_reference" ;
+        kairos-ext:targetColumn "Job.job_key" ;
+        kairos-ext:lookupTable "JobPartyRole" ;
+        kairos-ext:lookupKeyColumn "party_code" ;
+        kairos-ext:lookupReturnColumn "job_key" ;
+        kairos-ext:lookupConditionColumn "role_code" ;
+        kairos-ext:lookupConditionValue "CONSIGNEE" ] .
 ```
 
-The same shape covers a one-hop link: customer → account manager in a link table.
+The lookup reads a hidden copy (`security_lookup_<table>`, same Delta table, no relationships),
+so it is never filtered by the security it computes. The same shape covers a one-hop link:
+customer → account manager in a link table. A lookup can match several columns of the target
+table: list them all in `targetColumn`, and a row is visible when any of them holds a returned
+value. Every column must have the return column's type.
 
-A lookup can test several columns of the target table: list them all in `targetColumn`, and a
-row is visible when any of them holds a returned value (an account manager who sees a job when
-the customer they manage is its local client **or** its controlling customer). Every column
-must have the return column's type.
+## Grant tables in the warehouse
 
-## Entitlement tables
-
-- One table per access dimension: `user_reference`, the granted key, nothing else. One row per
-  user and key; `*` means all.
+- One row per grant: the user, an optional grant id, one column per dimension, nothing else.
+  The wildcard for "any value", never an empty value.
 - Owned and loaded by the dataplatform (from an access-management system, an HR feed, a portal
   database), never authored in the hub. Their contents can be personal data: do not read them.
 - They live in the same OneLake item as Gold (or behind a shortcut there), under a schema whose
   name is the same in every environment (deploy parameterisation rewrites the URL, not the
   schema).
-- A missing entitlement table takes the whole Direct Lake model down at refresh, so they are
-  loaded before the first deploy.
-- Power BI compares text case-insensitively: keys that differ only by case are one key, so a
-  grant for one shows the other. Ask whether that can happen in the client's keys; the
+- A missing grant table takes the whole Direct Lake model down at refresh, so they are loaded
+  before the first deploy.
+- Power BI compares text case-insensitively: values that differ only by case are one value, so
+  a grant for one shows the other. Ask whether that can happen in the client's keys; the
   `kairos_case_collision` warning in `dbt build` lists the values it happens to.
-- Keys are **business keys** matching the Gold column's values and type
-  (`entitlementKeyType "integer"` for numeric keys). A surrogate target is refused.
-
-## Grant tables: several grants per user (DD-265)
-
-Entitlement tables are ANDed per dimension, so they cannot express "road jobs of company BE,
-and rail jobs of company US": per dimension that also shows rail jobs of BE and road jobs of
-US. When the access application stores one row per **grant**, with one column per dimension,
-propose a `GrantTable` linked from the policy with `grantTable`. The semantic model carries it
-as a hidden table and the row filter tests the user's grants against each row. The authoring
-example is in the how-to guide.
-
-| Rule | Effect |
-|---|---|
-| OR across grants, AND inside a grant | A row is visible when any of the user's grants matches it on every dimension. |
-| Only the wildcard means "any" | A blank or null dimension gives nothing, and `dbt build` warns. Never accept "empty means all" from the loader. |
-| One target table, one row | Every condition of a grant is a column of the same Gold table. A lookup is allowed only in a grant table with one dimension (a list). For a value on another table: bring it onto the target table in Gold. A one-dimension table of its own is ANDed and no longer keeps the value together with the others. |
-| ANDed with entitlement tables | A policy can link both; a user must pass all of them. |
-| Live | A grant change works like an entitlement change; nothing is built in dbt. |
-
-Ask before proposing one:
-
-1. Is it a list of grants, or a cross product written out row by row (three companies, each
-   with the same thirty countries)? A cross product is two entitlement tables, not a grant
-   table.
-2. How many grants does one user hold? A few is the case it is built for; hundreds on a
-   table of millions of rows must be measured first.
-3. What marks "any value"? If it is an empty value, the loader must write the wildcard.
-4. Do grants carry a report or scope name? Load one scope per grant table: every report's
-   grants together make a user who is open on one report open on all. Scope per report is
-   not generated; record the need.
+- Values are **business keys** matching the Gold column's values and type
+  (`grantColumnType "integer"` for numeric ones). A surrogate target is refused.
+- If grants carry a report or scope name, one scope goes into a grant table: every report's
+  grants together make a user who is open on one report open on all. Scope per report is not
+  generated; record the need.
 
 ## Public facts
 
@@ -110,20 +134,25 @@ A fact with no link to an access dimension (exchange rates, public holidays, ter
 capacity) cannot be reached by the filter and blocks coverage. If no access rule is about its
 rows, declare it on the policy: `kairos-ext:securityPublicTable "fact_exchange_rate: <reason>"`.
 The reason is mandatory and is listed in the product report for review. Only facts and bridges
-can be public; a table cannot be both targeted and public. Do not use it to silence a fact that
-does hold customer data: add a target or a relationship instead.
+can be public; a table cannot be both filtered and public. Do not use it to silence a fact that
+does hold customer data: add a relationship or a `grantTarget` instead.
 
 ## Questions to ask the business
 
 1. Which dimensions decide what a user sees? (customer, country, company, cost centre)
-2. Does a user need a grant on every dimension (AND), or is one enough? Can one user hold
-   several grants that add up (road for company BE, rail for company US)? Then see "Grant
-   tables".
-3. Which columns does one grant cover? (local client *or* controlling customer)
-4. Who sees everything, and how is that granted? (`*`)
-5. What does a user with no grant see? (Nothing. Confirm it.)
-6. How do users reach the reports: Power BI service as Viewers, or a portal embedding with an
+2. Which of them go together? Can one user hold grants that must not mix (road for company
+   BE, rail for company US), or that leave different columns open (all of BE, plus all sea)?
+   Those dimensions go in one grant table.
+3. Is a long list of grants really a list of grants, or every combination of a few lists?
+4. How many grants does one user hold? A few is the case it is built for.
+5. Which columns does one dimension cover? (local client *or* controlling customer)
+6. Who sees everything, and how is that granted? (`*` in every column)
+7. What marks "any value" in the source? If it is an empty value, the loader must write the
+   wildcard.
+8. What does a user with no grant see? (Nothing. Confirm it.)
+9. How do users reach the reports: Power BI service as Viewers, or a portal embedding with an
    effective identity? (Decides `identityExpression`.)
-7. Do some reports need a narrower scope than the model? (Not generated yet; record it.)
-8. Which facts hold nothing any access rule is about? (Candidates for `securityPublicTable`,
-   with the owner's reason.)
+10. Do grants carry a report or scope name? (One scope per grant table; per-report scope is
+    not generated, record the need.)
+11. Which facts hold nothing any access rule is about? (Candidates for `securityPublicTable`,
+    with the owner's reason.)

@@ -3,10 +3,10 @@
 **Skill:** `kairos-design-gold` (section "Row-level security")
 
 Row-level security (RLS) decides which rows of a Power BI semantic model a user sees. The
-toolkit generates it from **entitlement tables**: warehouse tables that list, per user, the
-business keys that user may see. The hub declares where those tables are and which Gold
-columns they filter; the dataplatform loads them; the workspace admin assigns users to roles.
-Who is entitled to what never lives in the hub (DD-263).
+toolkit generates it from **grant tables**: warehouse tables in which each row is one grant
+for one user. The hub declares where those tables are and which Gold columns they are matched
+with; the dataplatform loads them; the workspace admin assigns users to the role. Who is
+granted what never lives in the hub (DD-263, DD-265).
 
 Security is optional and applies only to the semantic model. A hub that authors none emits
 exactly what it emitted before.
@@ -19,17 +19,30 @@ generates ships inside the model package and survives every deploy.
 
 ## 1. Decide the access rules with the business
 
+### The model: grants
+
+A **grant table** has one row per grant and one column per **dimension** (company, mode,
+client). Three rules:
+
+1. **Inside a row, every column must match (AND).** A grant "company BE, mode ROAD" is road
+   jobs of BE.
+2. **Between a user's rows, any row may match (OR).** A user's grants add up.
+3. **`*` means any value. A blank means nothing.** A grant "company BE, mode `*`" is every
+   job of BE. A grant with a blank column gives nothing at all.
+
+A grant table with **one** column is a plain list of values per user: "Anna: BE, US". A policy
+may link **several** grant tables; a row must pass every one of them (AND between tables).
+
 Before writing anything, agree on:
 
-- **The dimensions access depends on**: customer, country, company. Each becomes one entitlement
-  table.
-- **How dimensions combine.** Two entitlement tables are combined with AND: a user granted
-  country `BE` and customer `C042` sees only C042's Belgian rows. A user with a grant on one
-  table and nothing on the other sees nothing.
-- **Which columns one grant covers.** One grant may cover several columns with OR: a customer
-  grant can match the job's local client *or* its controlling customer.
-- **The wildcard.** A key value of `*` (configurable) grants every row of that dimension. An
-  integer key has none unless you give its entitlement table one, such as `-1`.
+- **The dimensions access depends on**, and **which of them go together**. Dimensions whose
+  values belong together (this company with that mode) go in one grant table. Dimensions that
+  are independent (every user's countries apply to all of their customers) can each be a list
+  of their own.
+- **Which columns one dimension covers.** A value may match several columns with OR: a
+  customer can match the job's local client *or* its controlling customer.
+- **The wildcard.** `*` unless you configure another. An integer dimension has none unless you
+  give it one, such as `-1`.
 - **The identity.** `objectId` (`USEROBJECTID()`, recommended for a portal that embeds reports
   with an effective identity), `upn` (`USERPRINCIPALNAME()`) or `upnOrObjectId` (either matches).
 
@@ -39,14 +52,14 @@ filtering ORs the roles together: a wildcard on shipper then shows every client'
 
 ### How AND and OR combine
 
-Four rules decide what a user sees. Each is shown below on the same five jobs.
+Each rule is shown below on the same five jobs.
 
 | Rule | Where | Meaning |
 |---|---|---|
-| **OR** between a user's rows | one entitlement table | The user's rows are a list: any value in it matches. |
-| **AND** between tables | entitlement tables and grant tables of one policy | A row must pass every table. No row in one of them: nothing. |
-| **OR** between columns | the `targetColumn` values of one target or dimension | The value may match any of the columns. |
-| **OR** between grants, **AND** inside a grant | one grant table | Any one grant must match, on every one of its columns. |
+| **AND** inside a grant | the columns of one row | Every column of the grant must match the row. |
+| **OR** between grants | a user's rows in one grant table | Any one grant is enough. |
+| **OR** between columns | the `targetColumn` values of one dimension | The value may match any of the columns. |
+| **AND** between tables | the grant tables of one policy | A row must pass every table. No grant in one of them: nothing. |
 
 | Job | Company | Mode | Client | Controlling customer |
 |---|---|---|---|---|
@@ -56,18 +69,18 @@ Four rules decide what a user sees. Each is shown below on the same five jobs.
 | J4 | US | RAIL | C3 | C3 |
 | J5 | FR | SEA | C2 | C2 |
 
-**1. Several rows in one entitlement table: a list (OR).**
+**1. A list: one column, several rows (OR).**
 
-| CompanyPermissions | |
+| CompanyList | company |
 |---|---|
 | anna | BE |
 | anna | US |
 
 Anna sees the jobs of BE **or** US: J1, J2, J3, J4.
 
-**2. Two entitlement tables: both must grant (AND).**
+**2. Two lists: both must grant (AND between tables).**
 
-| CompanyPermissions | | | ModePermissions | |
+| CompanyList | company | | ModeList | mode |
 |---|---|---|---|---|
 | anna | BE | | anna | ROAD |
 | anna | US | | carl | RAIL |
@@ -75,32 +88,32 @@ Anna sees the jobs of BE **or** US: J1, J2, J3, J4.
 | carl | * | | | |
 
 - Anna: company in {BE, US} **and** mode in {ROAD}: J1, J3.
-- Bob: a company grant but no mode grant: **nothing**. A table with no row for the user
-  closes everything; to leave a dimension open, give the wildcard.
+- Bob: a company but no mode: **nothing**. A table with no row for the user closes
+  everything; to leave a dimension open, give the wildcard.
 - Carl: every company (`*`) **and** mode RAIL: J2, J4.
 
-**3. Several columns in one target: either may match (OR).**
+**3. Several columns in one dimension: either may match (OR).**
 
-`CustomerPermissions` targets `Job.local_client_code` and `Job.controlling_customer_code`.
+`CustomerList` is matched with `Job.local_client_code` and `Job.controlling_customer_code`.
 Dora is granted customer C1. She sees the jobs where C1 is the client **or** the controlling
-customer: J1, J3 (client) and J2 (controlling customer). With a company grant for BE as well,
-the two tables are ANDed: J1, J2.
+customer: J1, J3 (client) and J2 (controlling customer). With a company list holding BE as
+well, the two tables are ANDed: J1, J2.
 
-**4. Where entitlement tables stop: combinations.**
+**4. Where separate lists stop: combinations.**
 
-Eve should see **road jobs of BE** and **rail jobs of US**: J1 and J4. Entitlement tables
-can only hold the two lists:
+Eve should see **road jobs of BE** and **rail jobs of US**: J1 and J4. Two lists can only
+hold the values:
 
-| CompanyPermissions | | | ModePermissions | |
+| CompanyList | company | | ModeList | mode |
 |---|---|---|---|---|
 | eve | BE | | eve | ROAD |
 | eve | US | | eve | RAIL |
 
 Company in {BE, US} **and** mode in {ROAD, RAIL} is every combination of the two lists: J1,
 J2, J3, J4. Rail jobs of BE (J2) and road jobs of US (J3) are shown although nobody granted
-them. The tables have lost which company goes with which mode.
+them. Two lists have lost which company goes with which mode.
 
-A grant table keeps them together, one row per grant:
+One grant table with both columns keeps them together:
 
 | StaffGrants | grant | company | mode |
 |---|---|---|---|
@@ -118,45 +131,44 @@ Fay should see **everything of BE** and **every sea job**: J1, J2, J5.
 | fay | 1 | BE | * |
 | fay | 2 | * | SEA |
 
-Grant 1 matches J1 and J2; grant 2 matches J5. In entitlement tables the same access cannot be
-written at all: with the wildcards it reads company in {BE, `*`} and mode in {`*`, SEA}, which
-is every job; without them it reads company BE and mode SEA, which is no job here.
+Grant 1 matches J1 and J2; grant 2 matches J5. As two lists the same access cannot be written
+at all: with the wildcards it reads company in {BE, `*`} and mode in {`*`, SEA}, which is
+every job; without them it reads company BE and mode SEA, which is no job here.
 
-**6. A grant table and an entitlement table together: AND.**
+**6. Two grant tables together: AND.**
 
-Eve's two grants from example 4, plus `CustomerPermissions` granting her customer C1. She
-must pass both: of J1 and J4, only J1 has C1. A policy can link several grant tables too;
-each is one more condition.
+Eve's two grants from example 4, plus a `CustomerList` granting her customer C1. She must
+pass both: of J1 and J4, only J1 has C1.
 
-**7. When it is not a grant table: every combination.**
+**7. Every combination: lists are enough.**
 
 Gus is granted (BE, ROAD), (BE, RAIL), (US, ROAD) and (US, RAIL). That is every combination
 of two companies and two modes, so nothing is lost by writing it as two lists: company in {BE,
-US} and mode in {ROAD, RAIL}, four rows in two entitlement tables, as in example 2. Use a
-grant table only when the grants are **not** every combination. An access application that
-writes thousands of grants for one user has usually written out such a product.
+US} and mode in {ROAD, RAIL}, four rows instead of four grants, as in example 2. Put
+dimensions in one grant table when the grants are **not** every combination. An access
+application that writes thousands of grants for one user has usually written out such a
+product: load it as lists.
 
 **Blank is never "any".** A grant (BE, *blank*) gives nothing: only the wildcard opens a
-column. The same holds for an entitlement table: no row is no access.
+column. In a list, a blank value is ignored. No row is no access.
 
 Put together, a row is visible when:
 
 ```text
-    every entitlement table grants it        (AND between tables)
-        = one of the user's keys, or the wildcard, matches
-          one of the target's columns        (OR between rows, OR between columns)
-AND every grant table grants it              (AND between tables)
+    every grant table grants it              (AND between tables)
         = at least one of the user's grants  (OR between grants)
           matches on all of its columns      (AND inside a grant)
+            = the wildcard, or the value equals
+              one of the dimension's columns (OR between columns)
 ```
 
 | You need | Use |
 |---|---|
-| One dimension, or several that every user needs together | one entitlement table per dimension |
-| "Client or controlling customer" | several `targetColumn` values on one target |
-| Combinations that go together (BE with road, US with rail) | a grant table |
-| Grants that leave different columns open (all of BE, plus all sea) | a grant table |
-| Every combination of a few lists | entitlement tables, not a grant table |
+| One dimension, or several that are independent of each other | one grant table per dimension, each a list |
+| "Client or controlling customer" | several `targetColumn` values on one dimension |
+| Combinations that go together (BE with road, US with rail) | one grant table with those dimensions |
+| Grants that leave different columns open (all of BE, plus all sea) | one grant table with those dimensions |
+| Every combination of a few lists | lists |
 
 ## 2. Author the policy
 
@@ -180,118 +192,9 @@ model/security/  @your-org/data-security
 sec:OperationsSecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:securesProduct "operations" ;
     kairos-ext:identityExpression "objectId" ;
-    kairos-ext:entitlementTable sec:CustomerPermissions , sec:CountryPermissions .
+    kairos-ext:grantTable sec:StaffGrants , sec:CountryList .
 
-sec:CustomerPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "CustomerPermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "customer_reference" ;
-    kairos-ext:entitlementTarget [
-        kairos-ext:targetColumn "Job.local_client_code" , "Job.controlling_customer_code" ] .
-
-sec:CountryPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "CountryPermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "country_reference" ;
-    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "Job.origin_country_code" ] .
-```
-
-- **One policy per product.** Two policies naming the same product fail with
-  `security.duplicate-product-policy`; a name no product has fails with
-  `security.unknown-product`.
-- **Entitlement tables are shared.** An `EntitlementTable` is a resource: another product's
-  policy can link `sec:CustomerPermissions` too, and each product resolves the targets
-  against its own tables.
-- **One role.** The policy generates one role, named by the optional `kairos-ext:rolePolicy`
-  (default `Reader`). Power BI unions a user's roles, so a second role would have to carry
-  every filter too and could never differ; assign several groups to the one role instead.
-  More than one value fails with `security.several-roles`.
-- **Labels are optional.** `positiveSecurityTest`, `negativeSecurityTest` and
-  `securityTestEvidence` are carried into the product report when you give them. A generated
-  policy always fails closed; `failClosed`, when written, must be `true`.
-
-A target names a Gold table by its class local name, its `goldTableName` or its Silver source
-model, and a column of it. It must be a **business key**: entitlement tables hold business references, so a surrogate
-key (`customer_sk`) is refused with `security.surrogate-target`. If the fact only carries the
-surrogate, target the dimension's business key, or use a lookup.
-
-### Multi-valued roles: a lookup
-
-When a job can have several consignees, the consignee is not a column of the job. Look the key
-up in the bridge that carries it:
-
-```turtle
-job:ConsigneePermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "ConsigneePermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "party_reference" ;
-    kairos-ext:entitlementTarget [
-        kairos-ext:targetColumn "Job.job_key" ;
-        kairos-ext:lookupTable "JobPartyRole" ;
-        kairos-ext:lookupKeyColumn "party_code" ;       # matched against the granted key
-        kairos-ext:lookupReturnColumn "job_key" ;       # matched against targetColumn
-        kairos-ext:lookupConditionColumn "role_code" ;
-        kairos-ext:lookupConditionValue "CONSIGNEE" ] .
-```
-
-The lookup reads a hidden copy of the bridge (`security_lookup_<table>`, same Delta table, no
-relationships), so the security it computes never filters the lookup itself. The same shape
-covers a one-hop link, such as customer → account manager.
-
-A lookup target can list several columns of one table, like a direct target: a row is visible
-when **any** of them holds a value the lookup returns. For an account manager who should see
-the jobs of the customers they manage, whether the customer is the job's local client or its
-controlling customer:
-
-```turtle
-kairos-ext:entitlementTarget [
-    kairos-ext:targetColumn "Job.job_local_client_party_reference" ,
-        "Job.job_controlling_customer_party_reference" ;
-    kairos-ext:lookupTable "PartyStaffRole" ;
-    kairos-ext:lookupKeyColumn "staff_reference" ;   # the granted key: the staff member
-    kairos-ext:lookupReturnColumn "party_reference" ; # the customers they manage
-    kairos-ext:lookupConditionColumn "staff_role_code" ;
-    kairos-ext:lookupConditionValue "ACT" ] .
-```
-
-Every target column must have the return column's type. Do not also protect a dimension that
-filters this table: its filter is ANDed with the OR and hides the rows the OR grants
-(`security.protected-dimension-conflict`).
-
-### Integer keys
-
-A text key gets the policy's wildcard (`*` unless `entitlementWildcard` says otherwise). An
-integer key gets none, because `"*"` is not an integer: give its entitlement table its own
-integer wildcard when the business wants one.
-
-```turtle
-sec:CompanyPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementKeyType "integer" ;
-    kairos-ext:entitlementWildcard "-1" ;      # -1 grants every company
-    # ... schema, table, columns, target as above
-    .
-```
-
-A non-integer wildcard on an integer key fails with `security.invalid-wildcard`.
-
-### Several grants per user: a grant table
-
-Entitlement tables are ANDed, one per dimension. That cannot say "road jobs of company BE,
-**and** rail jobs of company US": per dimension it becomes company in {BE, US} and mode in
-{ROAD, RAIL}, which also shows rail jobs of BE and road jobs of US. Grants that leave different
-columns open ("everything of BE", "every SEA job") become everything. When the access
-application stores **grants**, one row per grant with one column per dimension, declare that
-table as a `GrantTable`:
-
-```turtle
-sec:SalesSecurity a kairos-ext:SecurityPolicy ;
-    kairos-ext:securesProduct "sales" ;
-    kairos-ext:identityExpression "objectId" ;
-    kairos-ext:grantTable sec:StaffGrants .
-
+# Several dimensions: values that go together.
 sec:StaffGrants a kairos-ext:GrantTable ;
     kairos-ext:grantSchema "permissions" ;
     kairos-ext:grantTableName "StaffGrants" ;
@@ -302,48 +205,52 @@ sec:StaffGrants a kairos-ext:GrantTable ;
         kairos-ext:targetColumn "Job.company_code" ] ,
       [ kairos-ext:grantColumn "branch_reference" ;
         kairos-ext:targetColumn "Job.branch_code" ] ,
-      [ kairos-ext:grantColumn "party_reference" ;
+      [ kairos-ext:grantColumn "customer_reference" ;
         kairos-ext:targetColumn "Job.local_client_code" , "Job.controlling_customer_code" ] .
+
+# One dimension: a list.
+sec:CountryList a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "CountryPermissions" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension
+      [ kairos-ext:grantColumn "country_reference" ;
+        kairos-ext:targetColumn "Job.origin_country_code" ] .
 ```
 
-| user | grant_id | company_reference | branch_reference | party_reference |
+| user_reference | grant_id | company_reference | branch_reference | customer_reference |
 |---|---|---|---|---|
 | anna | 1 | ACME BE | * | * |
 | anna | 2 | ACME US | HOU | * |
 
-Anna sees every job of ACME BE and the Houston jobs of ACME US, and nothing else of ACME US.
-The rules:
+Anna sees every job of ACME BE and the Houston jobs of ACME US, and nothing else of ACME US,
+within the origin countries her `CountryPermissions` rows list.
 
-- A row is visible when **any** of the user's grants matches it on **every** dimension.
-- **Only the wildcard means "any value"** (`*`, or the dimension's own `grantWildcard`;
-  an integer dimension must declare an integer one). **A blank or null is not "any"**: that
-  grant gives nothing, and `dbt build` warns about it. Never load "no restriction" as an
-  empty value.
-- A grant with the wildcard in every dimension sees everything. No grant sees nothing.
-- **Every dimension is a column of the same Gold table** (here `Job`), because a grant is
-  matched on one row. Facts and bridges follow through relationships, as for any target.
-  See "The one-row rule" below for a value that lives on another table.
-- A policy can link grant tables and entitlement tables together; they are ANDed.
-- A grant change is live, like an entitlement table: nothing is built in dbt.
-- `grantIdColumn` is optional. It is only used by the source test for duplicate grants;
-  without it the whole row must be unique.
-- **A grant table with one dimension is a plain list of values per user**, which is what an
-  entitlement table is. It gets the same set-based filter, and a blank value in the list
-  is ignored.
+- **One policy per product.** Two policies naming the same product fail with
+  `security.duplicate-product-policy`; a name no product has fails with
+  `security.unknown-product`.
+- **Grant tables are shared.** A `GrantTable` is a resource: another product's policy can
+  link `sec:CountryList` too, and each product resolves the columns against its own tables.
+- **One role.** The policy generates one role, named by the optional `kairos-ext:rolePolicy`
+  (default `Reader`). Power BI unions a user's roles, so a second role would have to carry
+  every filter too and could never differ; assign several groups to the one role instead.
+  More than one value fails with `security.several-roles`.
+- **`grantIdColumn` is optional.** It is only used by the source test for duplicate grants;
+  without it the whole row must be unique. A list has none.
+- **Labels are optional.** `positiveSecurityTest`, `negativeSecurityTest` and
+  `securityTestEvidence` are carried into the product report when you give them. A generated
+  policy always fails closed; `failClosed`, when written, must be `true`.
 
-Two things to check before choosing a grant table:
-
-- **Is it really a list of grants, or a cross product?** Three companies, each with the same
-  thirty countries, written as ninety rows, is one entitlement table for company and one for
-  country. A grant table is for sets that are *not* every combination. Keep it to a few
-  grants per user; a user with hundreds on a table of millions of rows should be measured.
-- **Do the grants carry a report or scope name?** Load one scope's grants into a grant table.
-  Every report's grants together give a user who is open on one report everything on all.
+A `targetColumn` names a Gold table by its class local name, its `goldTableName` or its
+Silver source model, and a column of it. It must be a **business key**: grant tables hold
+business references, so a surrogate key (`customer_sk`) is refused with
+`security.surrogate-target`.
 
 ### The one-row rule: what a grant with several conditions can read
 
 A grant with several conditions is checked against **one row of one Gold table**. Every
-condition must therefore be a column of that row.
+condition must therefore be a column of that row
+(`security.grant-dimension-table-mismatch`).
 
 | Grant table has | A dimension may be | How it is checked |
 |---|---|---|
@@ -367,27 +274,11 @@ its consignments, and a grant "company BE, mode ROAD".
    ```
 
 2. **If the value is several-per-row and must stay a lookup**, give it a grant table of its
-   own, with that one dimension:
-
-   ```turtle
-   sec:ModeList a kairos-ext:GrantTable ;
-       kairos-ext:grantSchema "permissions" ;
-       kairos-ext:grantTableName "ModePermissions" ;
-       kairos-ext:grantUserColumn "user_reference" ;
-       kairos-ext:grantDimension
-         [ kairos-ext:grantColumn "mode_reference" ;
-           kairos-ext:targetColumn "Job.job_key" ;
-           kairos-ext:lookupTable "Consignment" ;
-           kairos-ext:lookupKeyColumn "transport_mode_code" ;
-           kairos-ext:lookupReturnColumn "job_key" ] .
-   ```
-
-   Know what this costs. The two tables are **ANDed**, so the mode is no longer kept
-   together with the other conditions. A user granted "BE with ROAD" and "US with RAIL"
-   gets company in {BE, US} from one table and mode in {ROAD, RAIL} from the other, and
-   sees BE with RAIL too: the leak of example 4 in "How AND and OR combine", for that one
-   dimension. Use this only for a dimension that is independent of the others, where every
-   user's modes apply to all of their companies.
+   own, with that one dimension (see "A list with a lookup" below). Know what this costs.
+   The two tables are **ANDed**, so the mode is no longer kept together with the other
+   conditions: the leak of example 4, for that one dimension. Use this only for a dimension
+   that is independent of the others, where every user's modes apply to all of their
+   companies.
 
 **Why a lookup is not allowed inside a multi-condition grant.** Two reasons:
 
@@ -405,6 +296,71 @@ its consignments, and a grant "company BE, mode ROAD".
 several-per-row values that must stay combined with other conditions and cannot be modelled
 as columns. It would come with that performance cost, and would first have to be measured
 on a real model with realistic grant counts. Until then, model the value as a column.
+
+Keep a grant table with several dimensions to a few grants per user. Each grant is tested
+against each row once per session; a user with hundreds of grants on a table of millions of
+rows should be measured before a hub relies on it.
+
+### A list with a lookup: multi-valued roles
+
+When a job can have several consignees, the consignee is not a column of the job. A list may
+look its values up in the bridge that carries it:
+
+```turtle
+sec:ConsigneeList a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "ConsigneePermissions" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension
+      [ kairos-ext:grantColumn "party_reference" ;
+        kairos-ext:targetColumn "Job.job_key" ;
+        kairos-ext:lookupTable "JobPartyRole" ;
+        kairos-ext:lookupKeyColumn "party_code" ;       # matched against the granted value
+        kairos-ext:lookupReturnColumn "job_key" ;       # matched against targetColumn
+        kairos-ext:lookupConditionColumn "role_code" ;
+        kairos-ext:lookupConditionValue "CONSIGNEE" ] .
+```
+
+The lookup reads a hidden copy of the bridge (`security_lookup_<table>`, same Delta table, no
+relationships), so the security it computes never filters the lookup itself. The same shape
+covers a one-hop link, such as customer → account manager.
+
+A lookup can match several columns of one table: a row is visible when **any** of them holds a
+value the lookup returns. For an account manager who should see the jobs of the customers
+they manage, whether the customer is the job's local client or its controlling customer:
+
+```turtle
+[ kairos-ext:grantColumn "staff_reference" ;
+  kairos-ext:targetColumn "Job.job_local_client_party_reference" ,
+      "Job.job_controlling_customer_party_reference" ;
+  kairos-ext:lookupTable "PartyStaffRole" ;
+  kairos-ext:lookupKeyColumn "staff_reference" ;   # the granted value: the staff member
+  kairos-ext:lookupReturnColumn "party_reference" ; # the customers they manage
+  kairos-ext:lookupConditionColumn "staff_role_code" ;
+  kairos-ext:lookupConditionValue "ACT" ]
+```
+
+Every target column must have the return column's type. Do not also protect a dimension that
+filters this table: its filter is ANDed with the OR and hides the rows the OR grants
+(`security.protected-dimension-conflict`).
+
+### Integer dimensions
+
+A text dimension gets the policy's wildcard (`*` unless `grantWildcard` on the policy says
+otherwise). An integer dimension gets none, because `"*"` is not an integer: give it its own
+integer wildcard.
+
+```turtle
+[ kairos-ext:grantColumn "company_id" ;
+  kairos-ext:grantColumnType "integer" ;
+  kairos-ext:grantWildcard "-1" ;      # -1 means every company
+  kairos-ext:targetColumn "Job.company_id" ]
+```
+
+A list may do without a wildcard: it then has no "every value". In a grant table with several
+dimensions every dimension needs one, or no grant could leave it open
+(`security.grant-wildcard-missing`). A non-integer wildcard on an integer dimension fails
+with `security.invalid-wildcard`.
 
 ### One grant table, several filtered tables
 
@@ -431,7 +387,14 @@ Each table gets the same rule on its own columns: a claim is visible when any of
 grants matches the claim's company and branch. The one-row rule applies per table, so
 **every dimension must be on every table** (`security.grant-dimension-table-mismatch`): a
 grant that names a client cannot filter a claim table that has no client column. Write the
-target on the dimension or as `grantTarget` nodes, not both.
+target on the dimension or as `grantTarget` nodes, not both. A list can filter several tables
+the same way, each with a lookup of its own if needed.
+
+### Grants with a report or scope name
+
+If grants carry a **report or scope name**, load one scope's grants into a grant table.
+Every report's grants together give a user who is open on one report everything on all.
+Per-report scope is not generated.
 
 ### Secure by design: turn on the requirement
 
@@ -457,30 +420,57 @@ asked.
 
 ## 3. What the toolkit generates
 
-`emit-gold` writes, in `roles/security.tmdl`, one role with:
+`emit-gold` writes, in `roles/security.tmdl`, one role with one `tablePermission` per filtered
+table: the AND of one test per grant table that filters it. The form of the test follows from
+the grant table; you do not choose it.
 
-- one `tablePermission` per target table, the AND of every entitlement table that targets it:
+- **A list (one dimension):** the user's values are read once and the columns are tested with
+  `IN`. A blank value is dropped from the list.
 
   ```dax
   VAR __allowed_1 =
       CALCULATETABLE (
-          VALUES ( 'entitlement_CustomerPermissions'[customer_reference] ),
-          'entitlement_CustomerPermissions'[user_reference] = USEROBJECTID ()
+          VALUES ( 'grant_CountryPermissions'[country_reference] ),
+          'grant_CountryPermissions'[user_reference] = USEROBJECTID (),
+          TRIM ( 'grant_CountryPermissions'[country_reference] ) <> ""
       )
   RETURN
       ( "*" IN __allowed_1
-          || 'fact_job'[local_client_code] IN __allowed_1
-          || 'fact_job'[controlling_customer_code] IN __allowed_1 )
+          || 'dim_job'[origin_country_code] IN __allowed_1 )
   ```
 
-- a filter on each entitlement table to the user's own rows. The tables are hidden, but hidden is
+- **Several dimensions:** the user's grants are read once and each is tested against the row.
+
+  ```dax
+  VAR __grants_1 =
+      CALCULATETABLE (
+          'grant_StaffGrants',
+          'grant_StaffGrants'[user_reference] = USEROBJECTID ()
+      )
+  RETURN
+      NOT ISEMPTY (
+          FILTER (
+              __grants_1,
+              ( 'grant_StaffGrants'[company_reference] == "*"
+                  || ( TRIM ( 'grant_StaffGrants'[company_reference] ) <> ""
+                      && ( 'grant_StaffGrants'[company_reference] == 'dim_job'[company_code] ) ) )
+              && ...
+          )
+      )
+  ```
+
+  The comparisons are strict (`==`) and guarded by a not-blank test. With `=`, a blank equals
+  zero and the empty string, so a grant for branch `0` would show rows with no branch.
+
+- a filter on each grant table to the user's own rows. The tables are hidden, but hidden is
   not secured: a user with Build permission, or any XMLA client, can query a hidden table.
 
-Each entitlement table becomes a hidden Direct Lake table `entitlement_<name>` with no
-relationships. The product report (`<product>-gold-product.json`) carries a `security` block
-for review: the role, the policy file, the entitlement tables with their targets and
-wildcards, the filtered tables, the public tables, and under `coverage` the path each
-entitlement filter takes to every fact and bridge.
+Each grant table becomes a hidden Direct Lake table `grant_<name>` with no relationships,
+carrying the user column and the dimension columns. A grant change is live: nothing is built
+in dbt. The product report (`<product>-gold-product.json`) carries a `security` block for
+review: the role, the policy file, the grant tables with their dimensions, wildcards and
+filter form (`list` or `grants`), the filtered tables, the public tables, and under `coverage`
+the path each grant table's filter takes to every fact and bridge.
 
 ### Coverage: every fact must be reached
 
@@ -488,15 +478,15 @@ A filter on a table reaches other tables only through active relationships, from
 side to the many side. When the whole product is shaped (`emit-gold`, or `compile --check` and
 `compile --emit` with every domain of the product), the toolkit proves:
 
-- every **fact and bridge** is reached by **every** entitlement table, since a user's rows are
-  the AND of them. A fact no filter reaches would show all its rows to every user
+- every **fact and bridge** is reached by **every** grant table, since a user's rows are the
+  AND of them. A fact no filter reaches would show all its rows to every user
   (`security.uncovered-table`);
 - an inactive relationship does not count, and a measure may not activate one to a filtered
   table with `USERELATIONSHIP` (`security.userelationship-conflict`);
 - dimensions are public by default. List a dimension that must be secured too in
-  `kairos-ext:securityProtectedTable "dim_customer"`; at least one entitlement table must then
-  reach it. A protected dimension may not filter a table whose target ORs several columns,
-  because the two would be ANDed (`security.protected-dimension-conflict`).
+  `kairos-ext:securityProtectedTable "dim_customer"`; at least one grant table must then
+  reach it. A protected dimension may not filter a table on which a dimension ORs several
+  columns, because the two would be ANDed (`security.protected-dimension-conflict`).
 
 Every finding of a product is reported in one run, not only the first. For an unreached fact
 the message names the nearest table the filter does reach, the path to it, and the
@@ -504,14 +494,14 @@ relationship that breaks it: inactive, or pointing the wrong way (the filter onl
 the one side to the many side). A domain's own compile does not read the policy; the
 whole-product check fails the run on any `security.*` error.
 
-A filter travels down as many relationships as the chain has: a target on `dim_country`
+A filter travels down as many relationships as the chain has: a list on `dim_country`
 reaches `fact_invoice` through `dim_client` when `dim_client` points at `dim_country` and the
 fact at `dim_client`. A fact row whose key matches no dimension row (an orphan, loaded with
 `missingParent: "null"`) hangs off Power BI's blank row. The blank row survives only a filter
 that keeps every real row of its table, so a user who sees every row of the dimension (the
-wildcard on every entitlement table) also sees the orphans, and any user restricted in any
-way does not. Verified in Fabric. If a restricted user must see such rows, give them a parent
-upstream (`missingParent: unknown-member`, or fix the source) and grant it.
+wildcard in every grant table) also sees the orphans, and any user restricted in any way does
+not. Verified in Fabric. If a restricted user must see such rows, give them a parent upstream
+(`missingParent: unknown-member`, or fix the source) and grant it.
 
 ### A fact nobody's access depends on: `securityPublicTable`
 
@@ -530,66 +520,63 @@ job:JobSecurity
   source model, and the reason is required (`security.invalid-public-table`). Write who decided
   and why: the reason is what a reviewer reads.
 - Only a fact or a bridge can be public. A dimension is public already unless it is protected,
-  and a table that is also an entitlement target cannot be public: it is filtered or public,
-  not both.
+  and a table a grant table filters cannot be public: it is filtered or public, not both.
 - It exempts the table from the coverage proof; it does not remove a filter. If a secured table
   still reaches it through an active relationship, Power BI filters it anyway.
 - Every exemption is listed under `security.public_tables` in `<product>-gold-product.json`, so
   review it there.
 
-## 4. Deliver the entitlement tables
+## 4. Deliver the grant tables
 
-The entitlement tables must sit **in the same OneLake item as Gold** (the warehouse or lakehouse
+The grant tables must sit **in the same OneLake item as Gold** (the warehouse or lakehouse
 the model's Direct Lake expression points at), or behind a shortcut there, under the schema you
 declared. The schema name must be **the same in every environment**: deploy parameterisation
 rewrites the OneLake URL, not the schema.
 
-Keep each table to the user column, the key column and nothing else; one row per user and key;
-`*` for "all". Power BI compares text **case-insensitively**: a grant for `be` also shows `BE`
-rows, and two business keys that differ only by case are one key to the filter. The
-entitlement source carries a warn-level `kairos_case_collision` test for every column a filter
-compares (a target column, or a lookup's key column): `dbt build` lists each value spelled more
-than one way. If those spellings are different things, make them unique ignoring case before
-they reach Gold. On a warehouse with a case-insensitive collation the test cannot see them, and
-neither can a join there.
+Keep each table to the user column, an optional grant id, the dimension columns and nothing
+else. Write the wildcard for "any value", never an empty value. Power BI compares text
+**case-insensitively**: a grant for `be` also shows `BE` rows, and two business keys that
+differ only by case are one key to the filter. The source carries a warn-level
+`kairos_case_collision` test for every column a filter compares (a target column, or a
+lookup's key column): `dbt build` lists each value spelled more than one way. If those
+spellings are different things, make them unique ignoring case before they reach Gold. On a
+warehouse with a case-insensitive collation the test cannot see them, and neither can a join
+there.
 
 A missing table fails the refresh of the whole Direct Lake model. The dataplatform's deploy
-catches it earlier: it runs the target environment's `dbt build`, which tests the entitlement
-source below, before it deploys the model, so a missing table fails the build and nothing is
+catches it earlier: it runs the target environment's `dbt build`, which tests the source
+below, before it deploys the model, so a missing table fails the build and nothing is
 deployed. Load the tables before the first deploy all the same.
 
-`compile --emit` declares each product's entitlement tables as a dbt source,
-`models/gold/security/_<product>_entitlements__sources.yml` (source
-`<product>_entitlements`). The file follows the product: it is written only when the product's
-check passes, and removed when the product loses its policy. The dataplatform binds it to the
-real schema and `dbt build` tests the rows:
+`compile --emit` declares each product's grant tables as a dbt source,
+`models/gold/security/_<product>_grants__sources.yml` (source `<product>_grants`). The file
+follows the product: it is written only when the product's check passes, and removed when the
+product loses its policy. The dataplatform binds it to the real schema and `dbt build` tests
+the rows:
 
 | Test | On | Severity | Catches |
 |---|---|---|---|
-| `not_null` | user column, key column | error | a grant with no user or no key |
-| `dbt_utils.unique_combination_of_columns` | user + key | warn | the same grant loaded twice |
-| `relationships` to the dimension, the table's wildcard excluded | key column | warn | a grant for a key the dimension does not have: a typo, or a deleted customer |
+| `not_null` | user column, grant id | error | a grant with no user |
+| `not_null`, `kairos_not_blank` | every dimension column | warn | a blank dimension: that grant gives nothing |
+| `dbt_utils.unique_combination_of_columns` | user + grant id, or the whole row without one | warn | the same grant loaded twice |
+| `relationships` to the dimension, the wildcard excluded | a dimension column | warn | a value the dimension does not have: a typo, or a deleted customer |
 
-The `relationships` test is written only for a direct, single-column target on a dimension. A
-target on a fact or bridge, or through a lookup, gets none: a customer with no jobs yet is a
-valid grant.
-
-A grant table is declared in the same source and loaded the same way, with its user column,
-its grant id and one column per dimension. Its user column and grant id are tested with
-`not_null` (error). Every dimension column gets `not_null` and, for text, `kairos_not_blank`,
-both at **warn**: a blank dimension is a loader mistake, but that grant gives nothing, so the
-build reports the rows and goes on.
+A blank dimension only warns: it is a loader mistake, but the filter ignores that grant, so
+one bad row does not stop the build and the deploy with it. The `relationships` test is
+written only for a direct, single-column target on a dimension table. A target on a fact or
+bridge, or through a lookup, gets none: a customer with no jobs yet is a valid grant.
 
 ## 5. Assign members and test
 
 Roles ship without members. After the first deploy, the workspace admin adds users or groups to
 the role. RLS applies only to workspace **Viewers** (and to people the model or app is shared
 with); Contributors, Members and Admins see every row. Give filtered users no Build permission
-unless they need it: with Build they can query the model directly, which is why the entitlement
+unless they need it: with Build they can query the model directly, which is why the grant
 tables are filtered as well as hidden.
 
-Test each persona before go-live: a global user (`*`), a user with no rows, a user granted one
-dimension only (sees nothing under AND), and a portal user through the embed token.
+Test each persona before go-live: a global user (`*` everywhere), a user with no rows, a user
+with grants in one table only (sees nothing under AND), a user with two grants that must not
+mix (example 4), and a portal user through the embed token.
 
 ## Fixing a failure
 
@@ -603,23 +590,60 @@ The common ones:
 |---|---|
 | `security.unknown-target-column` | the target names a table or column the product does not emit; check `goldTableName` and the column name |
 | `security.surrogate-target` | target the business-key column, not `<x>_sk` |
-| `security.key-type-mismatch` | set `entitlementKeyType "integer"` or target a text column |
+| `security.key-type-mismatch` | set `grantColumnType "integer"` or target a text column |
 | `security.policy-in-domain-extension` | move the policy to `model/security/<product>.ttl` with `securesProduct`; move a waiver to `kairos.yaml` (see below) |
-| `security.retired-term` | remove `entitlementSource`, `identityMapping`, `filterDirection`, `securityBinding`, `securityPolicy` and `securityNotRequired` (see below) |
+| `security.retired-term` | rewrite entitlement tables as grant tables, or remove the placeholder terms (see below) |
 | `security.policy-without-product` | add `kairos-ext:securesProduct "<product>"`, one value |
 | `security.unknown-product` | name a product declared in `kairos.yaml`, or a domain standing alone |
-| `security.duplicate-product-policy` | keep one policy per product; share entitlement tables instead |
+| `security.duplicate-product-policy` | keep one policy per product; share grant tables instead |
 | `security.several-roles` | keep one `rolePolicy` value; assign several groups to the role |
-| `security.invalid-wildcard` | one wildcard per policy or table; an integer key's must be an integer |
-| `security.entitlement-table-missing` | a policy needs at least one `entitlementTable` or `grantTable`; with none, record a waiver instead |
-| `security.uncovered-table` | fix the relationship the message names, or target the fact (or a dimension related to it by an active relationship) in the entitlement table it names; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
-| `security.coverage-unchecked` | the product does not shape, or the shape pass failed, so coverage could not be proven; fix the error the message carries (run `emit-gold <product>` to see it in full), or report a toolkit bug if it is an internal error |
-| `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
-| `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
-| `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs schema, table, user column and at least one `grantDimension`; a dimension needs its own `grantColumn`, used once |
-| `security.grant-wildcard-missing` | give the integer dimension an integer `entitlementWildcard` such as `"-1"` |
+| `security.invalid-wildcard` | one wildcard per policy or dimension; an integer dimension's must be an integer |
+| `security.grant-table-missing` | a policy needs at least one `grantTable`; with none, record a waiver instead |
+| `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs `grantSchema`, `grantTableName`, `grantUserColumn` and at least one `grantDimension`; a dimension needs its own `grantColumn`, used once |
+| `security.duplicate-grant-table` | declare a warehouse table once; link the one `GrantTable` where it is needed |
+| `security.grant-wildcard-missing` | give the integer dimension an integer `grantWildcard` such as `"-1"` |
 | `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table, or of each table the grant table filters; bring a value held elsewhere onto it |
 | `security.grant-lookup-with-other-dimensions` | a lookup is only for a grant table with one dimension; bring the value onto the target table in Gold, or give it a one-dimension grant table of its own (see "The one-row rule") |
+| `security.uncovered-table` | fix the relationship the message names, or give the grant table's dimensions a `grantTarget` on that fact; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
+| `security.coverage-unchecked` | the product does not shape, or the shape pass failed, so coverage could not be proven; fix the error the message carries (run `emit-gold <product>` to see it in full), or report a toolkit bug if it is an internal error |
+| `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also filter it |
+| `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
+
+## Retired: entitlement tables
+
+Release 5.36 generated security from **entitlement tables**: one table per dimension, each a
+list of keys per user, all ANDed. A grant table with one dimension is exactly that, so the
+form was replaced, not removed. A policy that still uses the entitlement terms fails with
+`security.retired-term`. Rewrite it:
+
+| Was | Is |
+|---|---|
+| `kairos-ext:entitlementTable sec:X` on the policy | `kairos-ext:grantTable sec:X` |
+| `sec:X a kairos-ext:EntitlementTable` | `sec:X a kairos-ext:GrantTable` |
+| `entitlementSchema`, `entitlementTableName`, `entitlementUserColumn` | `grantSchema`, `grantTableName`, `grantUserColumn` |
+| `entitlementKeyColumn "k"` on the table | `grantDimension [ grantColumn "k" ; ... ]` |
+| `entitlementKeyType`, `entitlementWildcard` on the table | `grantColumnType`, `grantWildcard` on the dimension |
+| one `entitlementTarget [ targetColumn ... ]` | `targetColumn` (and lookup) on the dimension |
+| several `entitlementTarget` nodes | one `grantTarget` per Gold table on the dimension |
+| `entitlementWildcard` on the policy | `grantWildcard` on the policy |
+
+```turtle
+# Was                                              # Is
+sec:CountryPermissions a kairos-ext:EntitlementTable ;      sec:CountryPermissions a kairos-ext:GrantTable ;
+    kairos-ext:entitlementSchema "permissions" ;                kairos-ext:grantSchema "permissions" ;
+    kairos-ext:entitlementTableName "CountryPermissions" ;      kairos-ext:grantTableName "CountryPermissions" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;         kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:entitlementKeyColumn "country_reference" ;       kairos-ext:grantDimension [
+    kairos-ext:entitlementTarget [                                  kairos-ext:grantColumn "country_reference" ;
+        kairos-ext:targetColumn "Country.country_code" ] .          kairos-ext:targetColumn "Country.country_code" ] .
+```
+
+While rewriting, ask which dimensions go together: those belong in **one** grant table, which
+is what entitlement tables could not express. Three things change for the dataplatform:
+
+- the dbt source is `<product>_grants` in `_<product>_grants__sources.yml`; rebind it;
+- the hidden model tables are named `grant_<name>`;
+- a blank value in a list is ignored. It used to match rows whose column is blank.
 
 ## Retired: security in a domain file
 
@@ -635,8 +659,8 @@ than drop them, so a product never ships without the filter you meant it to have
 |---|---|---|
 | any security term in `<domain>-gold-ext.ttl`, or a `<domain>-security-ext.ttl` | `security.policy-in-domain-extension` | move the policy to `model/security/<product>.ttl` with `securesProduct`; a waiver to `kairos.yaml` |
 | `securityPolicy`, `securityNotRequired` in `model/security/` | `security.retired-term` | delete them; the policy names its product, waivers live in `kairos.yaml` |
-| `entitlementSource`, `identityMapping`, `filterDirection`, `securityBinding` | `security.retired-term` | delete them; declare entitlement tables and an `identityExpression` |
-| a policy with no entitlement table | `security.entitlement-table-missing` | declare one, or record a waiver |
+| `entitlementSource`, `identityMapping`, `filterDirection`, `securityBinding` | `security.retired-term` | delete them; declare grant tables and an `identityExpression` |
+| a policy with no grant table | `security.grant-table-missing` | declare one, or record a waiver |
 
 There is no object-level security any more. To keep a column out of the semantic model, exclude
 it from Gold with `kairos-ext:goldExcludeColumn "Table.column"`; to give one audience columns
@@ -648,10 +672,10 @@ An upgrade never creates security files. To adopt row-level security in an exist
 
 | What | Where |
 |---|---|
-| The policy, entitlement tables, targets, public facts | `model/security/<product>.ttl`, one policy per product |
+| The policy, grant tables, dimensions, public facts | `model/security/<product>.ttl`, one policy per product |
 | Turn on "every product must declare" | `kairos.yaml`: `gold.security: required` (the first file in `model/security/` turns it on too) |
 | A product's waiver | `kairos.yaml`: `gold.products[].security: {required: false, reason: ...}` |
-| The entitlement sources for dbt | written by `compile --emit` to `models/gold/security/` |
+| The grant table sources for dbt | written by `compile --emit` to `models/gold/security/` |
 | Reviewers | `CODEOWNERS`: `model/security/` |
 
 `kairos-ontology next` (and the `kairos-diagnose-status` skill) lists the files in

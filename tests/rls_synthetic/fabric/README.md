@@ -10,7 +10,7 @@ customer workspace; it loads only synthetic data. It is the starting point for
 
 ## What it needs
 
-- A Fabric workspace with a Warehouse (the Gold item). Bronze and the entitlement tables are
+- A Fabric workspace with a Warehouse (the Gold item). Bronze and the grant tables are
   created in that warehouse too, in schemas `erp` and `permissions`.
 - Azure CLI signed in to the workspace's tenant (`az login --tenant <id>`); the harness always
   passes `--tenant`, so another default subscription does no harm. It is used for SQL, the
@@ -62,10 +62,10 @@ uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.fabric
 | `load` | creates and fills `erp.*` and `permissions.*` in the warehouse |
 | `build` | `dbt deps` and `dbt build`. Expect three warnings: a grant for a country no row has, and `kairos_case_collision` on `dim_country.country_code` (`BE`/`be`) and `dim_client.city` (`Antwerp`/`ANTWERP`) |
 | `deploy` | creates or updates the semantic model, with the runner as the one member of `Reader`, and refreshes it |
-| `personas` | per persona: rewrite the entitlement tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
+| `personas` | per persona: rewrite the grant tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
 
 There are no test users. The persona under test gets the runner's identity in the
-entitlement tables, every other persona keeps its synthetic one, so the runner sees exactly
+grant tables, every other persona keeps its synthetic one, so the runner sees exactly
 what that persona would see.
 
 `--object-id session` stores the object-ID grants under the runner's lowercase UPN instead
@@ -74,7 +74,7 @@ default (`real`) only the personas whose grants are stored by UPN can pass in th
 
 ## Things that bit the first run
 
-- Refill the entitlement tables with `DELETE`, never `DROP`: a dropped table fails framing.
+- Refill the grant tables with `DELETE`, never `DROP`: a dropped table fails framing.
 - The warehouse publishes its Delta log to OneLake after the commit; a refresh straight after
   can frame the previous rows. `personas` refreshes until the model's rows equal the warehouse.
 - Open a new XMLA session per persona; a long-lived one returned rows from before the refresh.

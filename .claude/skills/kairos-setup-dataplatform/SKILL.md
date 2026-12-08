@@ -39,10 +39,10 @@ deployment configuration, and runtime tests.
    surfaces only as an opaque SQL error on the first real run — the hub's emitted SQL is
    written for the hub's adapter, not this project's.
 4. Bind physical databases, schemas, and source relations in the downstream dbt project.
-   If the hub's Gold product has row-level security with entitlement tables (DD-263), bind its
-   `<product>_entitlements` source to the schema that holds them, the same name in every
-   environment and in the Gold Warehouse (or behind a shortcut there); `CICD.md` "Entitlement
-   tables" says who loads them and how to test. Never author entitlement rows from the hub.
+   If the hub's Gold product has row-level security with grant tables (DD-263, DD-265), bind
+   its `<product>_grants` source to the schema that holds them, the same name in every
+   environment and in the Gold Warehouse (or behind a shortcut there); `CICD.md` "Grant
+   tables" says who loads them and how to test. Never author grant rows from the hub.
 5. Consume the compiler-emitted dbt package at an immutable Git revision or artifact version.
 6. Run `dbt deps`, `dbt parse`, `dbt build`, and `dbt test` against the target adapter.
 7. Validate generated Power BI assets in the selected Fabric/Power BI deployment toolchain when

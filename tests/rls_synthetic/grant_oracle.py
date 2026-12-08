@@ -15,7 +15,7 @@ one column per dimension. For one user, on the one Gold table the dimensions are
 - a grant table with **one** dimension is a list, and only there the value may be looked
   up in another table first: it then matches what the lookup returns for it. A grant with
   several conditions reads every one of them from the row itself;
-- the user is identified as for an entitlement table (UPN, object ID, or either).
+- the user is identified by UPN, object ID, or either.
 """
 
 from __future__ import annotations

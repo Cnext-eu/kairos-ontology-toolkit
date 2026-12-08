@@ -72,6 +72,17 @@ four placeholder terms are refused with `security.retired-term` and marked `owl:
 the vocabulary. Object-level security goes with them; a column that must stay out of Power BI
 is excluded from Gold (`goldExcludeColumn`, DD-217) or published in a separate product.
 
+*Superseded 2026-12-08 (#1194).* Point 3 and the semantics below describe **entitlement
+tables**, which
+[DD-265](dd-265-row-level-security-is-generated-from-grant-tables-or-across-grants-and-inside-one.md)
+replaced with **grant tables**: one row per grant, OR across a user's grants and AND inside
+one. An entitlement table is a grant table with one dimension and keeps its set-based filter
+and its lookups; the vocabulary, the dbt source name, the hidden table names and the
+`entitlement-*` diagnostic codes changed, and a blank key no longer matches a blank column.
+The rest of this decision (the optional module, one policy per product in `model/security/`,
+one role, hidden and filtered tables, the coverage proof, public tables) stands, reading
+"grant table" for "entitlement table".
+
 **3. Entitlement tables, declared as structured resources.** A `SecurityPolicy` names an
 `identityExpression` (`upn`, `objectId`, `upnOrObjectId`), an optional `entitlementWildcard`
 (default `"*"`), one or more `EntitlementTable`s, and optionally its one role (`rolePolicy`,
@@ -95,10 +106,6 @@ The semantics:
   entitlement table, the target's columns are **OR**ed, and the wildcard grants every row. A
   text key takes the policy's wildcard; an `EntitlementTable` may declare its own, and an
   integer key has one only when its table declares an integer literal (`-1`).
-  *Amended 2026-12-08 (#1194):* a policy may also link grant tables
-  ([DD-265](dd-265-a-grant-table-is-evaluated-in-the-row-filter-or-across-grants-and-inside-one.md)),
-  one row per grant, OR across a user's grants and AND inside one. A grant table is ANDed
-  with the entitlement tables, and a policy needs at least one of either.
 - A policy generates **one role**. Roles are unioned, so every role would have to carry every
   filter and a second role could never differ; several groups are assigned to the one role
   (`security.several-roles`). `failClosed` is optional and can only be `true`.

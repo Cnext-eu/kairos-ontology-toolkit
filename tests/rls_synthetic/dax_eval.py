@@ -61,7 +61,7 @@ _GRANT_COLUMN = re.compile(r"^" + _COLUMN.format("g") + _OP + _COLUMN.format("x"
 class Context:
     upn: str
     object_id: str
-    #: model table name -> rows (entitlement tables as (user, key) dicts, others as dicts)
+    #: model table name -> rows (grant tables as dicts, others as dicts)
     tables: dict[str, list[dict[str, str]]]
 
 
@@ -70,19 +70,19 @@ def _fold(value):
     return value.casefold() if isinstance(value, str) else value
 
 
-def _identity_rows(who: str, ctx: Context, entitlement: str) -> list[dict[str, str]]:
+def _identity_rows(who: str, ctx: Context, grant_table: str) -> list[dict[str, str]]:
     terms = [item.strip() for item in who.split("||")]
     users = set()
     column = None
     for term in terms:
         match = _IDENTITY.fullmatch(term)
-        if match is None or match.group("ut") != entitlement:
+        if match is None or match.group("ut") != grant_table:
             raise UnknownShape(f"identity filter term {term!r}")
         column = match.group("uc")
         users.add(_fold(ctx.upn if _FUNCTIONS[match.group("fn")] == "upn" else ctx.object_id))
     return [
         row
-        for row in ctx.tables[entitlement]
+        for row in ctx.tables[grant_table]
         if row[column] is not None and _fold(row[column]) in users
     ]
 
@@ -90,8 +90,8 @@ def _identity_rows(who: str, ctx: Context, entitlement: str) -> list[dict[str, s
 def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
     values: dict[str, set[str]] = {}
     for match in _ALLOWED.finditer(body):
-        entitlement = match.group("kt")
-        rows = _identity_rows(match.group("who"), ctx, entitlement)
+        grant_table = match.group("kt")
+        rows = _identity_rows(match.group("who"), ctx, grant_table)
         keys = [row[match.group("kc")] for row in rows]
         usable = match.group("usable")
         if usable is not None:
@@ -250,7 +250,7 @@ def table_filters(roles_tmdl: str, role: str) -> dict[str, str]:
 def visible(filter_body: str, table: str, ctx: Context) -> list[dict[str, str]]:
     """Evaluate one fenced or single-line row filter over *table*'s rows."""
     if "RETURN" not in filter_body:
-        # The entitlement self-filter: the user's own rows.
+        # The grant table self-filter: the user's own rows.
         return _identity_rows(filter_body.strip(), ctx, table)
     head, expression = filter_body.split("RETURN", 1)
     variables = _variables(head, ctx)
