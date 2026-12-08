@@ -2,10 +2,19 @@
 # Copyright 2026 Cnext.eu
 """Render a shaped security policy as one TMDL role and hidden security tables.
 
-The role carries, for each filtered Gold table, one filter that ANDs a lookup per
-entitlement table (DD-263), plus a filter on each entitlement table that keeps only the
-user's own rows -- hidden is not secured, and a user with Build access could otherwise
-read everyone's grants.
+The role carries, for each filtered Gold table, one filter that ANDs a test per grant
+table (DD-263, DD-265), plus a filter on each grant table that keeps only the user's own
+rows -- hidden is not secured, and a user with Build access could otherwise read
+everyone's grants.
+
+A grant table has one row per grant and one column per dimension; a row of the target is
+visible when any of the user's grants matches it on every dimension. Two filter forms:
+
+- **a list** (one dimension): the user's values are read once and the target's columns
+  are tested with ``IN``, optionally through a lookup. Cheap however long the list is.
+- **several dimensions**: each of the user's grants is tested against the row.
+
+The author never chooses the form; the number of dimensions does.
 """
 
 from __future__ import annotations
@@ -13,8 +22,10 @@ from __future__ import annotations
 from ..gold_connection import GoldDatabricksConnectionSpec
 from ..gold_specs import (
     DimensionalGoldSpec,
-    GoldEntitlementTableSpec,
-    GoldEntitlementTargetSpec,
+    GoldGrantDimensionSpec,
+    GoldGrantLookupSpec,
+    GoldGrantTableSpec,
+    GoldGrantTargetSpec,
     GoldPhysicalPlan,
     GoldSecuritySpec,
 )
@@ -38,42 +49,55 @@ def lookup_model_name(table_name: str) -> str:
     return f"{_LOOKUP_PREFIX}{table_name}"
 
 
-def _identity_filter(security: GoldSecuritySpec, table: GoldEntitlementTableSpec) -> str:
-    column = _dax_column(table.model_name, table.user_column)
+def _quoted_table(name: str) -> str:
+    return "'" + name.replace("'", "''") + "'"
+
+
+def _identity_filter(security: GoldSecuritySpec, grant: GoldGrantTableSpec) -> str:
+    column = _dax_column(grant.model_name, grant.user_column)
     return " || ".join(
         f"{column} = {function}" for function in _IDENTITY_FUNCTIONS[security.identity_expression]
     )
 
 
-def _wildcard_literal(table: GoldEntitlementTableSpec) -> str:
-    """The table's wildcard as a DAX literal: a string, or an integer for an integer key."""
-    if table.key_tmdl_type == "string":
-        return _dax_string(table.wildcard)
-    return table.wildcard
+def _wildcard_literal(dimension: GoldGrantDimensionSpec) -> str:
+    """The dimension's wildcard as a DAX literal: a string, or an integer."""
+    if dimension.tmdl_type == "string":
+        return _dax_string(dimension.wildcard)
+    return dimension.wildcard
 
 
-def _wildcard_test(table: GoldEntitlementTableSpec, variable: str) -> list[str]:
-    if not table.wildcard:
-        return []
-    return [f"{_wildcard_literal(table)} IN {variable}"]
+def _usable(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec) -> str:
+    """True for a grant value that is a real value: a blank grants nothing (DD-265)."""
+    value = _dax_column(grant.model_name, dimension.column)
+    if dimension.tmdl_type == "string":
+        return f'TRIM ( {value} ) <> ""'
+    return f"NOT ISBLANK ( {value} )"
 
 
-def _target_lines(
+def _list_lines(
     security: GoldSecuritySpec,
-    table: GoldEntitlementTableSpec,
-    target: GoldEntitlementTargetSpec,
+    grant: GoldGrantTableSpec,
+    target: GoldGrantTargetSpec,
     number: int,
 ) -> tuple[list[str], str]:
-    """Return the ``VAR`` lines for one entitlement and its boolean test."""
+    """Return the ``VAR`` lines for a one-dimension grant table and its boolean test.
+
+    The user's values are read once, without the blank ones; the wildcard among them
+    grants every row; otherwise the target's columns are tested with ``IN``, directly or
+    through the values a lookup returns for them.
+    """
+    (dimension,) = grant.dimensions
     allowed = f"__allowed_{number}"
     variables = [
         f"VAR {allowed} =",
         "    CALCULATETABLE (",
-        f"        VALUES ( {_dax_column(table.model_name, table.key_column)} ),",
-        f"        {_identity_filter(security, table)}",
+        f"        VALUES ( {_dax_column(grant.model_name, dimension.column)} ),",
+        f"        {_identity_filter(security, grant)},",
+        f"        {_usable(grant, dimension)}",
         "    )",
     ]
-    tests = _wildcard_test(table, allowed)
+    tests = [f"{_wildcard_literal(dimension)} IN {allowed}"] if dimension.wildcard else []
     if target.lookup is None:
         tests.extend(
             f"{_dax_column(target.table_name, column)} IN {allowed}" for column in target.columns
@@ -105,18 +129,86 @@ def _target_lines(
     return variables, "( " + "\n        || ".join(tests) + " )"
 
 
+def _lookups(security: GoldSecuritySpec) -> list[GoldGrantLookupSpec]:
+    """Every lookup a filter reads."""
+    return [
+        target.lookup
+        for grant in security.grant_tables
+        for item in grant.dimensions
+        for target in item.targets
+        if target.lookup is not None
+    ]
+
+
+def _dimension_test(
+    grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec, table_name: str
+) -> str:
+    """One dimension of one grant against the current row of target table *table_name*.
+
+    The wildcard matches any row. Anything else must be a real value: a blank is not
+    "any", and unguarded it would match every row whose column is blank. Comparisons
+    are strict (``==``): with ``=`` a blank equals zero and the empty string, so a grant
+    for branch 0 would show rows with no branch, and a blank grant would be a wildcard
+    of 0.
+    """
+    value = _dax_column(grant.model_name, dimension.column)
+    usable = _usable(grant, dimension)
+    matches = " || ".join(
+        f"{value} == {_dax_column(table_name, column)}"
+        for column in dimension.on(table_name).columns
+    )
+    return f"( {value} == {_wildcard_literal(dimension)} || ( {usable} && ( {matches} ) ) )"
+
+
+def _grant_lines(
+    security: GoldSecuritySpec, grant: GoldGrantTableSpec, table_name: str, number: int
+) -> tuple[list[str], str]:
+    """Return the ``VAR`` lines for a grant table with several dimensions and its test.
+
+    The user's grants are read once; the test is true for a row of the target table
+    when at least one grant matches it on every dimension.
+    """
+    grants = f"__grants_{number}"
+    variables = [
+        f"VAR {grants} =",
+        "    CALCULATETABLE (",
+        f"        {_quoted_table(grant.model_name)},",
+        f"        {_identity_filter(security, grant)}",
+        "    )",
+    ]
+    tests = [_dimension_test(grant, dimension, table_name) for dimension in grant.dimensions]
+    test = "\n".join(
+        [
+            "NOT ISEMPTY (",
+            "            FILTER (",
+            f"                {grants},",
+            "                " + "\n                    && ".join(tests),
+            "            )",
+            "        )",
+        ]
+    )
+    return variables, test
+
+
 def table_filters(security: GoldSecuritySpec) -> dict[str, str]:
-    """The DAX filter per filtered Gold table: an AND of one test per entitlement table."""
-    by_table: dict[str, list[tuple[GoldEntitlementTableSpec, GoldEntitlementTargetSpec]]] = {}
-    for table in security.entitlement_tables:
-        for target in table.targets:
-            by_table.setdefault(target.table_name, []).append((table, target))
+    """The DAX filter per filtered Gold table: an AND of one test per grant table that
+    filters it. Lists first, then the grant tables with several dimensions."""
+    lists: dict[str, list[GoldGrantTableSpec]] = {}
+    grants: dict[str, list[GoldGrantTableSpec]] = {}
+    for grant in security.grant_tables:
+        for table_name in grant.target_tables:
+            group = lists if len(grant.dimensions) == 1 else grants
+            group.setdefault(table_name, []).append(grant)
     filters: dict[str, str] = {}
-    for name, items in sorted(by_table.items()):
+    for name in sorted(set(lists) | set(grants)):
         variables: list[str] = []
         tests: list[str] = []
-        for number, (table, target) in enumerate(items, start=1):
-            lines, test = _target_lines(security, table, target, number)
+        for number, grant in enumerate(lists.get(name, []), start=1):
+            lines, test = _list_lines(security, grant, grant.dimensions[0].on(name), number)
+            variables.extend(lines)
+            tests.append(test)
+        for number, grant in enumerate(grants.get(name, []), start=1):
+            lines, test = _grant_lines(security, grant, name, number)
             variables.extend(lines)
             tests.append(test)
         filters[name] = "\n".join([*variables, "RETURN", "    " + "\n        && ".join(tests)])
@@ -130,10 +222,10 @@ def _fenced(header: str, expression: str) -> list[str]:
 
 
 def _role_permissions(security: GoldSecuritySpec, filters: dict[str, str]) -> list[str]:
-    """One ``tablePermission`` per filtered table and per entitlement table."""
+    """One ``tablePermission`` per filtered table and per grant table."""
     row_filters = dict(filters)
-    for entitlement in security.entitlement_tables:
-        row_filters[entitlement.model_name] = _identity_filter(security, entitlement)
+    for grant in security.grant_tables:
+        row_filters[grant.model_name] = _identity_filter(security, grant)
     lines: list[str] = []
     for name, expression in row_filters.items():
         if "\n" in expression:
@@ -198,37 +290,37 @@ def security_tables(
     physical: GoldPhysicalPlan,
     connection: GoldDatabricksConnectionSpec | None,
 ) -> dict[str, str]:
-    """Return ``{model table name: TMDL}`` for every hidden security table (DD-263).
+    """Return ``{model table name: TMDL}`` for every hidden security table.
 
-    Entitlement tables carry only the user and key columns: audit columns stay in the
-    warehouse. Lookup copies carry only the columns a lookup reads.
+    A grant table carries only the user and the dimension columns: the grant id and any
+    audit column stay in the warehouse. Lookup copies carry only the columns a lookup
+    reads.
     """
     security = spec.security
-    if security is None or not security.entitlement_tables:
+    if security is None or not security.grant_tables:
         return {}
     tables: dict[str, str] = {}
-    for table in security.entitlement_tables:
-        tables[table.model_name] = _hidden_table(
-            table.model_name,
-            "entitlement",
-            [(table.user_column, "string"), (table.key_column, table.key_tmdl_type)],
-            table.table_name,
-            table.schema,
+    for grant in security.grant_tables:
+        tables[grant.model_name] = _hidden_table(
+            grant.model_name,
+            "grant",
+            [
+                (grant.user_column, "string"),
+                *((item.column, item.tmdl_type) for item in grant.dimensions),
+            ],
+            grant.table_name,
+            grant.schema,
             physical,
             connection,
         )
     physical_by_name = {item.name: item for item in physical.tables}
     gold_by_name = {item.name: item for item in spec.tables}
     lookups: dict[str, list[str]] = {}
-    for table in security.entitlement_tables:
-        for target in table.targets:
-            if target.lookup is None:
-                continue
-            lookup = target.lookup
-            used = lookups.setdefault(lookup.table_name, [])
-            for column in (lookup.key_column, lookup.return_column, lookup.condition_column):
-                if column and column not in used:
-                    used.append(column)
+    for lookup in _lookups(security):
+        used = lookups.setdefault(lookup.table_name, [])
+        for column in (lookup.key_column, lookup.return_column, lookup.condition_column):
+            if column and column not in used:
+                used.append(column)
     for source, used in sorted(lookups.items()):
         plan = physical_by_name[source]
         types = {column.name: column.tmdl_type for column in plan.columns}
@@ -250,62 +342,67 @@ def security_table_names(spec: DimensionalGoldSpec) -> tuple[str, ...]:
     security = spec.security
     if security is None:
         return ()
-    names = {table.model_name for table in security.entitlement_tables}
-    names.update(
-        lookup_model_name(target.lookup.table_name)
-        for table in security.entitlement_tables
-        for target in table.targets
-        if target.lookup is not None
-    )
+    names = {grant.model_name for grant in security.grant_tables}
+    names.update(lookup_model_name(lookup.table_name) for lookup in _lookups(security))
     return tuple(sorted(names))
 
 
+def _target_report(target: GoldGrantTargetSpec) -> dict:
+    return {
+        "table": target.table_name,
+        "columns": list(target.columns),
+        **(
+            {
+                "lookup": {
+                    "table": target.lookup.table_name,
+                    "key_column": target.lookup.key_column,
+                    "return_column": target.lookup.return_column,
+                    "condition_column": target.lookup.condition_column,
+                    "condition_values": list(target.lookup.condition_values),
+                }
+            }
+            if target.lookup is not None
+            else {}
+        ),
+    }
+
+
 def security_report(security: GoldSecuritySpec) -> dict:
-    """The DD-263 part of the product report: what each filter reads and where it lands."""
+    """The security part of the product report: what each filter reads and where it lands."""
     filters = table_filters(security)
     return {
         "role": security.role,
         "source": security.source_path,
         "identity_expression": security.identity_expression,
-        "entitlement_tables": [
+        "grant_tables": [
             {
-                "model_table": table.model_name,
-                "schema": table.schema,
-                "table": table.table_name,
-                "user_column": table.user_column,
-                "key_column": table.key_column,
-                "key_type": table.key_tmdl_type,
-                "wildcard": table.wildcard or None,
-                "targets": [
+                "model_table": grant.model_name,
+                "schema": grant.schema,
+                "table": grant.table_name,
+                "user_column": grant.user_column,
+                "grant_id_column": grant.grant_id_column or None,
+                "target_tables": list(grant.target_tables),
+                # "list": read once, tested with IN. "grants": each grant against each row.
+                "filter": "list" if len(grant.dimensions) == 1 else "grants",
+                "dimensions": [
                     {
-                        "table": target.table_name,
-                        "columns": list(target.columns),
-                        **(
-                            {
-                                "lookup": {
-                                    "table": target.lookup.table_name,
-                                    "key_column": target.lookup.key_column,
-                                    "return_column": target.lookup.return_column,
-                                    "condition_column": target.lookup.condition_column,
-                                    "condition_values": list(target.lookup.condition_values),
-                                }
-                            }
-                            if target.lookup is not None
-                            else {}
-                        ),
+                        "column": item.column,
+                        "type": item.tmdl_type,
+                        "wildcard": item.wildcard,
+                        "targets": [_target_report(target) for target in item.targets],
                     }
-                    for target in table.targets
+                    for item in grant.dimensions
                 ],
             }
-            for table in security.entitlement_tables
+            for grant in security.grant_tables
         ],
         "filtered_tables": sorted(filters),
         "public_tables": [
             {"table": name, "reason": reason} for name, reason in security.public_tables
         ],
         "coverage": [
-            {"table": table, "entitlement_table": entitlement, "path": list(path)}
-            for table, entitlement, path in security.coverage
+            {"table": table, "grant_table": grant, "path": list(path)}
+            for table, grant, path in security.coverage
         ],
         **{
             key: list(values)

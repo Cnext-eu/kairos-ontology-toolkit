@@ -3,7 +3,7 @@
 """Small TMDL and DAX text helpers shared by the Gold renderers (leaf module).
 
 Extracted from ``gold_render`` so the Gold security module (DD-263) can render
-roles and entitlement tables without importing the renderer, which imports it back.
+roles and grant tables without importing the renderer, which imports it back.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _entity_partition(
     """Render a partition named *partition_name* reading warehouse table *table_name*.
 
     The two differ only for a model table that reads a table under another name -- an
-    entitlement table or a security lookup copy (DD-263); ``_partition`` passes one name.
+    grant table or a security lookup copy (DD-263); ``_partition`` passes one name.
     """
     if physical.semantic_mode == "directLake":
         return [

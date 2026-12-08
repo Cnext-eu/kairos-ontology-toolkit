@@ -1,12 +1,12 @@
 {
-  "entitlements": {
-    "entitlement_CityPermissions": [
+  "grants": {
+    "grant_CityPermissions": [
       [
         "upn@example.test",
         "*"
       ]
     ],
-    "entitlement_CountryPermissions": [
+    "grant_CountryPermissions": [
       [
         "upn@example.test",
         "DE"

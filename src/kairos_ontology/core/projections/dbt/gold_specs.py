@@ -309,11 +309,12 @@ class GoldCalendarSpec:
 
 @dataclass(frozen=True, slots=True)
 class GoldSecuritySpec:
-    """A DD-263 policy resolved against one shaped Gold product."""
+    """A security policy resolved against one shaped Gold product (DD-263, DD-265)."""
 
     resource_uri: str
     identity_expression: str
-    entitlement_tables: tuple["GoldEntitlementTableSpec", ...]
+    #: A user must pass every grant table (AND); inside one, any grant may match (OR).
+    grant_tables: tuple["GoldGrantTableSpec", ...]
     #: The one role the policy generates. Roles are unioned, so a second role would have
     #: to carry every filter too and could never differ.
     role: str = "Reader"
@@ -328,14 +329,14 @@ class GoldSecuritySpec:
     #: Facts and bridges exempt from coverage (``securityPublicTable``), as
     #: ``(model name, reason)``.
     public_tables: tuple[tuple[str, str], ...] = ()
-    #: How each fact and bridge is reached, for review: ``(table, entitlement model name,
+    #: How each fact and bridge is reached, for review: ``(table, grant table model name,
     #: path)``, the path being the model tables from a target to the table, or
     #: ``("public",)`` for a ``securityPublicTable``.
     coverage: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class GoldEntitlementLookupSpec:
+class GoldGrantLookupSpec:
     """A lookup through a Gold table, resolved against the shaped model (DD-263)."""
 
     table_name: str
@@ -346,32 +347,53 @@ class GoldEntitlementLookupSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class GoldEntitlementTargetSpec:
+class GoldGrantTargetSpec:
     """One resolved target: the model table it filters and the columns it matches (ORed)."""
 
     table_name: str
     columns: tuple[str, ...]
-    lookup: GoldEntitlementLookupSpec | None = None
+    lookup: GoldGrantLookupSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class GoldEntitlementTableSpec:
-    """An entitlement table as the semantic model carries it: hidden, no relationships.
+class GoldGrantDimensionSpec:
+    """One grant dimension resolved against the product's tables (DD-265).
 
-    ``model_name`` is the model table's name; ``schema``/``table_name`` locate the
-    warehouse table the access-management application writes (DD-263).
+    ``targets`` holds one target per Gold table the grant table filters, in table order.
+    A target's columns are columns of that table; the grant's value matching any of them
+    is enough. A target's ``lookup`` is only ever set on the single dimension of a list:
+    the value is then matched with the lookup's key column, and the lookup's return
+    column with the target's columns.
+    """
+
+    column: str
+    #: ``string`` or ``int64``.
+    tmdl_type: str
+    #: The value meaning "any". Empty only for a list that has none.
+    wildcard: str
+    targets: tuple[GoldGrantTargetSpec, ...]
+
+    def on(self, table_name: str) -> GoldGrantTargetSpec:
+        """This dimension's target on one of the grant table's Gold tables."""
+        return next(item for item in self.targets if item.table_name == table_name)
+
+
+@dataclass(frozen=True, slots=True)
+class GoldGrantTableSpec:
+    """A grant table as the semantic model carries it: hidden, no relationships (DD-265).
+
+    One row per grant, one column per dimension. ``target_tables`` are the Gold tables
+    it filters, usually one: a table's row filter shows a row when any of the user's
+    grants matches it on every dimension, and every dimension names its columns on each.
     """
 
     model_name: str
     schema: str
     table_name: str
     user_column: str
-    key_column: str
-    #: The TMDL data type of the key column: ``string`` or ``int64``.
-    key_tmdl_type: str
-    targets: tuple[GoldEntitlementTargetSpec, ...]
-    #: The key value granting every row, or empty when this table has none.
-    wildcard: str = ""
+    grant_id_column: str
+    target_tables: tuple[str, ...]
+    dimensions: tuple[GoldGrantDimensionSpec, ...]
 
 
 @dataclass(frozen=True, slots=True)

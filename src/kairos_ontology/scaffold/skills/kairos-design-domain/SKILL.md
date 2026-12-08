@@ -764,8 +764,8 @@ diff review, and ontology integrity still apply.
   reference-model or sibling-domain namespace (DD-248).
 - Collapsing role-specific relationships (`hasClient`, `hasShipper`) into one generic
   `hasParty` when access or reporting depends on the role: row-level security filters
-  role-specific Gold columns (DD-263). Modelling entitlements or users as classes:
-  entitlement tables are dataplatform data, not ontology.
+  role-specific Gold columns (DD-263). Modelling grants or users as classes:
+  grant tables are dataplatform data, not ontology.
 
 ## Related skills
 

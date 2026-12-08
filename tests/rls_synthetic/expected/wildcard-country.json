@@ -1,6 +1,6 @@
 {
-  "entitlements": {
-    "entitlement_CityPermissions": [
+  "grants": {
+    "grant_CityPermissions": [
       [
         "oid-wc",
         "Hamburg"
@@ -10,7 +10,7 @@
         "Rotterdam"
       ]
     ],
-    "entitlement_CountryPermissions": [
+    "grant_CountryPermissions": [
       [
         "oid-wc",
         "*"

@@ -265,7 +265,7 @@ PROFILE: tuple[RuleProfile, ...] = (
         "c9cb02337da4",
         _d(
             _BC,
-            "Emitted RLS filters follow the DD-263 entitlement pattern (CALCULATETABLE, "
+            "Emitted RLS filters follow the DD-263 grant table pattern (CALCULATETABLE, "
             "VALUES, IN, TREATAS over business keys); the emitter never string-manipulates a "
             "key in a filter.",
         ),
@@ -373,9 +373,9 @@ PROFILE: tuple[RuleProfile, ...] = (
         "958c513eb39f",
         _d(
             _RJ,
-            "Dynamic RLS is the authored decision: a policy names entitlement tables and an "
+            "Dynamic RLS is the authored decision: a policy names grant tables and an "
             "identityExpression, and the filter it generates calls USERPRINCIPALNAME or "
-            "USEROBJECTID by design. A policy without entitlement tables emits FALSE().",
+            "USEROBJECTID by design. A policy without grant tables is refused.",
             decision="DD-263",
         ),
     ),
@@ -469,7 +469,7 @@ PROFILE: tuple[RuleProfile, ...] = (
         "dacef46f3056",
         _d(
             _CD,
-            "A measure that activates a relationship to a table an entitlement filter "
+            "A measure that activates a relationship to a table a grant table filter "
             "secures is refused when the product is shaped (DD-263). A placeholder FALSE() "
             "role already hides every row of its table.",
             enforced_by="security.userelationship-conflict",

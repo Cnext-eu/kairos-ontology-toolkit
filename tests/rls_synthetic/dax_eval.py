@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""A narrow interpreter of the row filters ``security_render`` emits (DD-263).
+"""A narrow interpreter of the row filters ``security_render`` emits (DD-263, DD-265).
 
 It knows exactly the shapes the renderer writes and raises :class:`UnknownShape` on
 anything else, so a change to the generated DAX fails these tests instead of passing
@@ -22,7 +22,10 @@ _COLUMN = r"'(?P<{0}t>[^']+)'\[(?P<{0}c>[^\]]+)\]"
 _ALLOWED = re.compile(
     r"VAR (?P<var>__allowed_\d+) =\s*CALCULATETABLE \(\s*VALUES \( "
     + _COLUMN.format("k")
-    + r" \),\s*(?P<who>.+?)\n\s*\)",
+    + r" \),\s*(?P<who>.+?)"
+    # DD-265: a one-dimension grant table also drops the user's blank values.
+    + r"(?:,\s*(?P<usable>TRIM \( '[^']+'\[[^\]]+\] \) <> \"\"|NOT ISBLANK \( '[^']+'\[[^\]]+\] \)))?"
+    + r"\n\s*\)",
     re.DOTALL,
 )
 _REACHED = re.compile(
@@ -37,40 +40,70 @@ _REACHED = re.compile(
 )
 _IDENTITY = re.compile(_COLUMN.format("u") + r" = (?P<fn>USERPRINCIPALNAME \(\)|USEROBJECTID \(\))")
 _TERM_WILDCARD = re.compile(r'^"(?P<w>(?:[^"]|"")*)" IN (?P<var>__allowed_\d+)$')
+_TERM_NUMBER_WILDCARD = re.compile(r"^(?P<w>-?\d+) IN (?P<var>__allowed_\d+)$")
 _TERM_COLUMN = re.compile(r"^" + _COLUMN.format("x") + r" IN (?P<var>__(?:allowed|reached)_\d+)$")
+
+# DD-265: the user's grants, and one row of the target table tested against each of them.
+_GRANTS = re.compile(
+    r"VAR (?P<var>__grants_\d+) =\s*CALCULATETABLE \(\s*'(?P<gt>[^']+)',\s*(?P<who>.+?)\n\s*\)",
+    re.DOTALL,
+)
+_TERM_GRANTS = re.compile(r"^NOT ISEMPTY \( FILTER \( (?P<var>__grants_\d+), (?P<body>.*) \) \)$")
+_OP = r" (?P<op>==|=) "
+_GRANT_TEXT = re.compile(r"^" + _COLUMN.format("g") + _OP + r'"(?P<lit>(?:[^"]|"")*)"$')
+_GRANT_NUMBER = re.compile(r"^" + _COLUMN.format("g") + _OP + r"(?P<lit>-?\d+)$")
+_GRANT_NOT_BLANK_TEXT = re.compile(r"^TRIM \( " + _COLUMN.format("g") + r' \) <> ""$')
+_GRANT_NOT_BLANK = re.compile(r"^NOT ISBLANK \( " + _COLUMN.format("g") + r" \)$")
+_GRANT_COLUMN = re.compile(r"^" + _COLUMN.format("g") + _OP + _COLUMN.format("x") + r"$")
 
 
 @dataclass(frozen=True)
 class Context:
     upn: str
     object_id: str
-    #: model table name -> rows (entitlement tables as (user, key) dicts, others as dicts)
+    #: model table name -> rows (grant tables as dicts, others as dicts)
     tables: dict[str, list[dict[str, str]]]
 
 
-def _fold(value: str) -> str:
-    return value.casefold()
+def _fold(value):
+    """Text is compared case-insensitively; a number or a blank is compared as it is."""
+    return value.casefold() if isinstance(value, str) else value
 
 
-def _identity_rows(who: str, ctx: Context, entitlement: str) -> list[dict[str, str]]:
+def _identity_rows(who: str, ctx: Context, grant_table: str) -> list[dict[str, str]]:
     terms = [item.strip() for item in who.split("||")]
     users = set()
     column = None
     for term in terms:
         match = _IDENTITY.fullmatch(term)
-        if match is None or match.group("ut") != entitlement:
+        if match is None or match.group("ut") != grant_table:
             raise UnknownShape(f"identity filter term {term!r}")
         column = match.group("uc")
         users.add(_fold(ctx.upn if _FUNCTIONS[match.group("fn")] == "upn" else ctx.object_id))
-    return [row for row in ctx.tables[entitlement] if _fold(row[column]) in users]
+    return [
+        row
+        for row in ctx.tables[grant_table]
+        if row[column] is not None and _fold(row[column]) in users
+    ]
 
 
 def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
     values: dict[str, set[str]] = {}
     for match in _ALLOWED.finditer(body):
-        entitlement = match.group("kt")
-        rows = _identity_rows(match.group("who"), ctx, entitlement)
-        values[match.group("var")] = {_fold(row[match.group("kc")]) for row in rows}
+        grant_table = match.group("kt")
+        rows = _identity_rows(match.group("who"), ctx, grant_table)
+        keys = [row[match.group("kc")] for row in rows]
+        usable = match.group("usable")
+        if usable is not None:
+            expected = match.group("kt"), match.group("kc")
+            if f"'{expected[0]}'[{expected[1]}]" not in usable:
+                raise UnknownShape(f"blank filter {usable!r} is not on the key column")
+            keys = [
+                key
+                for key in keys
+                if key is not None and not (isinstance(key, str) and not key.strip())
+            ]
+        values[match.group("var")] = {_fold(key) for key in keys}
     for match in _REACHED.finditer(body):
         table = match.group("rt")
         if not table.startswith("security_lookup_"):
@@ -89,7 +122,67 @@ def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
             if _fold(row[match.group("lc")]) in keys
             and (condition is None or _fold(row[match.group("cc")]) in condition)
         }
+    for match in _GRANTS.finditer(body):
+        table = match.group("gt")
+        values[match.group("var")] = (table, _identity_rows(match.group("who"), ctx, table))
     return values
+
+
+def _same(left, right, operator: str) -> bool:
+    """DAX ``=`` and ``==``. Text is compared case-insensitively by both.
+
+    With ``=`` a BLANK also equals ``""`` and zero; with the strict ``==`` it equals only
+    another BLANK. The generated filter uses ``==`` and guards every comparison with a
+    not-blank test; this models both operators so that a filter written with ``=``, or
+    without the guard, is seen to leak instead of passing unread.
+    """
+    if left is None or right is None:
+        other = right if left is None else left
+        if other is None:
+            return True
+        loose = other == "" or (other == 0 and not isinstance(other, str))
+        return operator == "=" and loose
+    if isinstance(left, str) and isinstance(right, str):
+        return _fold(left) == _fold(right)
+    if isinstance(left, str) or isinstance(right, str):
+        return False
+    return left == right
+
+
+def _compile_grant(text: str, table: str, grant_table: str):
+    """A predicate over ``(grant row, target row)`` for the body of the grant ``FILTER``."""
+    text = _strip_parens(text)
+    alternatives = _split_top(text, "||")
+    if len(alternatives) > 1:
+        parts = [_compile_grant(item, table, grant_table) for item in alternatives]
+        return lambda grant, row: any(part(grant, row) for part in parts)
+    conjuncts = _split_top(text, "&&")
+    if len(conjuncts) > 1:
+        parts = [_compile_grant(item, table, grant_table) for item in conjuncts]
+        return lambda grant, row: all(part(grant, row) for part in parts)
+    for pattern in (_GRANT_TEXT, _GRANT_NUMBER, _GRANT_NOT_BLANK_TEXT, _GRANT_NOT_BLANK):
+        if (match := pattern.fullmatch(text)) is None:
+            continue
+        if match.group("gt") != grant_table:
+            raise UnknownShape(f"grant filter over {grant_table!r} reads {match.group('gt')!r}")
+        column = match.group("gc")
+        if pattern is _GRANT_TEXT:
+            literal, operator = match.group("lit").replace('""', '"'), match.group("op")
+            return lambda grant, row: _same(grant[column], literal, operator)
+        if pattern is _GRANT_NUMBER:
+            number, operator = int(match.group("lit")), match.group("op")
+            return lambda grant, row: _same(grant[column], number, operator)
+        if pattern is _GRANT_NOT_BLANK_TEXT:
+            return lambda grant, row: isinstance(grant[column], str) and bool(
+                grant[column].strip()
+            )
+        return lambda grant, row: grant[column] is not None
+    if (match := _GRANT_COLUMN.fullmatch(text)) is not None:
+        if match.group("gt") != grant_table or match.group("xt") != table:
+            raise UnknownShape(f"grant filter term {text!r} on {table!r}")
+        column, target, operator = match.group("gc"), match.group("xc"), match.group("op")
+        return lambda grant, row: _same(grant[column], row[target], operator)
+    raise UnknownShape(f"grant filter term {text!r}")
 
 
 def _split_top(text: str, operator: str) -> list[str]:
@@ -157,7 +250,7 @@ def table_filters(roles_tmdl: str, role: str) -> dict[str, str]:
 def visible(filter_body: str, table: str, ctx: Context) -> list[dict[str, str]]:
     """Evaluate one fenced or single-line row filter over *table*'s rows."""
     if "RETURN" not in filter_body:
-        # The entitlement self-filter: the user's own rows.
+        # The grant table self-filter: the user's own rows.
         return _identity_rows(filter_body.strip(), ctx, table)
     head, expression = filter_body.split("RETURN", 1)
     variables = _variables(head, ctx)
@@ -176,6 +269,13 @@ def _compile(text: str, table: str, variables: dict[str, set[str]]):
     if len(conjuncts) > 1:
         parts = [_compile(item, table, variables) for item in conjuncts]
         return lambda row: all(part(row) for part in parts)
+    if (match := _TERM_GRANTS.fullmatch(text)) is not None:
+        grant_table, grants = variables[match.group("var")]
+        test = _compile_grant(match.group("body"), table, grant_table)
+        return lambda row: any(test(grant, row) for grant in grants)
+    if (match := _TERM_NUMBER_WILDCARD.fullmatch(text)) is not None:
+        hit = int(match.group("w")) in variables[match.group("var")]
+        return lambda row: hit
     if (match := _TERM_WILDCARD.fullmatch(text)) is not None:
         hit = _fold(match.group("w")) in variables[match.group("var")]
         return lambda row: hit

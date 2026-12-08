@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Seeded synthetic rows for the ``rls-hub`` tables and their entitlement tables.
+"""Seeded synthetic rows for the ``rls-hub`` tables and their grant tables.
 
 Anonymised and deterministic. Adversarial on purpose: a key that looks like the
 wildcard, an empty key, keys that differ only by case (the engine compares strings
@@ -26,9 +26,9 @@ class Persona:
     name: str
     upn: str
     object_id: str
-    #: entitlement table name -> keys granted to this persona (under the identity below)
+    #: grant table name -> values granted to this persona (under the identity below)
     grants: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    #: Which identity the entitlement rows carry for this persona: "upn" or "objectId".
+    #: Which identity the grant rows carry for this persona: "upn" or "objectId".
     stored_as: str = "objectId"
 
 
@@ -98,8 +98,8 @@ PERSONAS = (
 )
 
 
-def entitlement_rows(personas=PERSONAS) -> dict[str, list[tuple[str, str]]]:
-    """``{entitlement table: [(user_reference, key)]}`` as the dataplatform would load it."""
+def grant_rows(personas=PERSONAS) -> dict[str, list[tuple[str, str]]]:
+    """``{grant table: [(user_reference, value)]}`` as the dataplatform would load it."""
     tables: dict[str, list[tuple[str, str]]] = {}
     for persona in personas:
         user = persona.upn if persona.stored_as == "upn" else persona.object_id

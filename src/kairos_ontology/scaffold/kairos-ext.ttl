@@ -379,15 +379,29 @@ kairos-ext:CalendarProfile a owl:Class ;
 
 kairos-ext:SecurityPolicy a owl:Class ;
     rdfs:label "Security policy"@en ;
-    rdfs:comment "Fail-closed row-level security for one Gold product, generated from entitlement tables (DD-263). Authored only in <domain>-security-ext.ttl."@en .
+    rdfs:comment "Fail-closed row-level security for one Gold product, generated from grant tables (DD-263, DD-265). Authored only in <domain>-security-ext.ttl."@en .
 
 kairos-ext:EntitlementTable a owl:Class ;
     rdfs:label "Entitlement table"@en ;
-    rdfs:comment "A warehouse table of user grants (user -> allowed key value) written by an access-management application, outside Gold. The semantic model carries it as a hidden table and the generated RLS role looks the signed-in user up in it (DD-263)."@en .
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): an entitlement table is a GrantTable with one grantDimension. A policy that still uses it fails with security.retired-term."@en .
 
 kairos-ext:EntitlementTarget a owl:Class ;
     rdfs:label "Entitlement target"@en ;
-    rdfs:comment "Where an entitlement table filters: one or more Gold columns on one table (matched with OR), optionally reached through a lookup table (DD-263)."@en .
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): a grant dimension carries its targetColumn (and lookup) itself, or one GrantTarget per Gold table. A policy that still uses it fails with security.retired-term."@en .
+
+kairos-ext:GrantTable a owl:Class ;
+    rdfs:label "Grant table"@en ;
+    rdfs:comment "A warehouse table with one row per grant and one column per dimension, written by an access-management application. A row of the Gold table its dimensions are on is visible when any of the user's grants matches it on every dimension; only a dimension's wildcard means any value, and a blank grants nothing. With one dimension it is a plain list of values per user. The semantic model carries it as a hidden table, so a grant change is live (DD-265)."@en .
+
+kairos-ext:GrantDimension a owl:Class ;
+    rdfs:label "Grant dimension"@en ;
+    rdfs:comment "One dimension column of a grant table (grantColumn) and the Gold columns its value is matched with (targetColumn; several on one table are ORed). All dimensions of a grant table are on the same Gold table, or on each of the tables it filters, with one grantTarget per table (DD-265)."@en .
+
+kairos-ext:GrantTarget a owl:Class ;
+    rdfs:label "Grant target"@en ;
+    rdfs:comment "What a grant dimension is matched with on one Gold table: its targetColumn values, optionally through a lookup. Only needed when a grant table filters several Gold tables; for one table the target is written on the dimension itself (DD-265)."@en .
 
 kairos-ext:AdapterSupport a owl:Class ;
     rdfs:label "Adapter support"@en ;
@@ -1085,7 +1099,8 @@ kairos-ext:failClosed a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:boolean .
 
-# Dynamic row-level security from entitlement tables (DD-263)
+# Dynamic row-level security (DD-263). The entitlement-table terms below are retired;
+# grant tables (DD-265), further down, replaced them.
 
 kairos-ext:identityExpression a owl:AnnotationProperty ;
     rdfs:label "identity expression"@en ;
@@ -1095,14 +1110,15 @@ kairos-ext:identityExpression a owl:AnnotationProperty ;
 
 kairos-ext:entitlementWildcard a owl:AnnotationProperty ;
     rdfs:label "entitlement wildcard"@en ;
-    rdfs:comment "The key value meaning 'all values of this dimension'. On a SecurityPolicy it applies to every text key and defaults to \"*\". On an EntitlementTable it overrides the policy's for that table, and is the only wildcard an integer key can have: an integer literal such as -1, no default (security.invalid-wildcard otherwise)."@en ;
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): use grantWildcard. A policy that still uses it fails with security.retired-term."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementTable a owl:AnnotationProperty ;
     rdfs:label "entitlement table"@en ;
-    rdfs:comment "Links a security policy to an entitlement table. A user must pass every linked table (AND); no row means no access."@en ;
-    rdfs:domain kairos-ext:SecurityPolicy ;
-    rdfs:range kairos-ext:EntitlementTable .
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): link a GrantTable with grantTable. A policy that still uses it fails with security.retired-term."@en ;
+    rdfs:range xsd:string .
 
 kairos-ext:securityProtectedTable a owl:AnnotationProperty ;
     rdfs:label "security protected table"@en ;
@@ -1125,74 +1141,129 @@ kairos-ext:securityNotRequired a owl:AnnotationProperty ;
 
 kairos-ext:entitlementSchema a owl:AnnotationProperty ;
     rdfs:label "entitlement schema"@en ;
-    rdfs:comment "Warehouse schema of the entitlement table, in the same OneLake item as Gold."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): use grantSchema on a GrantTable. A policy that still uses it fails with security.retired-term."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementTableName a owl:AnnotationProperty ;
     rdfs:label "entitlement table name"@en ;
-    rdfs:comment "Warehouse table name of the entitlement table."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): use grantTableName on a GrantTable. A policy that still uses it fails with security.retired-term."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementUserColumn a owl:AnnotationProperty ;
     rdfs:label "entitlement user column"@en ;
-    rdfs:comment "Column holding the user identity the identity expression is compared with."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): use grantUserColumn on a GrantTable. A policy that still uses it fails with security.retired-term."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementKeyColumn a owl:AnnotationProperty ;
     rdfs:label "entitlement key column"@en ;
-    rdfs:comment "Column holding the allowed key value (or the wildcard)."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): use grantColumn on a grantDimension. A policy that still uses it fails with security.retired-term."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementKeyType a owl:AnnotationProperty ;
     rdfs:label "entitlement key type"@en ;
-    rdfs:comment "Data type of the key column: string (default) or integer. Must match every target column."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): use grantColumnType on a grantDimension. A policy that still uses it fails with security.retired-term."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:entitlementTarget a owl:AnnotationProperty ;
     rdfs:label "entitlement target"@en ;
-    rdfs:comment "Where the entitlement table filters; may repeat for several target tables."@en ;
-    rdfs:domain kairos-ext:EntitlementTable ;
-    rdfs:range kairos-ext:EntitlementTarget .
+    owl:deprecated true ;
+    rdfs:comment "Retired (DD-265): write targetColumn on the grantDimension, or one grantTarget per Gold table. A policy that still uses it fails with security.retired-term."@en ;
+    rdfs:range xsd:string .
 
 kairos-ext:targetColumn a owl:AnnotationProperty ;
     rdfs:label "target column"@en ;
-    rdfs:comment "A \"Table.column\" business-key column the entitlement key is matched against. Several values on one table are ORed. Never a generated surrogate key."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:comment "A \"Table.column\" business-key column a grant dimension's value is matched against. Several values on one table are ORed. Never a generated surrogate key. Used on a GrantDimension, or on a GrantTarget when the grant table filters several Gold tables."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupTable a owl:AnnotationProperty ;
     rdfs:label "lookup table"@en ;
-    rdfs:comment "A Gold table (role bridge or link) the filter reads to reach the target column, for a role with several values per row or a key one hop away."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:comment "A Gold table (role bridge or link) the filter reads to reach the target column, for a role with several values per row or a key one hop away. Only in a grant table with one dimension (a list); refused beside other dimensions (security.grant-lookup-with-other-dimensions)."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupKeyColumn a owl:AnnotationProperty ;
     rdfs:label "lookup key column"@en ;
-    rdfs:comment "Lookup-table column matched against the entitlement key."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:comment "Lookup-table column matched against the granted value."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupReturnColumn a owl:AnnotationProperty ;
     rdfs:label "lookup return column"@en ;
     rdfs:comment "Lookup-table column whose values are matched against the target column. With several target columns, a row matching any of them is visible."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupConditionColumn a owl:AnnotationProperty ;
     rdfs:label "lookup condition column"@en ;
     rdfs:comment "Optional lookup-table column restricting the lookup, such as a party role code."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupConditionValue a owl:AnnotationProperty ;
     rdfs:label "lookup condition value"@en ;
     rdfs:comment "A value the lookup condition column must hold; may repeat (ORed)."@en ;
-    rdfs:domain kairos-ext:EntitlementTarget ;
+    rdfs:range xsd:string .
+
+# Grant tables (DD-265): one row per grant, one column per dimension.
+
+kairos-ext:grantTable a owl:AnnotationProperty ;
+    rdfs:label "grant table"@en ;
+    rdfs:comment "Links a security policy to a grant table. A user must pass every linked table (AND); no grant means no access."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range kairos-ext:GrantTable .
+
+kairos-ext:grantWildcard a owl:AnnotationProperty ;
+    rdfs:label "grant wildcard"@en ;
+    rdfs:comment "The value meaning 'any value' in a grant dimension. On a SecurityPolicy it applies to every text dimension and defaults to \"*\". On a grantDimension it overrides the policy's, and is the only wildcard an integer dimension can have: an integer literal such as -1, which it must declare (security.grant-wildcard-missing)."@en ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantSchema a owl:AnnotationProperty ;
+    rdfs:label "grant schema"@en ;
+    rdfs:comment "Warehouse schema of the grant table, in the same OneLake item as Gold."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantTableName a owl:AnnotationProperty ;
+    rdfs:label "grant table name"@en ;
+    rdfs:comment "Warehouse table name of the grant table."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantUserColumn a owl:AnnotationProperty ;
+    rdfs:label "grant user column"@en ;
+    rdfs:comment "Column holding the user identity the identity expression is compared with."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantIdColumn a owl:AnnotationProperty ;
+    rdfs:label "grant id column"@en ;
+    rdfs:comment "Optional column identifying a grant among a user's grants. Used only by the generated source test for duplicates; without it the whole row must be unique. Not carried into the semantic model."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantDimension a owl:AnnotationProperty ;
+    rdfs:label "grant dimension"@en ;
+    rdfs:comment "One dimension column of a grant table and what it is matched with. A grant matches a row when every dimension matches (AND); a user's grants add up (OR)."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range kairos-ext:GrantDimension .
+
+kairos-ext:grantTarget a owl:AnnotationProperty ;
+    rdfs:label "grant target"@en ;
+    rdfs:comment "One per Gold table, when a grant table filters several: the columns of that table this dimension is matched with. Every dimension of the grant table then has a grantTarget on each of those tables, and no targetColumn of its own."@en ;
+    rdfs:domain kairos-ext:GrantDimension ;
+    rdfs:range kairos-ext:GrantTarget .
+
+kairos-ext:grantColumn a owl:AnnotationProperty ;
+    rdfs:label "grant column"@en ;
+    rdfs:comment "The grant table column holding this dimension's value (or the wildcard)."@en ;
+    rdfs:domain kairos-ext:GrantDimension ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantColumnType a owl:AnnotationProperty ;
+    rdfs:label "grant column type"@en ;
+    rdfs:comment "Data type of the grant column: string (default) or integer. Must match every target column."@en ;
+    rdfs:domain kairos-ext:GrantDimension ;
     rdfs:range xsd:string .
 
 # Reusable data-quality policy

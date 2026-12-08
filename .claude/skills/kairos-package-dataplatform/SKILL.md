@@ -73,12 +73,12 @@ Treat the ontology hub as the producer and the dataplatform as the runtime consu
   authoring (a measure, a `goldHideColumn`, a `bpaIgnoreRule` with its reason), never into the
   deployed model.
 - **Row-level security ships in the model (DD-263).** Never add or edit a role in the
-  workspace: the deploy replaces the definition. The model reads the entitlement tables the
+  workspace: the deploy replaces the definition. The model reads the grant tables the
   hub's security policy names (`<product>-gold-product.json`, `security` block) from the
   same OneLake item as Gold, under a schema with the same name in every environment; load
   them before the first deploy, or the refresh fails. Bind the hub's
-  `<product>_entitlements` source in `models/_sources.yml` (with `overrides:`) and run
-  `validate-source-bindings`; CICD.md "Entitlement tables" has the steps. Assign role members
+  `<product>_grants` source in `models/_sources.yml` (with `overrides:`) and run
+  `validate-source-bindings`; CICD.md "Grant tables" has the steps. Assign role members
   in the workspace
   after deploy, and test each persona as a Viewer and through any embedding portal.
 - The dataplatform-side TMDL sanitizer is gone. The hub emits `///` doc comments deliberately:

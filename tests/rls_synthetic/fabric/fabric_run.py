@@ -13,7 +13,7 @@ phase does. Phases, in order::
     python -m tests.rls_synthetic.fabric.fabric_run personas    # the comparison
 
 There are no test users: the persona under test gets the runner's identity in the
-entitlement tables, every other persona keeps its synthetic one, and the model is queried
+grant tables, every other persona keeps its synthetic one, and the model is queried
 over XMLA in the ``Reader`` role. The result is compared with the committed
 ``tests/rls_synthetic/expected/<persona>.json``.
 """
@@ -38,7 +38,7 @@ from pathlib import Path
 import yaml
 
 from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
-    entitlement_sources_path,
+    grant_sources_path,
 )
 from tests.rls_synthetic import generate, rls_hub
 
@@ -141,11 +141,11 @@ def compare(expected: dict, actual: dict) -> list[str]:
             problems.append(f"LEAK {table}: {leaked[:10]} ({len(leaked)})")
         if blocked:
             problems.append(f"OVER-BLOCKED {table}: {blocked[:10]} ({len(blocked)})")
-    for table, rows in expected["entitlements"].items():
+    for table, rows in expected["grants"].items():
         want = sorted([user.casefold(), key.casefold()] for user, key in rows)
-        if actual["entitlements"][table] != want:
+        if actual["grants"][table] != want:
             problems.append(
-                f"ENTITLEMENT {table}: shown {actual['entitlements'][table]} want {want}"
+                f"GRANTS {table}: shown {actual['grants'][table]} want {want}"
             )
     return problems
 
@@ -251,11 +251,17 @@ def _cli(config: Config, *args: str) -> None:
     )
 
 
-def prepare(config: Config) -> None:
-    """Copy the hub, bind it to the workspace, emit dbt and TMDL, configure the dbt project."""
+def prepare(config: Config, policy: str | None = None) -> None:
+    """Copy the hub, bind it to the workspace, emit dbt and TMDL, configure the dbt project.
+
+    *policy*, when given, replaces the hub's ``model/security/sales.ttl``: the grant-table
+    run (``grants_run``) deploys the same hub under another policy.
+    """
     if config.workdir.exists():
         shutil.rmtree(config.workdir)
     shutil.copytree(rls_hub.HUB, config.hub)
+    if policy is not None:
+        (config.hub / "model" / "security" / "sales.ttl").write_text(policy, encoding="utf-8")
     settings_path = config.hub / "kairos.yaml"
     settings = yaml.safe_load(settings_path.read_text(encoding="utf-8"))
     settings["gold"]["direct_lake_connection"]["environments"]["DEV"] = {
@@ -269,11 +275,11 @@ def prepare(config: Config) -> None:
     project = config.dbt_project
     macro = REPO / "src/kairos_ontology/scaffold/dataplatform/macros/generate_schema_name.sql"
     shutil.copy(macro, project / "macros" / macro.name)
-    # Bronze and entitlement tables both live in the warehouse here; a dataplatform binds
+    # Bronze and grant tables both live in the warehouse here; a dataplatform binds
     # them in its _sources.yml with `overrides:` instead.
     for relative, schema in (
         ("models/silver/_erp__sources.yml", "erp"),
-        (entitlement_sources_path(rls_hub.PRODUCT), "permissions"),
+        (grant_sources_path(rls_hub.PRODUCT), "permissions"),
     ):
         path = project / relative
         sources = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -302,7 +308,7 @@ def prepare(config: Config) -> None:
 
 
 def load(config: Config) -> None:
-    """Bronze source tables and the entitlement tables, in the warehouse."""
+    """Bronze source tables and the grant tables, in the warehouse."""
     rows = rls_hub.product_rows()
     with sql(config) as conn:
         cur = conn.cursor()
@@ -359,7 +365,7 @@ def load(config: Config) -> None:
 def load_permissions(config: Config, grants: dict[str, list[tuple[str, str]]]) -> None:
     with sql(config) as conn:
         cur = conn.cursor()
-        for name, key in rls_hub.ENTITLEMENT_KEYS.items():
+        for name, key in rls_hub.GRANT_KEYS.items():
             _fill(
                 cur,
                 "permissions",
@@ -495,10 +501,10 @@ _QUERIES = {
 }
 
 
-def _entitlements(session: Xmla) -> dict[str, list[list[str]]]:
+def _granted(session: Xmla) -> dict[str, list[list[str]]]:
     out = {}
-    for name, key in rls_hub.ENTITLEMENT_KEYS.items():
-        table = f"entitlement_{name}"
+    for name, key in rls_hub.GRANT_KEYS.items():
+        table = f"grant_{name}"
         rows = session.run(
             f'EVALUATE SELECTCOLUMNS({table}, "u", {table}[user_reference], "k", {table}[{key}])'
         )
@@ -513,17 +519,17 @@ def _sync(config: Config, grants: dict[str, list[tuple[str, str]]], tries: int =
     refresh right after the load can frame the previous persona's grants.
     """
     want = {
-        f"entitlement_{name}": sorted(
+        f"grant_{name}": sorted(
             [user.casefold(), key.casefold()] for user, key in grants.get(name, [])
         )
-        for name in rls_hub.ENTITLEMENT_KEYS
+        for name in rls_hub.GRANT_KEYS
     }
     for attempt in range(tries):
         time.sleep(10)
         refresh(config)
         admin = Xmla(config, "-")
         try:
-            if _entitlements(admin) == want:
+            if _granted(admin) == want:
                 print(f"     in sync after {attempt + 1} refresh(es)")
                 return
         finally:
@@ -564,7 +570,7 @@ def personas(config: Config, only: str = "", oid: str = "real") -> int:
                         table: sorted((row["[k]"] or "") for row in session.run(dax))
                         for table, dax in _QUERIES.items()
                     },
-                    "entitlements": _entitlements(session),
+                    "grants": _granted(session),
                 }
                 who = session.run('EVALUATE ROW("upn", USERPRINCIPALNAME(), "oid", USEROBJECTID())')
             finally:

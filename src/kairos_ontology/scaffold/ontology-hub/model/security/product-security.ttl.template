@@ -1,4 +1,4 @@
-# Row-level security policy for one Gold product (DD-263)
+# Row-level security policy for one Gold product (DD-263, DD-265)
 #
 # Optional. Save as model/security/<product>.ttl. Every .ttl in model/security/ is read as
 # one graph, and security is read from nowhere else: a security term in a domain's
@@ -11,8 +11,16 @@
 # a hub that enables it is waived in kairos.yaml, never here:
 #     gold.products[].security: {required: false, reason: "..."}
 #
-# Who is entitled to what is NOT authored here: the dataplatform loads the entitlement
-# tables and the workspace admin assigns members to the role.
+# Who is granted what is NOT authored here: the dataplatform loads the grant tables and the
+# workspace admin assigns members to the role.
+#
+# The model, in three rules:
+#   1. A grant table has one row per grant and one column per dimension. Inside a row every
+#      column must match (AND).
+#   2. A user's rows add up (OR). Several grant tables on one policy are ANDed.
+#   3. "*" means any value. A blank means nothing.
+# Put dimensions that go together (this company with that mode) in ONE grant table. A grant
+# table with one dimension is a plain list of values per user.
 # Guide: docs/toolkit/how-to/secure-a-gold-product.md
 
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
@@ -22,9 +30,9 @@
 #     kairos-ext:securesProduct "sales" ;               # required: the Gold product's name
 #     kairos-ext:identityExpression "objectId" ;        # upn | objectId | upnOrObjectId
 #     kairos-ext:rolePolicy "Reader" ;                  # optional; one role, default Reader
-#     kairos-ext:entitlementWildcard "*" ;              # optional; text keys, default "*"
-#     # AND across entitlement tables: a user needs a grant in every one.
-#     kairos-ext:entitlementTable sec:CustomerPermissions , sec:CountryPermissions ;
+#     kairos-ext:grantWildcard "*" ;                    # optional; text dimensions, default "*"
+#     # AND between grant tables: a row must pass every one.
+#     kairos-ext:grantTable sec:StaffGrants , sec:CountryList ;
 #     # A fact no access rule is about is exempt from coverage, with the owner's reason:
 #     kairos-ext:securityPublicTable "fact_exchange_rate: published daily rates, no customer data" ;
 #     # Optional labels, carried into the product report:
@@ -32,38 +40,50 @@
 #     kairos-ext:negativeSecurityTest "unauthorized-reader-sees-no-other-rows" ;
 #     kairos-ext:securityTestEvidence "security-run:sales-access-v1" .
 #
-# # Entitlement tables are resources: another product's policy can link the same one.
-# # OR across the columns of one target: either column matching the grant shows the row.
-# # Targets are business keys (Table.column), never surrogate keys.
-# sec:CustomerPermissions a kairos-ext:EntitlementTable ;
-#     kairos-ext:entitlementSchema "permissions" ;
-#     kairos-ext:entitlementTableName "CustomerPermissions" ;
-#     kairos-ext:entitlementUserColumn "user_reference" ;
-#     kairos-ext:entitlementKeyColumn "customer_reference" ;
-#     kairos-ext:entitlementKeyType "string" ;          # optional; string | integer
-#     kairos-ext:entitlementTarget [
-#         kairos-ext:targetColumn "MyFact.client_code" , "MyFact.controlling_customer_code" ] .
+# # Several dimensions: values that go together. One row per grant.
+# # Every dimension is a column of the SAME Gold table; no lookup here.
+# # OR across the columns of one dimension: either column matching is enough.
+# # Columns are business keys (Table.column), never surrogate keys.
+# sec:StaffGrants a kairos-ext:GrantTable ;
+#     kairos-ext:grantSchema "permissions" ;
+#     kairos-ext:grantTableName "StaffGrants" ;
+#     kairos-ext:grantUserColumn "user_reference" ;
+#     kairos-ext:grantIdColumn "grant_id" ;             # optional; for the duplicate test
+#     kairos-ext:grantDimension
+#         [ kairos-ext:grantColumn "company_reference" ;
+#           kairos-ext:targetColumn "MyJob.company_code" ] ,
+#         [ kairos-ext:grantColumn "customer_reference" ;
+#           kairos-ext:targetColumn "MyJob.client_code" , "MyJob.controlling_customer_code" ] .
 #
-# # An integer key has no default wildcard; give the table its own integer one.
-# sec:CountryPermissions a kairos-ext:EntitlementTable ;
-#     kairos-ext:entitlementSchema "permissions" ;
-#     kairos-ext:entitlementTableName "CountryPermissions" ;
-#     kairos-ext:entitlementUserColumn "user_reference" ;
-#     kairos-ext:entitlementKeyColumn "country_id" ;
-#     kairos-ext:entitlementKeyType "integer" ;
-#     kairos-ext:entitlementWildcard "-1" ;
-#     kairos-ext:entitlementTarget [ kairos-ext:targetColumn "MyCountry.country_id" ] .
+# # One dimension: a list of values per user. Grant tables are resources: another product's
+# # policy can link the same one.
+# sec:CountryList a kairos-ext:GrantTable ;
+#     kairos-ext:grantSchema "permissions" ;
+#     kairos-ext:grantTableName "CountryPermissions" ;
+#     kairos-ext:grantUserColumn "user_reference" ;
+#     kairos-ext:grantDimension
+#         [ kairos-ext:grantColumn "country_id" ;
+#           kairos-ext:grantColumnType "integer" ;      # optional; string | integer
+#           kairos-ext:grantWildcard "-1" ;             # an integer dimension has no default
+#           kairos-ext:targetColumn "MyCountry.country_id" ] .
 #
-# # A multi-valued role: look the granted key up in a bridge, filtered on the role.
-# sec:ConsigneePermissions a kairos-ext:EntitlementTable ;
-#     kairos-ext:entitlementSchema "permissions" ;
-#     kairos-ext:entitlementTableName "ConsigneePermissions" ;
-#     kairos-ext:entitlementUserColumn "user_reference" ;
-#     kairos-ext:entitlementKeyColumn "party_reference" ;
-#     kairos-ext:entitlementTarget [
-#         kairos-ext:targetColumn "MyFact.job_key" ;
-#         kairos-ext:lookupTable "MyBridge" ;
-#         kairos-ext:lookupKeyColumn "party_code" ;
-#         kairos-ext:lookupReturnColumn "job_key" ;
-#         kairos-ext:lookupConditionColumn "role_code" ;
-#         kairos-ext:lookupConditionValue "CONSIGNEE" ] .
+# # A multi-valued role: a list may look the granted value up in a bridge, filtered on the
+# # role. A lookup is only allowed in a grant table with one dimension.
+# sec:ConsigneeList a kairos-ext:GrantTable ;
+#     kairos-ext:grantSchema "permissions" ;
+#     kairos-ext:grantTableName "ConsigneePermissions" ;
+#     kairos-ext:grantUserColumn "user_reference" ;
+#     kairos-ext:grantDimension
+#         [ kairos-ext:grantColumn "party_reference" ;
+#           kairos-ext:targetColumn "MyFact.job_key" ;
+#           kairos-ext:lookupTable "MyBridge" ;
+#           kairos-ext:lookupKeyColumn "party_code" ;
+#           kairos-ext:lookupReturnColumn "job_key" ;
+#           kairos-ext:lookupConditionColumn "role_code" ;
+#           kairos-ext:lookupConditionValue "CONSIGNEE" ] .
+#
+# # A second Gold table that repeats the same columns and is not related to the first: one
+# # grantTarget per table on every dimension, instead of targetColumn on the dimension.
+# #     [ kairos-ext:grantColumn "company_reference" ;
+# #       kairos-ext:grantTarget [ kairos-ext:targetColumn "MyJob.company_code" ] ,
+# #                              [ kairos-ext:targetColumn "MyClaim.job_company_code" ] ]

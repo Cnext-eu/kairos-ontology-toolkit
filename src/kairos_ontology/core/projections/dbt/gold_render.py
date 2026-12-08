@@ -800,7 +800,7 @@ def _model_tmdl(spec: DimensionalGoldSpec, physical: GoldPhysicalPlan) -> str:
             # #1113: parameters and authored calculation groups are tables too.
             *(f"ref table {_tmdl_name(item.table_name)}" for item in spec.parameters),
             *(f"ref table {_tmdl_name(item.display_name)}" for item in spec.calculation_groups),
-            # DD-263: hidden entitlement tables and security lookup copies.
+            # DD-263: hidden grant tables and security lookup copies.
             *(f"ref table {name}" for name in security_table_names(spec)),
             *(
                 (f"ref expression '{_DIRECT_LAKE_EXPRESSION_NAME}'",)

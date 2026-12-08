@@ -72,6 +72,17 @@ four placeholder terms are refused with `security.retired-term` and marked `owl:
 the vocabulary. Object-level security goes with them; a column that must stay out of Power BI
 is excluded from Gold (`goldExcludeColumn`, DD-217) or published in a separate product.
 
+*Superseded 2026-12-08 (#1194).* Point 3 and the semantics below describe **entitlement
+tables**, which
+[DD-265](dd-265-row-level-security-is-generated-from-grant-tables-or-across-grants-and-inside-one.md)
+replaced with **grant tables**: one row per grant, OR across a user's grants and AND inside
+one. An entitlement table is a grant table with one dimension and keeps its set-based filter
+and its lookups; the vocabulary, the dbt source name, the hidden table names and the
+`entitlement-*` diagnostic codes changed, and a blank key no longer matches a blank column.
+The rest of this decision (the optional module, one policy per product in `model/security/`,
+one role, hidden and filtered tables, the coverage proof, public tables) stands, reading
+"grant table" for "entitlement table".
+
 **3. Entitlement tables, declared as structured resources.** A `SecurityPolicy` names an
 `identityExpression` (`upn`, `objectId`, `upnOrObjectId`), an optional `entitlementWildcard`
 (default `"*"`), one or more `EntitlementTable`s, and optionally its one role (`rolePolicy`,

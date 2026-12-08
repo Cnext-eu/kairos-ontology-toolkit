@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Shared hub and policy builders for the DD-263 security tests.
+"""Shared hub and policy builders for the security tests (DD-263, DD-265).
 
 Security is authored per Gold product in ``model/security/*.ttl`` (DD-263). Two small
 bases, each mutated per test:
@@ -22,7 +22,12 @@ from pathlib import Path
 
 import yaml
 
-from kairos_ontology.core.projections.dbt.gold_specs import GoldTableSpec
+from kairos_ontology.core.projections.dbt.gold_specs import (
+    GoldGrantDimensionSpec,
+    GoldGrantTableSpec,
+    GoldGrantTargetSpec,
+    GoldTableSpec,
+)
 from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole
 from tests.test_gold_projector import _DIRECT_LAKE_HUB_ROOT, _generate, _gold_text, _write_gold
 
@@ -47,13 +52,13 @@ def policy_block(
     tables: tuple[str, ...] = ("CountryPermissions",),
     extra: str = "",
 ) -> str:
-    """A dynamic ``acme:ClientSecurity`` policy over the named entitlement tables."""
+    """A dynamic ``acme:ClientSecurity`` policy over the named grant tables."""
     linked = " , ".join(f"acme:{name}" for name in tables)
     return f"""acme:ClientSecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:securesProduct "client" ;
     kairos-ext:rolePolicy "ClientReader" ;
     kairos-ext:identityExpression "{identity}" ;
-{extra}    kairos-ext:entitlementTable {linked} ;
+{extra}    kairos-ext:grantTable {linked} ;
     kairos-ext:positiveSecurityTest "authorized-client-reader" ;
     kairos-ext:negativeSecurityTest "unauthorized-client-reader" ;
     kairos-ext:securityTestEvidence "security-run:client-access-v1" ;
@@ -61,15 +66,17 @@ def policy_block(
 """
 
 
-def entitlement_ttl(name: str, key: str, target: str, *, extra: str = "") -> str:
-    """One ``acme:<name>`` entitlement table in schema ``permissions``."""
+def grant_list_ttl(name: str, key: str, target: str, *, extra: str = "") -> str:
+    """One ``acme:<name>`` grant table in schema ``permissions`` with one dimension: a
+    list of values per user. *extra* is written inside the dimension."""
     return f"""
-acme:{name} a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "{name}" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "{key}" ;
-{extra}    kairos-ext:entitlementTarget [ {target} ] .
+acme:{name} a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "{name}" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension [
+        kairos-ext:grantColumn "{key}" ;
+{extra}        {target} ] .
 """
 
 
@@ -115,7 +122,7 @@ def client_policy(
     target: str = 'kairos-ext:targetColumn "Client.country"',
 ) -> Path:
     """The acme ``client`` product with one policy on ``CountryPermissions``."""
-    block = policy_block(identity=identity, extra=extra) + entitlement_ttl(
+    block = policy_block(identity=identity, extra=extra) + grant_list_ttl(
         "CountryPermissions", "country_reference", target, extra=table_extra
     )
     return write_client(tmp_path, with_policy(block))
@@ -156,15 +163,16 @@ party:PartySecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:failClosed true .
 """
 
-PARTY_ENTITLEMENT = """
-party:PartySecurity kairos-ext:entitlementTable party:CustomerPermissions .
+PARTY_GRANTS = """
+party:PartySecurity kairos-ext:grantTable party:CustomerPermissions .
 
-party:CustomerPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "CustomerPermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "customer_reference" ;
-    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "{target}" ] .
+party:CustomerPermissions a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "CustomerPermissions" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension [
+        kairos-ext:grantColumn "customer_reference" ;
+        kairos-ext:targetColumn "{target}" ] .
 """
 
 
@@ -183,7 +191,7 @@ def party_hub(
 ) -> Path:
     """A ``v5-hub`` copy at ``tmp_path/hub`` with a ``party`` Gold product.
 
-    *security*: ``None`` (no policy), ``"overlay"`` (a policy without entitlement table,
+    *security*: ``None`` (no policy), ``"overlay"`` (a policy without a grant table,
     which fails closed) or ``"entitled"`` (the policy plus ``CustomerPermissions`` on
     *target*), written to ``model/security/party.ttl``. *gold* is merged into
     ``kairos.yaml``'s ``gold`` section.
@@ -200,7 +208,7 @@ def party_hub(
     if security is not None:
         policy = PARTY_SECURITY.format(identity=identity)
         if security == "entitled":
-            policy += PARTY_ENTITLEMENT.format(target=target)
+            policy += PARTY_GRANTS.format(target=target)
         party_security_file(hub).parent.mkdir(parents=True, exist_ok=True)
         party_security_file(hub).write_text(policy, encoding="utf-8")
     if gold:
@@ -225,4 +233,41 @@ def table_spec(name: str, role: GoldTableRole) -> GoldTableSpec:
         source_version="1.0.0",
         columns=(),
         primary_key=f"{name}_sk",
+    )
+
+
+def grant_list_spec(
+    name: str,
+    *targets: GoldGrantTargetSpec | tuple[str, tuple[str, ...]],
+    tmdl_type: str = "string",
+    wildcard: str = "*",
+    column: str = "key_reference",
+) -> GoldGrantTableSpec:
+    """A shaped grant table with one dimension (a list), for graph-level unit tests.
+
+    Each target is a :class:`GoldGrantTargetSpec`, or ``(table, columns)`` for a direct one.
+    """
+    shaped = tuple(
+        sorted(
+            (
+                item
+                if isinstance(item, GoldGrantTargetSpec)
+                else GoldGrantTargetSpec(table_name=item[0], columns=item[1])
+                for item in targets
+            ),
+            key=lambda item: item.table_name,
+        )
+    )
+    return GoldGrantTableSpec(
+        model_name=f"grant_{name}",
+        schema="permissions",
+        table_name=name,
+        user_column="user_reference",
+        grant_id_column="",
+        target_tables=tuple(item.table_name for item in shaped),
+        dimensions=(
+            GoldGrantDimensionSpec(
+                column=column, tmdl_type=tmdl_type, wildcard=wildcard, targets=shaped
+            ),
+        ),
     )

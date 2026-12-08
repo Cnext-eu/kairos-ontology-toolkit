@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""DD-263: dynamic row-level security generated from entitlement tables."""
+"""DD-263, DD-265: dynamic row-level security generated from grant tables."""
 
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from tests.rls_synthetic.fixtures import (
     TABLES,
     client_policy,
     client_security_file,
-    entitlement_ttl,
+    grant_list_spec,
+    grant_list_ttl,
     generate_client,
     party_hub,
     party_security_file,
@@ -36,7 +37,7 @@ def _emit(tmp_path: Path, **kwargs: str) -> dict[str, str]:
     return generate_client(client_policy(tmp_path, **kwargs))
 
 
-def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: Path):
+def test_dynamic_policy_filters_the_target_and_the_grant_table(tmp_path: Path):
     artifacts = _emit(tmp_path)
     roles = artifacts[_ROLES]
     assert "FALSE()" not in roles
@@ -44,41 +45,41 @@ def test_dynamic_policy_filters_the_target_and_the_entitlement_table(tmp_path: P
     assert 'annotation Kairos_IdentityExpression = "objectId"' in roles
     # The fact-side filter: wildcard OR the column, with the identity lookup.
     assert "\ttablePermission dim_client = ```" in roles
-    assert "VALUES ( 'entitlement_CountryPermissions'[country_reference] )" in roles
-    assert "'entitlement_CountryPermissions'[user_reference] = USEROBJECTID ()" in roles
+    assert "VALUES ( 'grant_CountryPermissions'[country_reference] )" in roles
+    assert "'grant_CountryPermissions'[user_reference] = USEROBJECTID ()" in roles
     assert '"*" IN __allowed_1' in roles
     assert "'dim_client'[country] IN __allowed_1" in roles
-    # Hidden is not secured: the entitlement table is filtered to the user's own rows.
+    # Hidden is not secured: the grant table is filtered to the user's own rows.
     assert (
-        "\ttablePermission entitlement_CountryPermissions = "
-        "'entitlement_CountryPermissions'[user_reference] = USEROBJECTID ()"
+        "\ttablePermission grant_CountryPermissions = "
+        "'grant_CountryPermissions'[user_reference] = USEROBJECTID ()"
     ) in roles
     # The retired placeholder's annotations are gone.
     assert "Kairos_EntitlementSource" not in roles
 
 
-def test_entitlement_table_is_hidden_direct_lake_without_relationships(tmp_path: Path):
+def test_grant_table_is_hidden_direct_lake_without_relationships(tmp_path: Path):
     artifacts = _emit(tmp_path)
-    table = artifacts[f"{_TABLES}/entitlement_CountryPermissions.tmdl"]
-    assert table.startswith("table entitlement_CountryPermissions\n\tisHidden\n")
+    table = artifacts[f"{_TABLES}/grant_CountryPermissions.tmdl"]
+    assert table.startswith("table grant_CountryPermissions\n\tisHidden\n")
     assert table.count("\t\tisHidden") == 2
     assert 'entityName: "CountryPermissions"' in table
     assert 'schemaName: "permissions"' in table
-    assert "partition entitlement_CountryPermissions = entity" in table
-    assert "ref table entitlement_CountryPermissions" in artifacts[_MODEL]
+    assert "partition grant_CountryPermissions = entity" in table
+    assert "ref table grant_CountryPermissions" in artifacts[_MODEL]
     assert (
-        "entitlement_CountryPermissions"
+        "grant_CountryPermissions"
         not in artifacts["client/Client.SemanticModel/definition/relationships.tmdl"]
     )
 
 
-def test_report_describes_the_entitlements(tmp_path: Path):
+def test_report_describes_the_grant_tables(tmp_path: Path):
     report = json.loads(_emit(tmp_path)[_REPORT])["security"]
     assert report["identity_expression"] == "objectId"
     assert report["filtered_tables"] == ["dim_client"]
-    assert report["entitlement_tables"][0]["targets"] == [
-        {"table": "dim_client", "columns": ["country"]}
-    ]
+    (grant,) = report["grant_tables"]
+    assert grant["filter"] == "list"
+    assert grant["dimensions"][0]["targets"] == [{"table": "dim_client", "columns": ["country"]}]
     for retired in ("entitlement_source", "identity_mapping", "filter_direction", "bindings"):
         assert retired not in report
     assert json.loads(_generate("client")[_REPORT])["security"] is None
@@ -106,7 +107,7 @@ def test_several_columns_on_one_table_are_ored(tmp_path: Path):
 
 
 def test_custom_wildcard(tmp_path: Path):
-    roles = _emit(tmp_path, extra='    kairos-ext:entitlementWildcard "ALL" ;\n')[_ROLES]
+    roles = _emit(tmp_path, extra='    kairos-ext:grantWildcard "ALL" ;\n')[_ROLES]
     assert '"ALL" IN __allowed_1' in roles
 
 
@@ -148,9 +149,8 @@ def test_a_lookup_with_several_target_columns_ors_them(tmp_path: Path):
     assert roles.count("VAR __reached_1 =") == 1
     assert "|| 'dim_client'[city] IN __reached_1" in roles
     assert "|| 'dim_client'[client_id] IN __reached_1" in roles
-    (target_report,) = json.loads(artifacts[_REPORT])["security"]["entitlement_tables"][0][
-        "targets"
-    ]
+    (grant,) = json.loads(artifacts[_REPORT])["security"]["grant_tables"]
+    (target_report,) = grant["dimensions"][0]["targets"]
     assert target_report["columns"] == ["city", "client_id"]
     assert target_report["lookup"]["return_column"] == "city"
 
@@ -198,11 +198,11 @@ def test_rendering_is_deterministic(tmp_path: Path):
             "security.invalid-lookup",
         ),
         (
-            {"table_extra": '    kairos-ext:entitlementKeyType "uuid" ;\n'},
-            "security.invalid-entitlement-table",
+            {"table_extra": '    kairos-ext:grantColumnType "uuid" ;\n'},
+            "security.invalid-grant-table",
         ),
         (
-            {"table_extra": '    kairos-ext:entitlementKeyType "integer" ;\n'},
+            {"table_extra": '    kairos-ext:grantColumnType "integer" ;\n'},
             "security.key-type-mismatch",
         ),
     ),
@@ -228,11 +228,11 @@ def test_missing_identity_expression_fails(tmp_path: Path):
         generate_client(gold)
 
 
-def test_policy_without_entitlement_table_is_refused(tmp_path: Path):
+def test_policy_without_grant_table_is_refused(tmp_path: Path):
     gold = _edit_security(
-        tmp_path, "    kairos-ext:entitlementTable acme:CountryPermissions ;\n"
+        tmp_path, "    kairos-ext:grantTable acme:CountryPermissions ;\n"
     )
-    with pytest.raises(ValueError, match="security.entitlement-table-missing"):
+    with pytest.raises(ValueError, match="security.grant-table-missing"):
         generate_client(gold)
 
 
@@ -370,7 +370,7 @@ def test_databricks_needs_the_security_deviation_for_a_policy(tmp_path: Path):
         _report,
     )
 
-    block = policy_block() + entitlement_ttl(
+    block = policy_block() + grant_list_ttl(
         "CountryPermissions", "country_reference", 'kairos-ext:targetColumn "Client.country"'
     )
     tmdl_only = _DATABRICKS_DEVIATIONS.split("acme:DatabricksSecurityDeviation")[0]
@@ -481,7 +481,7 @@ def test_emit_gold_writes_the_product_policy(tmp_path: Path, monkeypatch):
     definition = publish_root(hub) / "powerbi" / "party" / "Party.SemanticModel" / "definition"
     roles = (definition / "roles" / "security.tmdl").read_text(encoding="utf-8")
     assert "'dim_customer'[customer_id] IN __allowed_1" in roles
-    assert (definition / "tables" / "entitlement_CustomerPermissions.tmdl").is_file()
+    assert (definition / "tables" / "grant_CustomerPermissions.tmdl").is_file()
 
 
 def test_compile_check_fails_on_a_product_level_security_finding(tmp_path: Path, monkeypatch):
@@ -517,7 +517,7 @@ def test_protected_table_must_name_a_product_table(tmp_path: Path, monkeypatch):
     assert "security.unknown-protected-table" in result.output
 
 
-def test_protected_dimension_reached_by_its_entitlement_passes(tmp_path: Path, monkeypatch):
+def test_protected_dimension_reached_by_its_grant_table_passes(tmp_path: Path, monkeypatch):
     from click.testing import CliRunner
 
     from kairos_ontology.cli.main import cli
@@ -550,11 +550,11 @@ def _emitted_sources(hub: Path) -> dict[str, str]:
     folder = publish_root(hub) / "medallion" / "dbt" / "models" / "gold"
     return {
         path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8")
-        for path in folder.rglob("*entitlements__sources.yml")
+        for path in folder.rglob("*grants__sources.yml")
     }
 
 
-def test_compile_emit_declares_the_entitlement_tables_as_a_dbt_source(
+def test_compile_emit_declares_the_grant_tables_as_a_dbt_source(
     tmp_path: Path, monkeypatch
 ):
     import yaml
@@ -564,24 +564,30 @@ def test_compile_emit_declares_the_entitlement_tables_as_a_dbt_source(
     assert result.exit_code == 0, result.output
 
     sources = _emitted_sources(hub)
-    path = "security/_party_entitlements__sources.yml"
+    path = "security/_party_grants__sources.yml"
     assert list(sources) == [path], sorted(sources)
     text = sources[path]
     assert text.startswith("# Physical database/schema binding is defined in the dataplatform")
     (source,) = yaml.safe_load(text)["sources"]
-    assert source["name"] == "party_entitlements"
+    assert source["name"] == "party_grants"
     assert "schema" not in source  # logical only: the dataplatform binds it
     (table,) = source["tables"]
     assert table["name"] == "CustomerPermissions"
-    assert table["meta"]["kairos_entitlement_schema"] == "permissions"
+    assert table["meta"]["kairos_grant_schema"] == "permissions"
     assert [column["name"] for column in table["columns"]] == [
         "user_reference",
         "customer_reference",
     ]
-    assert all(column["tests"][0] == "not_null" for column in table["columns"])
+    user, key = table["columns"]
+    assert user["tests"] == ["not_null"]
+    # A blank value grants nothing and the filter ignores it, so it warns (DD-265).
+    assert key["tests"][:2] == [
+        {"not_null": {"config": {"severity": "warn"}}},
+        {"kairos_not_blank": {"config": {"severity": "warn"}}},
+    ]
 
 
-def test_no_entitlement_source_without_entitlement_tables(tmp_path: Path, monkeypatch):
+def test_no_grant_source_without_grant_tables(tmp_path: Path, monkeypatch):
     from kairos_ontology.core.hub_utils import publish_root
 
     hub = party_hub(tmp_path)
@@ -619,7 +625,7 @@ def test_the_source_follows_the_product_and_goes_with_its_policy(tmp_path: Path,
         encoding="utf-8",
     )
     assert _compile_emit(hub, monkeypatch).exit_code == 0
-    assert list(_emitted_sources(hub)) == ["security/_customers_entitlements__sources.yml"]
+    assert list(_emitted_sources(hub)) == ["security/_customers_grants__sources.yml"]
 
     policy.unlink()
     assert _compile_emit(hub, monkeypatch).exit_code == 0
@@ -639,18 +645,17 @@ def test_public_table_on_a_dimension_is_refused(tmp_path: Path):
         _emit(tmp_path, extra=extra)
 
 
-def test_entitlement_key_is_tested_against_the_dimension_it_filters(
+def test_a_granted_value_is_tested_against_the_dimension_it_filters(
     tmp_path: Path, monkeypatch
 ):
     import yaml
 
     hub = party_hub(tmp_path, security="entitled", target="Customer.customer_id")
     assert _compile_emit(hub, monkeypatch).exit_code == 0
-    text = _emitted_sources(hub)["security/_party_entitlements__sources.yml"]
+    text = _emitted_sources(hub)["security/_party_grants__sources.yml"]
     (table,) = yaml.safe_load(text)["sources"][0]["tables"]
     key = next(column for column in table["columns"] if column["name"] == "customer_reference")
-    assert key["tests"] == [
-        "not_null",
+    assert key["tests"][2:] == [
         {
             "relationships": {
                 "arguments": {"to": "ref('dim_customer')", "field": "customer_id"},
@@ -666,100 +671,72 @@ def test_entitlement_key_is_tested_against_the_dimension_it_filters(
     ]
 
 
-def test_key_relationships_skip_facts_lookups_and_or_targets():
-    from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
-        _key_relationships,
+def _dimension_tests(grant, tables=(), seen=None):
+    """The source tests of a list's one dimension, by test name."""
+    from kairos_ontology.core.projections.dbt.gold_security import security_sources
+
+    roles = {table.name: table.role for table in tables}
+    tests = security_sources._dimension_tests(
+        grant.dimensions[0], roles, set() if seen is None else seen
     )
+    return [test for test in tests if isinstance(test, dict)]
+
+
+def _named(tests, name):
+    return [test[name] for test in tests if name in test]
+
+
+def test_key_relationships_skip_facts_lookups_and_or_targets():
     from kairos_ontology.core.projections.dbt.gold_specs import (
-        GoldEntitlementLookupSpec,
-        GoldEntitlementTableSpec,
-        GoldEntitlementTargetSpec,
+        GoldGrantLookupSpec,
+        GoldGrantTargetSpec,
     )
     from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole
-
-    def entitlement(*targets, key_type="string", wildcard="*"):
-        return GoldEntitlementTableSpec(
-            "entitlement_X", "permissions", "X", "user_reference", "key", key_type, targets,
-            wildcard=wildcard,
-        )
 
     tables = (
         table_spec("fact_job", GoldTableRole.FACT),
         table_spec("dim_customer", GoldTableRole.DIMENSION),
     )
-    lookup = GoldEntitlementLookupSpec("dim_customer", "code", "code")
-    assert (
-        _key_relationships(entitlement(GoldEntitlementTargetSpec("fact_job", ("c",))), tables)
-        == []
-    )
-    assert (
-        _key_relationships(
-            entitlement(GoldEntitlementTargetSpec("dim_customer", ("a", "b"))), tables
-        )
-        == []
-    )
-    assert (
-        _key_relationships(
-            entitlement(GoldEntitlementTargetSpec("dim_customer", ("code",), lookup)), tables
-        )
-        == []
-    )
-    (integer,) = _key_relationships(
-        entitlement(
-            GoldEntitlementTargetSpec("dim_customer", ("code",)), key_type="int64", wildcard=""
-        ),
-        tables,
-    )
-    assert integer["relationships"]["config"] == {"severity": "warn"}  # no integer wildcard
-    (minus_one,) = _key_relationships(
-        entitlement(
-            GoldEntitlementTargetSpec("dim_customer", ("code",)), key_type="int64", wildcard="-1"
-        ),
-        tables,
-    )
-    assert minus_one["relationships"]["config"] == {"severity": "warn", "where": "key <> -1"}
+    lookup = GoldGrantLookupSpec("dim_customer", "code", "code")
+
+    def relationships(*targets, **kwargs):
+        grant = grant_list_spec("X", *targets, column="key", **kwargs)
+        return _named(_dimension_tests(grant, tables), "relationships")
+
+    assert relationships(("fact_job", ("c",))) == []
+    assert relationships(("dim_customer", ("a", "b"))) == []
+    assert relationships(GoldGrantTargetSpec("dim_customer", ("code",), lookup)) == []
+    (integer,) = relationships(("dim_customer", ("code",)), tmdl_type="int64", wildcard="")
+    assert integer["config"] == {"severity": "warn"}  # no integer wildcard
+    (minus_one,) = relationships(("dim_customer", ("code",)), tmdl_type="int64", wildcard="-1")
+    assert minus_one["config"] == {"severity": "warn", "where": "key <> -1"}
 
 
-def _collision_columns(*entitlements) -> list[tuple[str, str]]:
-    from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
-        _case_collisions,
-    )
-
+def _collision_columns(*grants) -> list[tuple[str, str]]:
     seen: set[tuple[str, str]] = set()
     out = []
-    for item in entitlements:
-        for test in _case_collisions(item, seen):
-            arguments = test["kairos_case_collision"]["arguments"]
-            assert test["kairos_case_collision"]["config"] == {"severity": "warn"}
-            out.append((arguments["to"], arguments["field"]))
+    for grant in grants:
+        for test in _named(_dimension_tests(grant, seen=seen), "kairos_case_collision"):
+            assert test["config"] == {"severity": "warn"}
+            out.append((test["arguments"]["to"], test["arguments"]["field"]))
     return out
-
-
-def _entitlement(name, *targets, key_type="string"):
-    from kairos_ontology.core.projections.dbt.gold_specs import GoldEntitlementTableSpec
-
-    return GoldEntitlementTableSpec(
-        f"entitlement_{name}", "permissions", name, "user_reference", "key", key_type, targets
-    )
 
 
 def test_case_collision_covers_every_compared_column_once():
     """#1181: direct target columns (ORed ones too) and a lookup's key, each once."""
     from kairos_ontology.core.projections.dbt.gold_specs import (
-        GoldEntitlementLookupSpec,
-        GoldEntitlementTargetSpec,
+        GoldGrantLookupSpec,
+        GoldGrantTargetSpec,
     )
 
-    lookup = GoldEntitlementLookupSpec("dim_client", "city", "client_id", "client_type", ("SME",))
-    country = _entitlement(
+    lookup = GoldGrantLookupSpec("dim_client", "city", "client_id", "client_type", ("SME",))
+    country = grant_list_spec(
         "Country",
-        GoldEntitlementTargetSpec("dim_country", ("country_code",)),
-        GoldEntitlementTargetSpec("fact_job", ("origin", "destination")),
+        ("dim_country", ("country_code",)),
+        ("fact_job", ("origin", "destination")),
     )
-    city = _entitlement(
-        "City", GoldEntitlementTargetSpec("dim_client", ("client_id",), lookup)
-    )
-    again = _entitlement("Again", GoldEntitlementTargetSpec("dim_country", ("country_code",)))
+    city = grant_list_spec("City", GoldGrantTargetSpec("dim_client", ("client_id",), lookup))
+    again = grant_list_spec("Again", ("dim_country", ("country_code",)))
     assert _collision_columns(country, city, again) == [
         ("ref('dim_country')", "country_code"),
         ("ref('fact_job')", "origin"),
@@ -769,11 +746,7 @@ def test_case_collision_covers_every_compared_column_once():
 
 
 def test_case_collision_skips_integer_keys():
-    from kairos_ontology.core.projections.dbt.gold_specs import GoldEntitlementTargetSpec
-
-    integer = _entitlement(
-        "Branch", GoldEntitlementTargetSpec("dim_branch", ("branch_id",)), key_type="int64"
-    )
+    integer = grant_list_spec("Branch", ("dim_branch", ("branch_id",)), tmdl_type="int64")
     assert _collision_columns(integer) == []
 
 
@@ -860,8 +833,8 @@ def test_a_policy_for_an_unknown_product_fails_the_check(tmp_path: Path, monkeyp
     assert "'pary'" in result.output
 
 
-def test_two_policies_can_share_an_entitlement_table(tmp_path: Path, monkeypatch):
-    """Entitlement tables are resources: declared once, linked by IRI from each policy."""
+def test_two_policies_can_share_a_grant_table(tmp_path: Path, monkeypatch):
+    """Grant tables are resources: declared once, linked by IRI from each policy."""
     import yaml
     from click.testing import CliRunner
 
@@ -875,7 +848,7 @@ def test_two_policies_can_share_an_entitlement_table(tmp_path: Path, monkeypatch
         "party:ServiceSecurity a kairos-ext:SecurityPolicy ;\n"
         '    kairos-ext:securesProduct "service" ;\n'
         '    kairos-ext:identityExpression "upn" ;\n'
-        "    kairos-ext:entitlementTable party:CustomerPermissions .\n",
+        "    kairos-ext:grantTable party:CustomerPermissions .\n",
         encoding="utf-8",
     )
     config_path = hub / "kairos.yaml"
@@ -935,7 +908,7 @@ def test_emit_gold_lists_every_security_finding(tmp_path: Path, monkeypatch):
 def test_the_report_records_coverage_and_the_policy_file(tmp_path: Path):
     report = json.loads(_emit(tmp_path)[_REPORT])["security"]
     assert report["role"] == "ClientReader"
-    assert report["entitlement_tables"][0]["wildcard"] == "*"
+    assert report["grant_tables"][0]["dimensions"][0]["wildcard"] == "*"
     assert isinstance(report["coverage"], list)
 
 
@@ -950,11 +923,11 @@ def _load(tmp_path: Path, table_extra: str):
     (folder / "client.ttl").write_text(
         with_policy(
             policy_block()
-            + entitlement_ttl(
+            + grant_list_ttl(
                 "CountryPermissions",
                 "country_id",
                 'kairos-ext:targetColumn "Client.country_id"',
-                extra='    kairos-ext:entitlementKeyType "integer" ;\n' + table_extra,
+                extra='    kairos-ext:grantColumnType "integer" ;\n' + table_extra,
             )
         ),
         encoding="utf-8",
@@ -962,47 +935,40 @@ def _load(tmp_path: Path, table_extra: str):
     return load_product_security(folder)
 
 
-def test_an_integer_key_has_no_wildcard_unless_its_table_declares_one(tmp_path: Path):
+def test_an_integer_list_has_no_wildcard_unless_it_declares_one(tmp_path: Path):
     loaded = _load(tmp_path, "")
     assert loaded.findings == ()
-    (table,) = loaded.policies["client"].entitlement_tables
-    assert table.wildcard == ""
+    (table,) = loaded.policies["client"].grant_tables
+    assert table.dimensions[0].wildcard == ""
 
 
-def test_an_integer_key_takes_an_integer_table_wildcard(tmp_path: Path):
-    loaded = _load(tmp_path, '    kairos-ext:entitlementWildcard "-1" ;\n')
-    (table,) = loaded.policies["client"].entitlement_tables
-    assert table.wildcard == "-1"
+def test_an_integer_list_takes_an_integer_wildcard(tmp_path: Path):
+    loaded = _load(tmp_path, '    kairos-ext:grantWildcard "-1" ;\n')
+    (table,) = loaded.policies["client"].grant_tables
+    assert table.dimensions[0].wildcard == "-1"
 
 
 def test_a_text_wildcard_on_an_integer_key_is_refused(tmp_path: Path):
-    loaded = _load(tmp_path, '    kairos-ext:entitlementWildcard "ALL" ;\n')
+    loaded = _load(tmp_path, '    kairos-ext:grantWildcard "ALL" ;\n')
     assert [item.code for item in loaded.findings] == ["security.invalid-wildcard"]
     assert loaded.findings[0].source_path.endswith("client.ttl")
 
 
 def test_an_integer_wildcard_renders_unquoted():
     from kairos_ontology.core.projections.dbt.gold_security.security_render import table_filters
-    from kairos_ontology.core.projections.dbt.gold_specs import (
-        GoldEntitlementTableSpec,
-        GoldEntitlementTargetSpec,
-        GoldSecuritySpec,
-    )
+    from kairos_ontology.core.projections.dbt.gold_specs import GoldSecuritySpec
 
     def security(wildcard: str) -> GoldSecuritySpec:
         return GoldSecuritySpec(
             resource_uri="urn:test#S",
             identity_expression="upn",
-            entitlement_tables=(
-                GoldEntitlementTableSpec(
-                    "entitlement_CountryPermissions",
-                    "permissions",
+            grant_tables=(
+                grant_list_spec(
                     "CountryPermissions",
-                    "user_reference",
-                    "country_id",
-                    "int64",
-                    (GoldEntitlementTargetSpec("dim_country", ("country_id",)),),
+                    ("dim_country", ("country_id",)),
+                    tmdl_type="int64",
                     wildcard=wildcard,
+                    column="country_id",
                 ),
             ),
         )
@@ -1025,7 +991,7 @@ def test_policies_of_several_products_report_their_own_errors(tmp_path: Path):
         block = block.replace("acme:ClientSecurity", f"acme:Security_{product}")
         (folder / f"{product}.ttl").write_text(
             with_policy(block)
-            + entitlement_ttl(
+            + grant_list_ttl(
                 "CountryPermissions", "country_reference", 'kairos-ext:targetColumn "C.x"'
             ),
             encoding="utf-8",

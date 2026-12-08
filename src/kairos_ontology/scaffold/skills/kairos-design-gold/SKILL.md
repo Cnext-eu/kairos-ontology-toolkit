@@ -132,9 +132,9 @@ business semantics.
   row-level security controls which rows a user sees. Both column terms are fail-closed:
   a value naming no emitted column blocks the compile. There is no per-role column hiding
   (object-level security); exclude the column, or publish a separate product.
-- Generate row-level security only from a complete fail-closed policy with entitlement
-  tables (see "Row-level security" below). Who is entitled to what, and role membership,
-  remain downstream responsibilities.
+- Generate row-level security only from a complete fail-closed policy with grant tables
+  (see "Row-level security" below). Who is granted what, and role membership, remain
+  downstream responsibilities.
 - Keep platform-specific behavior inside supported Fabric/Databricks capability contracts.
 - Environment IDs belong to the dataplatform, not the hub (DD-255). Leave
   `gold.databricks_connection` (`directQuery` on `databricks`) and
@@ -176,44 +176,64 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
 - Name parameters and groups for the product, not for one report: every report on the product
   sees them (`semantic-model.parameter-belongs-to-the-product`).
 
-## Row-level security (DD-263)
+## Row-level security (DD-263, DD-265)
 
-Row-level security is generated from **entitlement tables** (per user, the business keys that
-user may see), never built by hand in the workspace: the deploy replaces the whole model and
+Row-level security is generated from **grant tables** (one row per grant, one column per
+dimension), never built by hand in the workspace: the deploy replaces the whole model and
 wipes a hand-built role. Read `row-level-security.md` beside this skill before authoring; the
 operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
 
+- The model: inside a grant every column must match (AND); a user's grants add up (OR); `*`
+  means any value and a blank means nothing; several grant tables on one policy are ANDed. A
+  grant table with one column is a plain list of values per user.
 - Ask the business first, and record it with `kairos-design-discovery`: which dimensions access
-  depends on, AND across dimensions, which columns one grant covers (OR), the wildcard, the
-  identity (`objectId` for an embedding portal, `upn`, `upnOrObjectId`), and what a user with no
-  grant sees (nothing).
+  depends on, **which of them go together** (company with mode) and which are independent,
+  which columns one dimension covers (OR), the wildcard, the identity (`objectId` for an
+  embedding portal, `upn`, `upnOrObjectId`), and what a user with no grant sees (nothing).
+- Dimensions that go together belong in **one** grant table. Two lists lose which value goes
+  with which: "road for company BE, rail for company US" as a company list and a mode list
+  also shows rail for BE. Dimensions that are independent can each be a list. Every
+  combination of a few lists is lists, not a grant table with thousands of rows.
 - Security belongs to a **Gold product**, not a domain. Author one policy per product in
   `model/security/<product>.ttl`, naming the product with `kairos-ext:securesProduct` (a
-  product in `gold.products`, or a domain standing alone). Template:
-  `model/security/product-security.ttl.template` in the toolkit scaffold. Entitlement tables
-  are resources several products' policies can link. That folder is the only place security
-  is read from: never write security in `<domain>-gold-ext.ttl`
-  (`security.policy-in-domain-extension`), never use the retired `securityPolicy`,
-  `securityNotRequired`, `entitlementSource`, `identityMapping`, `filterDirection` or
-  `securityBinding` (`security.retired-term`), and put waivers only in `kairos.yaml`.
+  product in `gold.products`, or a domain standing alone) and linking its tables with
+  `kairos-ext:grantTable`. Template: `model/security/product-security.ttl.template` in the
+  toolkit scaffold. Grant tables are resources several products' policies can link. That
+  folder is the only place security is read from: never write security in
+  `<domain>-gold-ext.ttl` (`security.policy-in-domain-extension`), and put waivers only in
+  `kairos.yaml`.
+- Retired, refused with `security.retired-term`: the entitlement-table terms of 5.36
+  (`EntitlementTable`, `entitlementTable`, `entitlementTarget`, `entitlementSchema`,
+  `entitlementTableName`, `entitlementUserColumn`, `entitlementKeyColumn`, `entitlementKeyType`,
+  `entitlementWildcard`); rewrite such a table as a `GrantTable` with one `grantDimension`.
+  Also `securityPolicy`, `securityNotRequired`, `entitlementSource`, `identityMapping`,
+  `filterDirection` and `securityBinding`.
 - One role per policy (`rolePolicy`, optional, default `Reader`): roles are unioned, so a
-  second one could never differ. Test labels, evidence and `failClosed` are optional. An
-  integer key gets a wildcard only from its own table (`entitlementWildcard "-1"`).
-- Target **role-specific business-key columns** (`Job.local_client_code`), never surrogate keys
-  (`security.surrogate-target`). A multi-valued role (several consignees) uses a lookup through
-  its bridge with a role condition. Never propose bidirectional security filtering on a role
+  second one could never differ. Test labels, evidence and `failClosed` are optional.
+- Match **role-specific business-key columns** (`Job.local_client_code`), never surrogate keys
+  (`security.surrogate-target`). Never propose bidirectional security filtering on a role
   bridge: it ORs the roles and leaks under the wildcard.
-- Every fact and bridge must be reached by every entitlement table through active one-to-many
-  relationships (`security.uncovered-table`). Dimensions are public unless listed in
-  `securityProtectedTable`. A fact no access rule is about (exchange rates) is declared
-  `securityPublicTable "<table>: <reason>"`; ask the data owner for the reason, never invent it.
-  Do not activate a relationship to a filtered table with
-  `USERELATIONSHIP`.
+- **The one-row rule.** A grant with several conditions is matched on one row of one Gold
+  table, so every dimension is a column of that table
+  (`security.grant-dimension-table-mismatch`). A lookup through a bridge (a multi-valued role
+  such as consignee) is allowed only in a grant table with one dimension; beside another
+  dimension it is refused (`security.grant-lookup-with-other-dimensions`). For a value on
+  another table, propose bringing it onto the target table in Gold. A one-dimension table of
+  its own is ANDed and no longer keeps that value with the others; say so when proposing it.
+- An integer dimension has a wildcard only when it declares one (`grantWildcard "-1"`), and
+  needs one in a grant table with several dimensions (`security.grant-wildcard-missing`).
+- Every fact and bridge must be reached by every grant table through active one-to-many
+  relationships (`security.uncovered-table`). A second table that repeats the same columns
+  and is not related (a claim with the job's company) takes one `grantTarget` per table on
+  every dimension. Dimensions are public unless listed in `securityProtectedTable`. A fact no
+  access rule is about (exchange rates) is declared `securityPublicTable "<table>: <reason>"`;
+  ask the data owner for the reason, never invent it. Do not activate a relationship to a
+  filtered table with `USERELATIONSHIP`.
 - Every `security.*` finding blocks `emit-gold`, and `compile --check` / `--emit` on the whole
   product; all findings are listed at once. An uncovered fact names the relationship that
   breaks the path; fix it in the file the diagnostic names.
-- Do not invent entitlement contents, users or role members. Do not read the warehouse's
-  entitlement rows; they may be personal data.
+- Do not invent grant contents, users or role members. Do not read the warehouse's grant
+  rows; they may be personal data.
 
 ## Best practice by design (DD-238, DD-240)
 

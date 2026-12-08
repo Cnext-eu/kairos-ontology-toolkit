@@ -709,35 +709,52 @@ kairos-ext:CalendarProfileShape a sh:NodeShape ;
         """ ;
     ] .
 
-# DD-263: a policy in model/security/ secures one Gold product and generates its row
-# filters from entitlement tables. Role, test labels, evidence and failClosed are
-# optional. The retired terms (entitlementSource, identityMapping, filterDirection,
-# securityBinding, securityPolicy, securityNotRequired) are refused by the normalizer.
+# DD-263, DD-265: a policy in model/security/ secures one Gold product and generates its
+# row filters from grant tables. Role, test labels, evidence and failClosed are optional.
+# The retired terms (the DD-113 placeholder terms, the domain links and the DD-263
+# entitlement-table terms) are refused by the normalizer.
 kairos-ext:SecurityPolicyShape a sh:NodeShape ;
     sh:targetClass kairos-ext:SecurityPolicy ;
     sh:property [ sh:path kairos-ext:securesProduct ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:rolePolicy ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:identityExpression ; sh:minCount 1 ; sh:maxCount 1 ;
                   sh:in ( "upn" "objectId" "upnOrObjectId" ) ] ;
-    sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementTable ; sh:minCount 1 ;
-                  sh:node kairos-ext:EntitlementTableShape ] ;
+    sh:property [ sh:path kairos-ext:grantWildcard ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantTable ; sh:minCount 1 ;
+                  sh:node kairos-ext:GrantTableShape ] ;
     sh:property [ sh:path kairos-ext:failClosed ; sh:maxCount 1 ; sh:in ( true ) ] .
 
-kairos-ext:EntitlementTableShape a sh:NodeShape ;
-    sh:targetClass kairos-ext:EntitlementTable ;
-    sh:property [ sh:path kairos-ext:entitlementSchema ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementTableName ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementUserColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementKeyColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementKeyType ; sh:maxCount 1 ;
-                  sh:in ( "string" "integer" ) ] ;
-    sh:property [ sh:path kairos-ext:entitlementWildcard ; sh:maxCount 1 ] ;
-    sh:property [ sh:path kairos-ext:entitlementTarget ; sh:minCount 1 ;
-                  sh:node kairos-ext:EntitlementTargetShape ] .
+# DD-265: a grant table has one row per grant and one column per dimension. The row filter
+# of the table its dimensions are on shows a row when any of the user's grants matches it
+# on every dimension. A dimension is matched with columns of that table; a lookup only
+# when it is the table's one dimension (a list), where it is evaluated as a set.
+kairos-ext:GrantTableShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:GrantTable ;
+    sh:property [ sh:path kairos-ext:grantSchema ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantTableName ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantUserColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantIdColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantDimension ; sh:minCount 1 ;
+                  sh:node kairos-ext:GrantDimensionShape ] .
 
-kairos-ext:EntitlementTargetShape a sh:NodeShape ;
-    sh:targetClass kairos-ext:EntitlementTarget ;
+kairos-ext:GrantDimensionShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:GrantDimension ;
+    sh:property [ sh:path kairos-ext:grantColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:grantColumnType ; sh:maxCount 1 ;
+                  sh:in ( "string" "integer" ) ] ;
+    sh:property [ sh:path kairos-ext:grantWildcard ; sh:maxCount 1 ] ;
+    # The target is written on the dimension (one Gold table) or as one grantTarget per
+    # table; the normalizer refuses both together.
+    sh:or ( [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ]
+            [ sh:path kairos-ext:grantTarget ; sh:minCount 1 ] ) ;
+    sh:property [ sh:path kairos-ext:grantTarget ; sh:node kairos-ext:GrantTargetShape ] ;
+    sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupReturnColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupConditionColumn ; sh:maxCount 1 ] .
+
+kairos-ext:GrantTargetShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:GrantTarget ;
     sh:property [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;

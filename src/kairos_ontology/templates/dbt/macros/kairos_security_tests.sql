@@ -3,7 +3,7 @@
 {#-
   Power BI compares text case-insensitively, so values of a row-filtered column that
   differ only by case are one key to the filter (#1181). One row per value spelled more
-  than one way. Declared on an entitlement source's key column; `to` and `field` name the
+  than one way. Declared on a grant table source column; `to` and `field` name the
   Gold table and column the filter compares, so `model` and `column_name` are unused.
   Passes vacuously on a case-insensitive collation, which merges the spellings already.
 -#}
@@ -15,4 +15,16 @@ from {{ to }}
 where {{ adapter.quote(field) }} is not null
 group by lower({{ adapter.quote(field) }})
 having count(distinct {{ adapter.quote(field) }}) > 1
+{% endmacro %}
+
+{#-
+  DD-265 grant tables. Only a dimension's wildcard means "any value", so text that is
+  empty or only spaces is a loader mistake: the row filter ignores such a grant. One row
+  per offending row; a null is `not_null`'s to report.
+-#}
+{% macro test_kairos_not_blank(model, column_name) %}
+select {{ adapter.quote(column_name) }} as blank_value
+from {{ model }}
+where {{ adapter.quote(column_name) }} is not null
+  and trim({{ adapter.quote(column_name) }}) = ''
 {% endmacro %}

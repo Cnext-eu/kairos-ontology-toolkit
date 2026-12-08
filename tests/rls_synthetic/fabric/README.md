@@ -10,7 +10,7 @@ customer workspace; it loads only synthetic data. It is the starting point for
 
 ## What it needs
 
-- A Fabric workspace with a Warehouse (the Gold item). Bronze and the entitlement tables are
+- A Fabric workspace with a Warehouse (the Gold item). Bronze and the grant tables are
   created in that warehouse too, in schemas `erp` and `permissions`.
 - Azure CLI signed in to the workspace's tenant (`az login --tenant <id>`); the harness always
   passes `--tenant`, so another default subscription does no harm. It is used for SQL, the
@@ -62,10 +62,10 @@ uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.fabric
 | `load` | creates and fills `erp.*` and `permissions.*` in the warehouse |
 | `build` | `dbt deps` and `dbt build`. Expect three warnings: a grant for a country no row has, and `kairos_case_collision` on `dim_country.country_code` (`BE`/`be`) and `dim_client.city` (`Antwerp`/`ANTWERP`) |
 | `deploy` | creates or updates the semantic model, with the runner as the one member of `Reader`, and refreshes it |
-| `personas` | per persona: rewrite the entitlement tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
+| `personas` | per persona: rewrite the grant tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
 
 There are no test users. The persona under test gets the runner's identity in the
-entitlement tables, every other persona keeps its synthetic one, so the runner sees exactly
+grant tables, every other persona keeps its synthetic one, so the runner sees exactly
 what that persona would see.
 
 `--object-id session` stores the object-ID grants under the runner's lowercase UPN instead
@@ -74,9 +74,69 @@ default (`real`) only the personas whose grants are stored by UPN can pass in th
 
 ## Things that bit the first run
 
-- Refill the entitlement tables with `DELETE`, never `DROP`: a dropped table fails framing.
+- Refill the grant tables with `DELETE`, never `DROP`: a dropped table fails framing.
 - The warehouse publishes its Delta log to OneLake after the commit; a refresh straight after
   can frame the previous rows. `personas` refreshes until the model's rows equal the warehouse.
 - Open a new XMLA session per persona; a long-lived one returned rows from before the refresh.
 - REST `executeQueries` with `impersonatedUserName` and embed tokens with an effective identity
   are both refused for Direct Lake with SSO, which is what the toolkit emits.
+
+## The grant-table run (DD-265, #1194)
+
+`grants_run.py` deploys the same hub under another policy: one grant table,
+`permissions.ClientGrants`, whose grants the row filter of `dim_client` evaluates
+(`tests/rls_synthetic/grants_hub.py`). Same setup and variables; give it its own
+`RLS_E2E_WORKDIR` and `RLS_E2E_MODEL_NAME`, or it replaces the other run's model.
+
+```bash
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run prepare
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run load
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run build
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run deploy
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run personas
+```
+
+`load` also fills `permissions.ClientGrants`; `build` and `deploy` are the phases above.
+`personas` rewrites the grant table per persona, refreshes until the model holds it, queries
+over XMLA with `Roles=Reader` and compares with `grants_hub.expected_for`. It takes
+`--object-id session` like `fabric_run`. Expect warnings
+from `build`: the personas hold blank and null grants on purpose.
+
+Run on a dev workspace on 2026-12-08 (#1194), with `--object-id session` (see above: in an
+XMLA `Roles=` session `USEROBJECTID()` returns the UPN, so with the default only the persona
+stored by UPN can pass). All ten personas passed, and so did the eight of `fabric_run` with
+their one-dimension grant tables. That settles on a real engine what the CI interpreter only
+models: `==` between a text column and a text literal, `TRIM ( ... ) <> ""` on a blank, as a
+filter argument and inside `FILTER`, and `FILTER` over a table variable inside a row filter on
+a Direct Lake model. The run uses a handful of grants per user; the next section covers a
+user with hundreds of grants on a large table.
+
+## The grant filter at size
+
+`grants_scale.py` runs on top of a `grants_run` deployment and measures what the filter
+costs. It adds 2,000,000 clients and 4,000,000 invoices to the warehouse, then gives the
+runner 1, 4, 40 and 300 grants in turn (next to 7,000 grants of other users) and times a
+fresh session each time. It also checks the number of visible clients.
+
+```bash
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_scale scale
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run build
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run deploy
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_scale measure
+```
+
+Run on a dev workspace on 2026-12-08. Every count was right. Seconds:
+
+| Grants | Visible clients | First query | Invoice count | Page | Page again | No role: first | No role: page |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4,762 | 2.56 | 0.85 | 1.01 | 0.89 | 0.35 | 0.17 |
+| 4 | 19,048 | 1.83 | 0.94 | 0.89 | 0.63 | 0.36 | 0.17 |
+| 40 | 190,480 | 1.90 | 1.03 | 1.14 | 0.61 | 0.40 | 0.31 |
+| 300 | 1,428,600 | 1.83 | 1.06 | 1.22 | 1.28 | 0.43 | 0.16 |
+
+"Page" is one grouped query over both tables; "page again" is the fastest of three repeats
+in the same session. One run each, over XMLA from a laptop, so read the figures to the
+nearest half second. The cost does not grow with the number of grants.
+
+`scale` leaves its rows in the warehouse (client ids `S<n>`, invoice ids `SI<n>`, country
+codes `K<n>`); running it again replaces them.
