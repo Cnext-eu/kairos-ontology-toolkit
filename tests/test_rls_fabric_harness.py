@@ -125,3 +125,37 @@ def test_the_grant_run_writes_and_reads_the_same_rows():
     seen = grants_run.model_rows(rows)
     assert len(seen) == len(rows) and all(len(line) == 4 for line in seen)
     assert ["oid-blank", "nl", "", "*"] in seen  # a null comes back as a blank
+
+
+def test_the_scale_grants_are_distinct_pairs_some_client_has():
+    from tests.rls_synthetic.fabric import grants_scale
+
+    found = grants_scale.pairs(max(grants_scale.GRANT_COUNTS))
+    assert len(set(found)) == len(found)
+    assert all(country % 10 == city % 10 for country, city in found)
+    with pytest.raises(ValueError, match="pairs exist"):
+        grants_scale.pairs(grants_scale.COUNTRIES * grants_scale.CITIES)
+
+
+def test_the_scale_grant_table_holds_the_runner_and_the_background_users():
+    from tests.rls_synthetic.fabric import grants_scale
+
+    rows = grants_scale.scale_grants("runner@example.test", 40)
+    mine = [row for row in rows if row["user_reference"] == "runner@example.test"]
+    assert len(mine) == 40 and len(rows) == 40 + grants_scale.BACKGROUND_GRANTS
+    assert len({row["grant_id"] for row in rows}) == len(rows)
+    assert all(row["type_reference"] == "*" for row in mine)
+
+
+def test_the_expected_scale_count_is_what_the_grants_show():
+    from tests.rls_synthetic.fabric import grants_scale
+
+    clients = 5_000
+    for count in grants_scale.GRANT_COUNTS:
+        granted = set(grants_scale.pairs(count))
+        shown = sum(
+            (index % grants_scale.COUNTRIES, index % grants_scale.CITIES) in granted
+            for index in range(clients)
+        )
+        assert grants_scale.expected_clients(count, clients) == shown, count
+    assert grants_scale.expected_clients(1) == 4_762

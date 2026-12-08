@@ -57,9 +57,10 @@ lookup would run for every row and every grant, and two looked-up conditions wou
 hold on the same lookup row, which is easy to get wrong. It may be added later, with that
 performance cost, after measuring.
 
-Keep a multi-dimension grant table to a few grants per user: each grant is tested against
-each row once per session. Hundreds of grants on a table of millions of rows must be measured
-first.
+A multi-dimension grant table costs about the same for 1 grant as for 300: measured on a
+Direct Lake model with 2 million rows in the filtered table, about 2 seconds for the first
+query of a session and about 1 second per query after it, against 0.2 to 0.4 seconds without
+a role. Larger tables and thousands of grants per user were not measured.
 
 ## Role-specific columns, not role bridges
 

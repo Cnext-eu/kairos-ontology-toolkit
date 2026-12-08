@@ -134,9 +134,12 @@ deploy, would punish every user for one row that grants nothing.
   `security.grant-wildcard-missing`, `security.grant-dimension-table-mismatch`,
   `security.grant-lookup-with-other-dimensions`. The `entitlement-*` codes are gone.
 - A grant table with several dimensions tests each of the user's grants against each row of
-  the target table, once per session. With a handful of grants that is small. A user with
-  hundreds of grants on a table of millions of rows must be measured on the dev Fabric run
-  (`tests/rls_synthetic/fabric/grants_run.py`) before a hub relies on it.
+  the target table, once per session. Measured on a dev Fabric workspace on 2026-12-08
+  (`tests/rls_synthetic/fabric/grants_scale.py`; Direct Lake, 2 million rows in the filtered
+  table, 4 million in a related one, 7,000 grants of other users): with 1, 4, 40 and 300
+  grants the first query of a session took 1.8 to 2.6 seconds and later queries 0.6 to 1.3
+  seconds, against 0.2 to 0.4 seconds without a role. The cost did not grow with the number
+  of grants. Larger tables and thousands of grants per user were not measured.
 - A cross product of values is not a multi-dimension grant table: load it as lists. A loader
   that writes thousands of grants for one user should be read as that.
 - CI proves the logic: the generated filters are interpreted over synthetic rows and compared

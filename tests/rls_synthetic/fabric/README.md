@@ -108,5 +108,35 @@ stored by UPN can pass). All ten personas passed, and so did the eight of `fabri
 their one-dimension grant tables. That settles on a real engine what the CI interpreter only
 models: `==` between a text column and a text literal, `TRIM ( ... ) <> ""` on a blank, as a
 filter argument and inside `FILTER`, and `FILTER` over a table variable inside a row filter on
-a Direct Lake model. The run uses a handful of grants per user; it says nothing about a user
-with hundreds of grants on a large table.
+a Direct Lake model. The run uses a handful of grants per user; the next section covers a
+user with hundreds of grants on a large table.
+
+## The grant filter at size
+
+`grants_scale.py` runs on top of a `grants_run` deployment and measures what the filter
+costs. It adds 2,000,000 clients and 4,000,000 invoices to the warehouse, then gives the
+runner 1, 4, 40 and 300 grants in turn (next to 7,000 grants of other users) and times a
+fresh session each time. It also checks the number of visible clients.
+
+```bash
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_scale scale
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run build
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run deploy
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_scale measure
+```
+
+Run on a dev workspace on 2026-12-08. Every count was right. Seconds:
+
+| Grants | Visible clients | First query | Invoice count | Page | Page again | No role: first | No role: page |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4,762 | 2.56 | 0.85 | 1.01 | 0.89 | 0.35 | 0.17 |
+| 4 | 19,048 | 1.83 | 0.94 | 0.89 | 0.63 | 0.36 | 0.17 |
+| 40 | 190,480 | 1.90 | 1.03 | 1.14 | 0.61 | 0.40 | 0.31 |
+| 300 | 1,428,600 | 1.83 | 1.06 | 1.22 | 1.28 | 0.43 | 0.16 |
+
+"Page" is one grouped query over both tables; "page again" is the fastest of three repeats
+in the same session. One run each, over XMLA from a laptop, so read the figures to the
+nearest half second. The cost does not grow with the number of grants.
+
+`scale` leaves its rows in the warehouse (client ids `S<n>`, invoice ids `SI<n>`, country
+codes `K<n>`); running it again replaces them.

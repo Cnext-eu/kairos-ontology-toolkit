@@ -297,9 +297,13 @@ several-per-row values that must stay combined with other conditions and cannot 
 as columns. It would come with that performance cost, and would first have to be measured
 on a real model with realistic grant counts. Until then, model the value as a column.
 
-Keep a grant table with several dimensions to a few grants per user. Each grant is tested
-against each row once per session; a user with hundreds of grants on a table of millions of
-rows should be measured before a hub relies on it.
+A grant table with several dimensions costs about the same whether a user holds one grant
+or hundreds. Measured on a Direct Lake model with 2 million rows in the filtered table and
+4 million in a table related to it, a user with 1, 4, 40 or 300 grants waited about 2 seconds
+for the first query of a session and about 1 second for each query after it; without a role
+the same queries took 0.2 to 0.4 seconds. So the filter adds roughly a second to a query on
+a table of that size, and the number of grants does not change it. Tables much larger than
+that, or grants in the thousands per user, were not measured.
 
 ### A list with a lookup: multi-valued roles
 
