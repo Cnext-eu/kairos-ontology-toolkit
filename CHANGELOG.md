@@ -394,6 +394,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.37.1] — 2026-12-08
+
+### Fixed
+- **A Gold product can leave out a domain that a shared domain's calendar still names.** A
+  calendar authored in a shared domain (`gold.shared_domains`) is read by every product
+  that includes the domain, and `emit-gold` refused a product whose calendar had a
+  `rolePlayingDate` on a table the product does not hold (`calendar.missing-role-column`).
+  The only ways out were deleting the role, which cost the other products their date
+  relationship, or keeping the unused domain, which under row-level security adds its facts
+  to what must be covered. A product now skips a shared domain's reference to a table it
+  does not hold, and lists it under `references_outside_product` in its product report.
+  The same holds for `goldPrimaryRelationship`, `goldRelationshipCrossFilter`,
+  `bpaIgnoreRule` and a field parameter's `parameterItem`. Nothing else changes: a
+  reference from a domain only one product reads still fails, a wrong column on a table
+  the product holds still fails, and `compile --all --check` fails a reference that no
+  product including the domain applies, so a misspelled table is still caught (#1193).
+
+### Documentation
+- **Row-level security: who may have access to what.** The how-to told you that the filters
+  apply to workspace Viewers. A run with a user without admin rights showed that a Viewer reads
+  every row of the Gold tables and of the grant tables over the warehouse's SQL endpoint, and
+  that under single sign-on, which is how a Direct Lake model is deployed, a filtered user
+  cannot open the model at all without access to the warehouse. Step 5 of
+  `secure-a-gold-product`, the dataplatform's `CICD.md` and the `kairos-design-gold` skill now
+  say what is required: bind a secured model to a connection with a fixed identity, give
+  filtered users the model, report or app and no workspace role, and test as such a user, not
+  as an admin. DD-263 is amended, and the run is recorded in the Fabric harness README. The
+  toolkit does not yet deploy that connection (#1200 P1).
+
 ## [5.37.0] — 2026-12-08
 
 General availability of the 5.37 line: row-level security from grant tables (DD-265).
