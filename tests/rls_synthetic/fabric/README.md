@@ -111,6 +111,34 @@ filter argument and inside `FILTER`, and `FILTER` over a table variable inside a
 a Direct Lake model. The run uses a handful of grants per user; the next section covers a
 user with hundreds of grants on a large table.
 
+## A dimension that does not apply to one table (#1197)
+
+`--partial` deploys the grant run under `grants_hub.PARTIAL_POLICY_TTL`: the same
+`ClientGrants` table also filters `dim_country`, on the country only. City and client type
+are declared `grantNotApplicable` there, so the country filter keeps only their blank guards.
+`dim_client` is filtered as before and is also reached from `dim_country` through its
+relationship. Give it its own workdir and model name.
+
+```bash
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run prepare --partial
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run load
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run build
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run deploy
+uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants_run personas --partial --object-id session
+```
+
+`prepare` deletes the workdir, so keep the token file (`RLS_E2E_PBI_TOKEN_FILE`) and any
+file of settings outside it. `build` needs dbt-fabric 1.12 or later: 1.10 fails with
+"Authentication token is missing" on `token_credential`. A separate environment is enough
+(`uv venv <dir>`, `uv pip install --python <dir>/Scripts/python.exe "dbt-fabric>=1.12"
+azure-identity`, then `RLS_E2E_DBT=<dir>/Scripts/dbt.exe`).
+
+Run on a dev workspace on 2026-12-08 with `--object-id session`: all ten personas passed.
+The engine filtered `dim_country` on the country alone (`two-lanes` 3 countries, `be-sme`
+2, `de-or-corporate`, open on the client type only, all 8), dropped every grant of
+`blank-grant` there too (0 countries, among them a `BE` grant with a blank city), and left
+`dim_client` and the invoices exactly as under the policy without the term.
+
 ## The grant filter at size
 
 `grants_scale.py` runs on top of a `grants_run` deployment and measures what the filter

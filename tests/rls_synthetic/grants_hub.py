@@ -64,6 +64,42 @@ sales:ClientGrants a kairos-ext:GrantTable ;
           kairos-ext:targetColumn "Client.client_type" ] .
 """
 
+#: The same grant table filtering the country table too (#1197). A country has a code but
+#: no city or client type, so those two dimensions are declared not applicable there: the
+#: country table is filtered on the country alone, and a grant blank in the city or the
+#: type still grants nothing. The client table is filtered as above, and is also reached
+#: through its relationship to the country table.
+PARTIAL_POLICY_TTL = POLICY_TTL.replace(
+    """        [ kairos-ext:grantColumn "country_reference" ;
+          kairos-ext:targetColumn "Client.country" ] ,
+        [ kairos-ext:grantColumn "city_reference" ;
+          kairos-ext:targetColumn "Client.city" ] ,
+        [ kairos-ext:grantColumn "type_reference" ;
+          kairos-ext:targetColumn "Client.client_type" ] .""",
+    """        [ kairos-ext:grantColumn "country_reference" ;
+          kairos-ext:grantTarget [ kairos-ext:targetColumn "Client.country" ] ,
+                                 [ kairos-ext:targetColumn "Country.country_code" ] ] ,
+        [ kairos-ext:grantColumn "city_reference" ;
+          kairos-ext:targetColumn "Client.city" ;
+          kairos-ext:grantNotApplicable "Country: a country has no city" ] ,
+        [ kairos-ext:grantColumn "type_reference" ;
+          kairos-ext:targetColumn "Client.client_type" ;
+          kairos-ext:grantNotApplicable "Country: a country has no client type" ] .""",
+)
+assert PARTIAL_POLICY_TTL != POLICY_TTL
+
+#: The country table as the oracle reads it under the partial policy.
+COUNTRY_POLICY = GrantPolicy(
+    identity="upnOrObjectId",
+    user_column="user_reference",
+    dimensions=(
+        Dimension("country_reference", ("country_code",)),
+        Dimension("city_reference", ()),
+        Dimension("type_reference", ()),
+    ),
+)
+SKIPPED_ON_COUNTRY = ("city_reference", "type_reference")
+
 GRANT_POLICY = GrantPolicy(
     identity="upnOrObjectId",
     user_column="user_reference",
@@ -141,10 +177,12 @@ def swapped(name: str | None, upn: str, object_id: str) -> tuple[Persona, ...]:
     )
 
 
-def make_hub(directory: Path) -> Path:
-    """A copy of ``rls-hub`` at *directory* whose ``sales`` policy is the grant policy."""
+def make_hub(directory: Path, *, partial: bool = False) -> Path:
+    """A copy of ``rls-hub`` at *directory* whose ``sales`` policy is the grant policy,
+    or with *partial* the one that also filters the country table (#1197)."""
     shutil.copytree(rls_hub.HUB, directory)
-    (directory / "model" / "security" / "sales.ttl").write_text(POLICY_TTL, encoding="utf-8")
+    policy = PARTIAL_POLICY_TTL if partial else POLICY_TTL
+    (directory / "model" / "security" / "sales.ttl").write_text(policy, encoding="utf-8")
     return directory
 
 
@@ -177,17 +215,23 @@ def own_grants(persona: Persona, personas=PERSONAS) -> list[list[str]]:
 
 
 def expected_for(
-    persona: Persona, rows: dict[str, list[dict[str, str]]], personas=PERSONAS
+    persona: Persona,
+    rows: dict[str, list[dict[str, str]]],
+    personas=PERSONAS,
+    *,
+    partial: bool = False,
 ) -> dict[str, list[str]]:
-    """Row keys per Gold table that *persona* sees."""
+    """Row keys per Gold table that *persona* sees; *partial* for ``PARTIAL_POLICY_TTL``."""
+    grants = grant_rows(personas)
     own = dict(rows)
     own[rls_hub.DIM_CLIENT] = grant_oracle.visible(
-        GRANT_POLICY,
-        grant_rows(personas),
-        rows[rls_hub.DIM_CLIENT],
-        persona.upn,
-        persona.object_id,
+        GRANT_POLICY, grants, rows[rls_hub.DIM_CLIENT], persona.upn, persona.object_id
     )
+    if partial:
+        policy, projected = grant_oracle.projected(COUNTRY_POLICY, grants, SKIPPED_ON_COUNTRY)
+        own[rls_hub.DIM_COUNTRY] = grant_oracle.visible(
+            policy, projected, rows[rls_hub.DIM_COUNTRY], persona.upn, persona.object_id
+        )
     shown = oracle.propagate(own, rls_hub.RELATIONSHIPS, rows)
     return {
         table: sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])

@@ -21,6 +21,7 @@ from ..gold_specs import (
 from ..policy_specs import (
     CanonicalTypeKind,
     GrantColumnType,
+    GrantDimensionSpec,
     GrantTargetSpec,
     GoldTableRole,
     GrantTableSpec,
@@ -200,6 +201,124 @@ def _shape_target(
     )
 
 
+def _shape_not_applicable(
+    item: GrantDimensionSpec,
+    label: str,
+    targeted: list[str],
+    resource_uri: str,
+    aliases: dict[str, GoldTableSpec],
+    findings: list[GoldContractError],
+) -> tuple[tuple[str, str], ...]:
+    """Resolve a dimension's ``grantNotApplicable`` tables to model names (#1197)."""
+    skipped: dict[str, str] = {}
+    for value, reason in item.not_applicable:
+        table = aliases.get(value.casefold())
+        if table is None:
+            problem = "names no Gold table of this product"
+        elif table.name in skipped:
+            problem = f"names {table.name!r} a second time"
+        elif table.name in targeted:
+            problem = (
+                f"names {table.name!r}, which the dimension also targets; a dimension is "
+                "matched on a table or does not apply to it, not both"
+            )
+        else:
+            skipped[table.name] = reason
+            continue
+        findings.append(
+            GoldContractError(
+                "security.invalid-grant-not-applicable",
+                f"grantNotApplicable {value!r} of dimension {item.column!r} of grant table "
+                f"{label} {problem}",
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=resource_uri,
+            )
+        )
+    return tuple(sorted(skipped.items()))
+
+
+def _check_not_applicable(
+    dimensions: list[GoldGrantDimensionSpec],
+    label: str,
+    resource_uri: str,
+    findings: list[GoldContractError],
+) -> tuple[str, ...] | None:
+    """The tables the grant table filters, or ``None`` after recording why it cannot.
+
+    A table is filtered when a dimension targets it. On each of them every other
+    dimension either targets it too or declares that it does not apply there; a
+    declaration naming a table no dimension targets is refused: a table reached only
+    through a relationship has no filter of its own to skip a dimension in.
+    """
+    before = len(findings)
+    tables = sorted({target.table_name for item in dimensions for target in item.targets})
+    declared = sorted(
+        {name for item in dimensions for name, _reason in item.not_applicable} - set(tables)
+    )
+    for name in declared:
+        if all(not item.applies_on(name) for item in dimensions):
+            findings.append(
+                GoldContractError(
+                    "security.grant-nothing-applies",
+                    (
+                        f"no dimension of grant table {label} applies on {name!r}: every "
+                        "one declares grantNotApplicable there, so the filter would only "
+                        "check that the user holds a grant at all. Keep at least one "
+                        "dimension the table carries, or, when no user's access depends "
+                        'on its rows, securityPublicTable "<table>: <reason>"'
+                    ),
+                    rule_id=_DYNAMIC_RULE,
+                    resource_uri=resource_uri,
+                )
+            )
+        else:
+            findings.append(
+                GoldContractError(
+                    "security.invalid-grant-not-applicable",
+                    (
+                        f"grantNotApplicable names {name!r}, which grant table {label} does "
+                        "not filter: no dimension has a target on it. A dimension is "
+                        "skipped only on a table its other dimensions are matched on; a "
+                        "table reached only through a relationship has no filter of its own"
+                    ),
+                    rule_id=_DYNAMIC_RULE,
+                    resource_uri=resource_uri,
+                )
+            )
+    if len(findings) > before:
+        return None
+    covered = {
+        item.column: (
+            tuple(target.table_name for target in item.targets),
+            tuple(name for name, _reason in item.not_applicable),
+        )
+        for item in dimensions
+    }
+    if any(sorted((*on, *skipped)) != tables for on, skipped in covered.values()):
+        listed = "; ".join(
+            f"{column}: {', '.join(on)}"
+            + (f" (not applicable: {', '.join(skipped)})" if skipped else "")
+            for column, (on, skipped) in covered.items()
+        )
+        findings.append(
+            GoldContractError(
+                "security.grant-dimension-table-mismatch",
+                (
+                    f"the dimensions of grant table {label} are not on the same Gold tables "
+                    f"({listed}); a grant is matched on one row, so every dimension must be "
+                    "a column of each table the grant table filters. Bring the value onto "
+                    "that table in Gold, give that dimension a grant table of its own, or, "
+                    "when the table has no such value, declare "
+                    'grantNotApplicable "<table>: <reason>" on the dimension'
+                ),
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=resource_uri,
+            )
+        )
+        return None
+    return tuple(tables)
+
+
 def _shape_grant_table(
     grant: GrantTableSpec,
     aliases: dict[str, GoldTableSpec],
@@ -209,8 +328,9 @@ def _shape_grant_table(
 
     A grant is matched on one row, so every dimension must be on the Gold table whose
     row filter tests the user's grants. A grant table may filter several tables; every
-    dimension then names its columns on each of them. Each target obeys the rules of an
-    business key of the dimension's type.
+    dimension then names its columns on each of them, or declares that it does not apply
+    to one (``grantNotApplicable``, #1197). Each target obeys the rules of a business key
+    of the dimension's type.
     """
     before = len(findings)
     label = f"{grant.schema}.{grant.table_name}"
@@ -233,34 +353,22 @@ def _shape_grant_table(
                     resource_uri=grant.resource_uri,
                 )
             )
+        skipped = _shape_not_applicable(
+            item, label, names, grant.resource_uri, aliases, findings
+        )
         dimensions.append(
             GoldGrantDimensionSpec(
                 column=item.column,
                 tmdl_type=_KEY_TMDL[item.key_type],
                 wildcard=item.wildcard,
                 targets=tuple(sorted(shaped, key=lambda target: target.table_name)),
+                not_applicable=skipped,
             )
         )
     if len(findings) > before:
         return None
-    covered = {
-        item.column: tuple(target.table_name for target in item.targets) for item in dimensions
-    }
-    if len(set(covered.values())) > 1:
-        listed = "; ".join(f"{column}: {', '.join(tables)}" for column, tables in covered.items())
-        findings.append(
-            GoldContractError(
-                "security.grant-dimension-table-mismatch",
-                (
-                    f"the dimensions of grant table {label} are not on the same Gold tables "
-                    f"({listed}); a grant is matched on one row, so every dimension must be "
-                    "a column of each table the grant table filters. Bring the value onto "
-                    "that table in Gold, or give that dimension a grant table of its own"
-                ),
-                rule_id=_DYNAMIC_RULE,
-                resource_uri=grant.resource_uri,
-            )
-        )
+    tables = _check_not_applicable(dimensions, label, grant.resource_uri, findings)
+    if tables is None:
         return None
     return GoldGrantTableSpec(
         model_name=f"grant_{grant.table_name}",
@@ -268,7 +376,7 @@ def _shape_grant_table(
         table_name=grant.table_name,
         user_column=grant.user_column,
         grant_id_column=grant.grant_id_column,
-        target_tables=next(iter(covered.values())),
+        target_tables=tables,
         dimensions=tuple(dimensions),
     )
 

@@ -10,7 +10,9 @@ the dbt source. The end-to-end run through the CLI is ``test_gold_security_grant
 
 from __future__ import annotations
 
+import json
 import random
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -971,6 +973,254 @@ def test_several_tables_must_be_declared_consistently(dimensions, code, says):
     codes = [item.code for item in getattr(error, "findings", ())] or [error.code]
     assert codes == [code]
     assert says in str(error)
+
+
+# --- a dimension that does not apply to one table (#1197) -------------------------------
+
+_PARTY_REASON = "a claim records no party"
+
+#: Company and branch are on jobs and claims; a claim has no party, so the party
+#: dimension is not matched on claims.
+_PARTIAL = f"""
+      [ kairos-ext:grantColumn "company_reference" ;
+        kairos-ext:grantTarget [ kairos-ext:targetColumn "dim_job.company_code" ] ,
+                               [ kairos-ext:targetColumn "fact_claim.job_company" ] ] ,
+      [ kairos-ext:grantColumn "branch_reference" ;
+        kairos-ext:grantColumnType "integer" ;
+        kairos-ext:grantWildcard "-1" ;
+        kairos-ext:grantTarget [ kairos-ext:targetColumn "dim_job.branch_id" ] ,
+                               [ kairos-ext:targetColumn "fact_claim.job_branch" ] ] ,
+      [ kairos-ext:grantColumn "party_reference" ;
+        kairos-ext:targetColumn "dim_job.local_client", "dim_job.controlling_customer" ;
+        kairos-ext:grantNotApplicable "fact_claim: {_PARTY_REASON}" ]"""
+
+#: The claim table as the oracle reads it; the party columns are never read there.
+_CLAIM_POLICY = GrantPolicy(
+    "objectId",
+    "user_reference",
+    (
+        Dimension("company_reference", ("job_company",)),
+        Dimension("branch_reference", ("job_branch",), wildcard=-1),
+        Dimension("party_reference", ()),
+    ),
+)
+
+
+def _partial():
+    return _shape_with_claim(policy_ttl(dimensions=_PARTIAL))
+
+
+def _visible_claims(security, grants, claims, user: str) -> set[str]:
+    filters = table_filters(security)
+    ctx = dax_eval.Context(
+        upn=f"{user}@example.test",
+        object_id=user,
+        tables={"fact_claim": claims, "grant_StaffGrants": grants},
+    )
+    return {row["claim_no"] for row in dax_eval.visible(filters["fact_claim"], "fact_claim", ctx)}
+
+
+def _expected_claims(grants, claims, user: str) -> set[str]:
+    policy, rows = grant_oracle.projected(_CLAIM_POLICY, grants, ("party_reference",))
+    shown = grant_oracle.visible(policy, rows, claims, f"{user}@example.test", user)
+    return {row["claim_no"] for row in shown}
+
+
+def test_a_dimension_can_be_declared_not_applicable_on_one_table():
+    security = _partial()
+    (grant,) = security.grant_tables
+    assert grant.target_tables == ("dim_job", "fact_claim")
+    party = next(item for item in grant.dimensions if item.column == "party_reference")
+    assert party.not_applicable == (("fact_claim", _PARTY_REASON),)
+    assert party.applies_on("dim_job") and not party.applies_on("fact_claim")
+    # The claim is filtered on company and branch, and coverage counts it as reached.
+    assert check_security_coverage(security, TABLES_WITH_CLAIM, RELATIONSHIPS, ()) == ()
+    filters = table_filters(security)
+    claim = filters["fact_claim"]
+    assert "'fact_claim'[job_company]" in claim and "'fact_claim'[job_branch]" in claim
+    # Party is not compared on claims, but a blank party is still a broken grant.
+    assert "'grant_StaffGrants'[party_reference] ==" not in claim
+    assert "TRIM ( 'grant_StaffGrants'[party_reference] ) <> \"\"" in claim
+    # Jobs are filtered exactly as without the declaration.
+    assert filters["dim_job"] == table_filters(shape(policy_ttl()))["dim_job"]
+
+
+@pytest.mark.parametrize(
+    ("user", "claims"),
+    [
+        ("anna", {"C1", "C2"}),  # all of ACME BE, and branch 30 of ACME US
+        # ACME US with CUSTOMER X: the party restriction does not apply to claims, so
+        # every ACME US claim is shown. The fail-open reading #1197 chose, on purpose.
+        ("bob", {"C2", "C3"}),
+        ("carl", {"C1", "C2", "C3", "C4"}),
+        ("dora", set()),  # no grants
+        ("eve", set()),  # blank party, blank branch, blank company: broken everywhere
+        ("fay", {"C1"}),
+        ("gus", set()),  # does not match on company, which applies
+        ("hal", set()),  # branch 0, and no claim has it
+    ],
+)
+def test_a_skipped_dimension_is_matched_as_the_projected_grant_table(user, claims):
+    security = _partial()
+    assert _visible_claims(security, GRANTS, CLAIMS, user) == claims
+    assert _expected_claims(GRANTS, CLAIMS, user) == claims
+
+
+def test_a_grant_blank_in_a_skipped_dimension_grants_nothing():
+    """The blank guard stays on a skipped dimension: eve's blank party grant shows no
+    claim, as it shows no job."""
+    security = _partial()
+    blank = [
+        _grant("eve", company_reference="ACME BE", party_reference=value)
+        for value in ("", "  ", None)
+    ]
+    assert _visible_claims(security, blank, CLAIMS, "eve") == set()
+    assert _visible(security, blank, JOBS, "eve") == set()
+    # The same grant with a real party shows the claim.
+    real = [_grant("eve", company_reference="ACME BE", party_reference="P1")]
+    assert _visible_claims(security, real, CLAIMS, "eve") == {"C1"}
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_grants_on_a_partial_table_match_the_projected_oracle(seed):
+    grants, jobs = _random_case(seed)
+    claims = [
+        {
+            "claim_no": f"C{index}",
+            "job_company": job["company_code"],
+            "job_branch": job["branch_id"],
+            "claimant": job["local_client"],
+        }
+        for index, job in enumerate(jobs)
+    ]
+    security = _partial()
+    for user in ("u1", "u2", "u3"):
+        assert _visible_claims(security, grants, claims, user) == _expected_claims(
+            grants, claims, user
+        ), user
+        assert _visible(security, grants, jobs, user) == _expected(grants, jobs, user), user
+
+
+_COMPANY_AND_BRANCH_ON_JOBS = """
+      [ kairos-ext:grantColumn "company_reference" ;
+        kairos-ext:targetColumn "dim_job.company_code" ] ,
+      [ kairos-ext:grantColumn "branch_reference" ;
+        kairos-ext:grantColumnType "integer" ;
+        kairos-ext:grantWildcard "-1" ;
+        kairos-ext:targetColumn "dim_job.branch_id" ] ,"""
+
+
+def _party(*declared: str) -> str:
+    values = ", ".join(f'"{value}"' for value in declared)
+    return (
+        '[ kairos-ext:grantColumn "party_reference" ; '
+        'kairos-ext:targetColumn "dim_job.local_client" ; '
+        f"kairos-ext:grantNotApplicable {values} ]"
+    )
+
+
+@pytest.mark.parametrize(
+    ("dimensions", "code", "says"),
+    [
+        # explicit only: a dimension without a target on the claim, and no declaration
+        (
+            _PARTIAL.replace(f'kairos-ext:grantNotApplicable "fact_claim: {_PARTY_REASON}"', "")
+            .replace('"dim_job.controlling_customer" ;', '"dim_job.controlling_customer"'),
+            "security.grant-dimension-table-mismatch",
+            "grantNotApplicable",
+        ),
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS + _party("fact_nothing: no such table"),
+            "security.invalid-grant-not-applicable",
+            "names no Gold table",
+        ),
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS + _party("dim_job: it has a party after all"),
+            "security.invalid-grant-not-applicable",
+            "not both",
+        ),
+        # a table the grant table does not filter: no other dimension targets it
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS + _party("fact_consignment: no party"),
+            "security.invalid-grant-not-applicable",
+            "does not filter",
+        ),
+        # every dimension skips the table
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS.replace(
+                '"dim_job.company_code" ]',
+                '"dim_job.company_code" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
+            ).replace(
+                '"dim_job.branch_id" ]',
+                '"dim_job.branch_id" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
+            )
+            + _party("fact_claim: x"),
+            "security.grant-nothing-applies",
+            "no dimension of grant table",
+        ),
+        # a list: with its one dimension skipped nothing applies
+        (
+            '[ kairos-ext:grantColumn "company_reference" ; '
+            'kairos-ext:targetColumn "dim_job.company_code" ; '
+            'kairos-ext:grantNotApplicable "fact_claim: claims have no company" ]',
+            "security.grant-nothing-applies",
+            "applies on 'fact_claim'",
+        ),
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS + _party("fact_claim"),
+            "security.invalid-grant-not-applicable",
+            '"<table>: <reason>"',
+        ),
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS + _party("fact_claim:   "),
+            "security.invalid-grant-not-applicable",
+            '"<table>: <reason>"',
+        ),
+        (
+            _COMPANY_AND_BRANCH_ON_JOBS + _party("fact_claim: one", "FACT_CLAIM: two"),
+            "security.invalid-grant-not-applicable",
+            "twice",
+        ),
+    ],
+)
+def test_a_not_applicable_declaration_is_refused_when_it_cannot_hold(dimensions, code, says):
+    with pytest.raises((PolicyNormalizationError, GoldContractError)) as raised:
+        _shape_with_claim(policy_ttl(dimensions=dimensions, grant_id=""))
+    error = raised.value
+    codes = [item.code for item in getattr(error, "findings", ())] or [error.code]
+    assert codes == [code]
+    assert says in str(error)
+
+
+def test_the_report_groups_the_skipped_dimensions_by_table():
+    security = _partial()
+    security = replace(
+        security, coverage=coverage_paths(security, TABLES_WITH_CLAIM, RELATIONSHIPS)
+    )
+    report = security_report(security)
+    (grant,) = report["grant_tables"]
+    assert grant["partial_tables"] == {
+        "fact_claim": [{"dimension": "party_reference", "reason": _PARTY_REASON}]
+    }
+    party = next(item for item in grant["dimensions"] if item["column"] == "party_reference")
+    assert party["not_applicable"] == [{"table": "fact_claim", "reason": _PARTY_REASON}]
+    coverage = {item["table"]: item for item in report["coverage"]}
+    assert coverage["fact_claim"]["partial"] is True
+    assert "partial" not in coverage["fact_consignment"]
+
+
+def test_a_policy_without_the_term_reports_nothing_new():
+    security = shape(policy_ttl())
+    security = replace(security, coverage=coverage_paths(security, TABLES, RELATIONSHIPS))
+    text = json.dumps(security_report(security))
+    for key in ("not_applicable", "partial_tables", '"partial"'):
+        assert key not in text
+
+
+def test_grant_not_applicable_in_a_domain_file_is_refused_as_security():
+    graph = Graph()
+    graph.parse(data=policy_ttl(dimensions=_PARTIAL), format="turtle")
+    assert "grantNotApplicable" in misplaced_security_terms(graph)
 
 
 # --- what is emitted --------------------------------------------------------------------

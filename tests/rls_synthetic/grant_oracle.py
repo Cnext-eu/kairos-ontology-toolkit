@@ -15,7 +15,11 @@ one column per dimension. For one user, on the one Gold table the dimensions are
 - a grant table with **one** dimension is a list, and only there the value may be looked
   up in another table first: it then matches what the lookup returns for it. A grant with
   several conditions reads every one of them from the row itself;
-- the user is identified by UPN, object ID, or either.
+- the user is identified by UPN, object ID, or either;
+- on a table some dimensions do not apply to (``grantNotApplicable``, #1197) the grant
+  table is read **projected** onto the dimensions that apply, its duplicates removed,
+  after dropping every grant that is blank in a skipped dimension: a blank grant is broken
+  on every table. See :func:`projected`.
 """
 
 from __future__ import annotations
@@ -122,3 +126,25 @@ def visible(
     return [
         row for row in rows if any(grant_matches(policy, grant, row, lookups) for grant in mine)
     ]
+
+
+def projected(
+    policy: GrantPolicy, grants: list[Row], skipped: tuple[str, ...]
+) -> tuple[GrantPolicy, list[Row]]:
+    """The policy and grants of a table the *skipped* dimension columns do not apply to.
+
+    A grant blank in a skipped column is dropped; the rest keep only the user column and
+    the dimensions that apply, each distinct grant once.
+    """
+    kept = tuple(item for item in policy.dimensions if item.column not in skipped)
+    columns = (policy.user_column, *(item.column for item in kept))
+    seen: set[tuple] = set()
+    rows: list[Row] = []
+    for grant in grants:
+        if any(_blank(grant[column]) for column in skipped):
+            continue
+        key = tuple(grant[column] for column in columns)
+        if key not in seen:
+            seen.add(key)
+            rows.append({column: grant[column] for column in columns})
+    return GrantPolicy(policy.identity, policy.user_column, kept), rows

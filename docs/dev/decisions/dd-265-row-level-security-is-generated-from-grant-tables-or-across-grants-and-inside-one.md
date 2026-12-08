@@ -5,7 +5,8 @@
 **Affects:** `scaffold/kairos-ext.ttl` and its SHACL shapes (`GrantTable`, `GrantDimension`,
 `GrantTarget`, `grantTable`, `grantSchema`, `grantTableName`, `grantUserColumn`,
 `grantIdColumn`, `grantDimension`, `grantTarget`, `grantColumn`, `grantColumnType`,
-`grantWildcard`; the `EntitlementTable` vocabulary is deprecated),
+`grantWildcard`, `grantNotApplicable` (amendment, #1197); the `EntitlementTable` vocabulary is
+deprecated),
 `core/projections/dbt/gold_security/` (`security_bind`, `security_normalize`,
 `security_shape`, `security_render`, `security_coverage`, `security_sources`),
 `policy_specs.py`, `gold_specs.py`, `cli/compile.py`,
@@ -168,3 +169,51 @@ deploy, would punish every user for one row that grants nothing.
   and an extra table. Scope by `CUSTOMDATA()`: the value is supplied by the client, and it is
   unproven that a user with Build or XMLA access cannot set it. Treating a blank as "any": a
   fail-open default in a security filter.
+
+### Amendment (#1197): a dimension that does not apply to one table
+
+**Context.** A grant table may filter a second table only if that table carries every
+dimension (point 5). A quote fact has the company, branch and department of the grant table
+that secures jobs, but no mode, countries or sales rep, so it could only be made public: a
+second grant table cannot help, because the first must still reach the quote and a filtered
+table cannot be public.
+
+**Decision.** A dimension may declare `grantNotApplicable "<table>: <reason>"` for a table
+the grant table filters.
+
+- On that table a grant matches a row when every dimension that **applies** matches it. This
+  is the grant table projected onto the applicable columns, which is how the oracle computes
+  it. OR across a user's grants and AND across grant tables are unchanged.
+- **A blank still grants nothing** (point 1). The filter keeps the skipped dimension's blank
+  guard and drops only its comparison, so a grant blank in a skipped column matches neither
+  the jobs nor the quotes.
+- **Explicit only.** A dimension with no target and no declaration still fails
+  `security.grant-dimension-table-mismatch`; a missing mapping never opens a table.
+- **Only on a target.** The table must be targeted by another dimension of the same grant
+  table. A table reached only through a relationship has no filter of its own: a declaration
+  there would change nothing while reading as if it did
+  (`security.invalid-grant-not-applicable`, which also covers a missing reason, a table named
+  twice and a dimension that both targets and skips a table).
+- **At least one dimension applies** on every table (`security.grant-nothing-applies`); a list
+  can therefore not use it. Such a filter would only check that the user holds a grant.
+- Coverage is unchanged: a partly matched table is a target, so it seeds the proof. The
+  report lists the skipped dimensions per table (`partial_tables`) and marks a coverage path
+  that starts on one `partial`. A policy without the term generates exactly what it did.
+
+**Verified on a real engine.** On a dev Fabric workspace on 2026-12-08, `rls-hub` with its
+grant table also filtering `dim_country` on the country alone (city and client type not
+applicable) gave every one of the ten personas exactly what the oracle expects, the blank
+guard on the skipped dimensions included (`tests/rls_synthetic/fabric/README.md`).
+
+**Consequences.** Skipping is **open for the restriction it skips**: a user restricted only on
+the mode sees every quote, and a user granted company A and sales rep X sees every quote of
+company A, within their other grant tables. The how-to says so with both examples and asks
+for the business's confirmation per skipped dimension. It is neither the wildcard (data, one
+grant, every table) nor `securityPublicTable` (no filter at all); the how-to compares the
+three.
+
+**Rejected:** the closed reading, where on that table only grants holding the wildcard in
+every skipped dimension count, so a restricted user sees no quotes. It is as cheap to
+generate (the test becomes `value == wildcard`), but it is not what the business asked for:
+quotes filtered on what quotes have. Treating a missing column as skipped without a
+declaration: a typo or a missing mapping would silently open a table.

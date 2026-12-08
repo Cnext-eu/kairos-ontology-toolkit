@@ -225,7 +225,13 @@ operator guide is `docs/toolkit/how-to/secure-a-gold-product.md`.
 - Every fact and bridge must be reached by every grant table through active one-to-many
   relationships (`security.uncovered-table`). A second table that repeats the same columns
   and is not related (a claim with the job's company) takes one `grantTarget` per table on
-  every dimension. Dimensions are public unless listed in `securityProtectedTable`. A fact no
+  every dimension. When that table has no value for one dimension (a quote has no sales rep),
+  the dimension may declare `grantNotApplicable "<table>: <reason>"`: the table is then
+  matched on the dimensions that apply, which is open for the one skipped (a user restricted
+  to their own sales rep sees every quote of the company). Propose it only after the data
+  owner confirms that widening and gives the reason; never declare it to make a mismatch go
+  away. If the business means everyone sees the table, that is `securityPublicTable`.
+  Dimensions are public unless listed in `securityProtectedTable`. A fact no
   access rule is about (exchange rates) is declared `securityPublicTable "<table>: <reason>"`;
   ask the data owner for the reason, never invent it. Do not activate a relationship to a
   filtered table with `USERELATIONSHIP`.

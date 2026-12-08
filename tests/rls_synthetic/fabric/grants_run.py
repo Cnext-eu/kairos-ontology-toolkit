@@ -60,8 +60,9 @@ def model_rows(rows: list[dict[str, object]]) -> list[list[str]]:
 # --- phases ---------------------------------------------------------------------------
 
 
-def prepare(config: Config) -> None:
-    fabric_run.prepare(config, policy=grants_hub.POLICY_TTL)
+def prepare(config: Config, partial: bool = False) -> None:
+    policy = grants_hub.PARTIAL_POLICY_TTL if partial else grants_hub.POLICY_TTL
+    fabric_run.prepare(config, policy=policy)
 
 
 def load_grants(config: Config, rows: list[dict[str, object]]) -> None:
@@ -108,12 +109,13 @@ def _sync(config: Config, rows: list[dict[str, object]], tries: int = 12) -> Non
     raise RuntimeError("the model never caught up with the warehouse")
 
 
-def personas(config: Config, only: str = "", oid: str = "real") -> int:
+def personas(config: Config, only: str = "", oid: str = "real", partial: bool = False) -> int:
     """Compare each persona with what the oracle expects. Exit code 1 on any difference.
 
     *oid*: ``real`` or ``session``, as in ``fabric_run.personas``. ``session`` stores
     object-ID grants under the lowercase UPN, which is what ``USEROBJECTID()`` returns in
-    an XMLA ``Roles=`` session.
+    an XMLA ``Roles=`` session. *partial*: the deployment was prepared with
+    ``--partial`` (#1197), so the country table is filtered too.
     """
     object_id = config.object_id if oid == "real" else config.upn.lower()
     rows = rls_hub.product_rows()
@@ -127,8 +129,8 @@ def personas(config: Config, only: str = "", oid: str = "real") -> int:
             grants = grants_hub.grant_rows(cast)
             load_grants(config, grants)
             _sync(config, grants)
-            expected_tables = grants_hub.expected_for(me, rows, cast)
-            if expected_tables != grants_hub.expected_for(persona, rows):
+            expected_tables = grants_hub.expected_for(me, rows, cast, partial=partial)
+            if expected_tables != grants_hub.expected_for(persona, rows, partial=partial):
                 raise RuntimeError(f"{persona.name}: the identity swap changed visibility")
             session = fabric_run.Xmla(config, grants_hub.ROLE)
             try:
@@ -159,7 +161,7 @@ def personas(config: Config, only: str = "", oid: str = "real") -> int:
         load_grants(
             config, grants_hub.grant_rows(grants_hub.swapped(None, config.upn, config.object_id))
         )
-    path = config.workdir / f"report-grants-{oid}.json"
+    path = config.workdir / f"report-grants-{oid}{'-partial' if partial else ''}.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"report: {path}")
     return 1 if any(item["status"] == "FAIL" for item in report) else 0
@@ -176,12 +178,19 @@ def main(argv: list[str] | None = None) -> int:
         dest="oid",
         help="which value object-ID grants carry (see personas())",
     )
+    parser.add_argument(
+        "--partial",
+        action="store_true",
+        help="prepare / compare the policy that also filters the country table (#1197)",
+    )
     args = parser.parse_args(argv)
     config = Config.from_env()
     if args.phase == "personas":
-        return personas(config, args.persona, args.oid)
+        return personas(config, args.persona, args.oid, args.partial)
+    if args.phase == "prepare":
+        prepare(config, args.partial)
+        return 0
     {
-        "prepare": prepare,
         "load": load,
         "build": fabric_run.build,
         "deploy": fabric_run.deploy,

@@ -150,9 +150,15 @@ def _dimension_test(
     are strict (``==``): with ``=`` a blank equals zero and the empty string, so a grant
     for branch 0 would show rows with no branch, and a blank grant would be a wildcard
     of 0.
+
+    On a table the dimension does not apply to (``grantNotApplicable``, #1197) only the
+    blank guard is kept: the value is not compared, but a grant that is blank there is
+    still a broken grant and matches nothing, on this table as on every other.
     """
-    value = _dax_column(grant.model_name, dimension.column)
     usable = _usable(grant, dimension)
+    if not dimension.applies_on(table_name):
+        return usable
+    value = _dax_column(grant.model_name, dimension.column)
     matches = " || ".join(
         f"{value} == {_dax_column(table_name, column)}"
         for column in dimension.on(table_name).columns
@@ -367,9 +373,22 @@ def _target_report(target: GoldGrantTargetSpec) -> dict:
     }
 
 
+def _partial_tables(security: GoldSecuritySpec) -> dict[str, dict[str, list[dict]]]:
+    """Per grant table model: each table some dimensions do not apply to, with them and
+    their reasons (#1197), so the exceptions of one table read together."""
+    result: dict[str, dict[str, list[dict]]] = {}
+    for grant in security.grant_tables:
+        for item in grant.dimensions:
+            for name, reason in item.not_applicable:
+                tables = result.setdefault(grant.model_name, {})
+                tables.setdefault(name, []).append({"dimension": item.column, "reason": reason})
+    return {model: dict(sorted(tables.items())) for model, tables in result.items()}
+
+
 def security_report(security: GoldSecuritySpec) -> dict:
     """The security part of the product report: what each filter reads and where it lands."""
     filters = table_filters(security)
+    partial = _partial_tables(security)
     return {
         "role": security.role,
         "source": security.source_path,
@@ -390,9 +409,24 @@ def security_report(security: GoldSecuritySpec) -> dict:
                         "type": item.tmdl_type,
                         "wildcard": item.wildcard,
                         "targets": [_target_report(target) for target in item.targets],
+                        **(
+                            {
+                                "not_applicable": [
+                                    {"table": name, "reason": reason}
+                                    for name, reason in item.not_applicable
+                                ]
+                            }
+                            if item.not_applicable
+                            else {}
+                        ),
                     }
                     for item in grant.dimensions
                 ],
+                **(
+                    {"partial_tables": partial[grant.model_name]}
+                    if grant.model_name in partial
+                    else {}
+                ),
             }
             for grant in security.grant_tables
         ],
@@ -401,7 +435,13 @@ def security_report(security: GoldSecuritySpec) -> dict:
             {"table": name, "reason": reason} for name, reason in security.public_tables
         ],
         "coverage": [
-            {"table": table, "grant_table": grant, "path": list(path)}
+            {
+                "table": table,
+                "grant_table": grant,
+                "path": list(path),
+                # The filter starts on a table some dimensions do not apply to (#1197).
+                **({"partial": True} if path[0] in partial.get(grant, {}) else {}),
+            }
             for table, grant, path in security.coverage
         ],
         **{

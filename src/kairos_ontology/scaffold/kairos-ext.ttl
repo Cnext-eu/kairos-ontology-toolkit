@@ -1266,6 +1266,12 @@ kairos-ext:grantColumnType a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:GrantDimension ;
     rdfs:range xsd:string .
 
+kairos-ext:grantNotApplicable a owl:AnnotationProperty ;
+    rdfs:label "grant not applicable"@en ;
+    rdfs:comment "A Gold table this dimension does not apply to, written as \"<table>: <reason>\" (#1197). The table must be filtered by the grant table through its other dimensions; on it a grant is matched on the dimensions that apply, and a grant whose value in this dimension is blank still grants nothing. Not the wildcard (that is a value of one grant, on every table) and not securityPublicTable (the table stays filtered). Only an explicit declaration lifts security.grant-dimension-table-mismatch."@en ;
+    rdfs:domain kairos-ext:GrantDimension ;
+    rdfs:range xsd:string .
+
 # Reusable data-quality policy
 
 kairos-ext:dataQualityRule a owl:AnnotationProperty ;
