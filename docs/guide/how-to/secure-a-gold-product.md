@@ -44,7 +44,8 @@ Before writing anything, agree on:
 - **The wildcard.** `*` unless you configure another. An integer dimension has none unless you
   give it one, such as `-1`.
 - **The identity.** `objectId` (`USEROBJECTID()`, recommended for a portal that embeds reports
-  with an effective identity), `upn` (`USERPRINCIPALNAME()`) or `upnOrObjectId` (either matches).
+  with an effective identity, which needs the fixed-identity connection of step 5), `upn`
+  (`USERPRINCIPALNAME()`) or `upnOrObjectId` (either matches).
 
 Model the access-relevant relationships as distinct, role-specific columns in Gold
 (`local_client_code`, `shipper_code`). Filtering a role bridge with bidirectional security
@@ -620,24 +621,58 @@ one bad row does not stop the build and the deploy with it. The `relationships` 
 written only for a direct, single-column target on a dimension table. A target on a fact or
 bridge, or through a lookup, gets none: a customer with no jobs yet is a valid grant.
 
-## 5. Assign members and test
+## 5. Give users access, assign members and test
 
-Roles ship without members. After the first deploy, the workspace admin adds users or groups to
-the role. RLS applies only to workspace **Viewers** (and to people the model or app is shared
-with); Contributors, Members and Admins see every row. Give filtered users no Build permission
-unless they need it: with Build they can query the model directly, which is why the grant
-tables are filtered as well as hidden.
+**The model's connection decides whether the filters protect anything.** A deployed Direct
+Lake model reads OneLake with each viewer's own identity (single sign-on) until you bind it to
+another connection. Under single sign-on a filtered user needs read access to the warehouse
+itself, and with that access reads every row there, past the filters. A user without it
+cannot open the model at all. So, before any filtered user is given access:
 
-Test each persona before go-live: a global user (`*` everywhere), a user with no rows, a user
-with grants in one table only (sees nothing under AND), a user with two grants that must not
-mix (example 4), and a portal user through the embed token.
+1. **Bind the model to a connection with a fixed identity**, with single sign-on off (the
+   model's settings, "Gateway and cloud connections"). The model then reads the data as that
+   identity, and a user needs the model only.
+2. **Give filtered users the report, the app or the model, and nothing else.** No workspace
+   role: a workspace Viewer can query the Gold tables and the grant tables over the
+   warehouse's SQL endpoint, where no filter applies. No permission on the warehouse either.
+   Contributors, Members and Admins see every row in the model as well. Give Build permission
+   only to users who need it: with Build they can query the model directly, which is why the
+   grant tables are filtered as well as hidden.
+3. **Add users or groups to the role in the service.** Roles ship without members, and
+   members written into the deployed model are ignored. A member added in the service is
+   still there after the next deploy.
+
+Checked on a dev workspace on 2026-12-08, with a user who had no admin rights (#1200):
+
+| The user has | Opens the model | Reads every row directly |
+|---|---|---|
+| single sign-on; the model shared, in the role, no workspace role | no: the connection fails | no |
+| single sign-on; workspace Viewer | no: the connection fails | **yes**, over the SQL endpoint |
+| fixed identity; the model shared, in the role, no workspace role | yes, and sees only the rows of its grants | no |
+
+With the fixed identity the user saw its own row of the grant table only; `CROSSFILTER`, `ALL`
+and `REMOVEFILTERS` in a query did not widen what it saw; and an embed token with an effective
+identity was accepted, which single sign-on refuses ("not supported for this datasource"). A
+portal that embeds reports therefore needs the fixed identity too.
+
+Two things that run did not settle. The fixed identity was a person's sign-in; a workspace
+identity bound the same way could not read the warehouse tables, and a production model
+should not depend on a person, so test the identity you choose. And a role removed from a
+user can keep working on the SQL endpoint for a while: check again later before you trust a
+removal.
+
+Test each persona before go-live, signed in as a user with no workspace role, never as a
+workspace admin impersonating the role: an admin tests the filter logic, not the access. Test a
+global user (`*` everywhere), a user with no rows, a user with grants in one table only (sees
+nothing under AND), a user with two grants that must not mix (example 4), and a portal user
+through the embed token. Then try the warehouse's SQL endpoint as one of them: it must refuse.
 
 ## Fixing a failure
 
 Every `security.*` finding blocks `compile --check`, `compile --emit` and `emit-gold`, and names
 the file that declares the policy.
 The full list is in the
-[quality policies](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main/docs/dev/quality-policies.md#44-security-rlsols--dd-113).
+[quality policies](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main/docs/dev/quality-policies.md#44-row-level-security--dd-263).
 The common ones:
 
 | Code | Fix |

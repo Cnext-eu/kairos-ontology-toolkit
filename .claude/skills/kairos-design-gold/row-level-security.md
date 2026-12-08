@@ -157,8 +157,10 @@ does hold customer data: add a relationship or a `grantTarget` instead.
 7. What marks "any value" in the source? If it is an empty value, the loader must write the
    wildcard.
 8. What does a user with no grant see? (Nothing. Confirm it.)
-9. How do users reach the reports: Power BI service as Viewers, or a portal embedding with an
-   effective identity? (Decides `identityExpression`.)
+9. How do users reach the reports: the Power BI service (the report, app or model shared with
+   them, never a workspace role), or a portal embedding with an effective identity? (Decides
+   `identityExpression`. Either way the model needs a fixed-identity connection: under single
+   sign-on a filtered user needs read access to the warehouse and then reads every row there.)
 10. Do grants carry a report or scope name? (One scope per grant table; per-report scope is
     not generated, record the need.)
 11. Which facts hold nothing any access rule is about? (Candidates for `securityPublicTable`,

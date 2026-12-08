@@ -61,7 +61,7 @@ uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.fabric
 | `prepare` | copies the hub, binds `kairos.yaml` to the warehouse, runs `compile --emit` and `emit-gold`, writes `profiles.yml`, the dataplatform's `generate_schema_name` macro and the source bindings |
 | `load` | creates and fills `erp.*` and `permissions.*` in the warehouse |
 | `build` | `dbt deps` and `dbt build`. Expect three warnings: a grant for a country no row has, and `kairos_case_collision` on `dim_country.country_code` (`BE`/`be`) and `dim_client.city` (`Antwerp`/`ANTWERP`) |
-| `deploy` | creates or updates the semantic model, with the runner as the one member of `Reader`, and refreshes it |
+| `deploy` | creates or updates the semantic model and refreshes it. It writes the runner as a member of `Reader`, which the service ignores (see "A restricted user"); the runs pass because the runner is a workspace admin using `Roles=` |
 | `personas` | per persona: rewrite the grant tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
 
 There are no test users. The persona under test gets the runner's identity in the
@@ -138,6 +138,38 @@ The engine filtered `dim_country` on the country alone (`two-lanes` 3 countries,
 2, `de-or-corporate`, open on the client type only, all 8), dropped every grant of
 `blank-grant` there too (0 countries, among them a `BE` grant with a blank city), and left
 `dim_client` and the invoices exactly as under the policy without the term.
+
+## A restricted user (#1200)
+
+Every run above is the maintainer, a workspace admin, impersonating the role. That tests the
+filters, not the access path. On 2026-12-08 a second account without admin rights was given
+the `--partial` model (shared with Read and Build, added to `Reader` in the service) and one
+grant, that of persona `be-sme`. Its queries went over REST `executeQueries`, as itself.
+
+| Setup | The model | Directly |
+|---|---|---|
+| as emitted (single sign-on), no workspace role | every query fails, even a constant: "The data connection is unable to connect to the data source because Entra ID authentication failed" (REST, XMLA and the browser) | OneLake 403; SQL login refused |
+| as emitted, workspace Viewer | fails the same way | SQL endpoint: all 61 clients, 92 invoices and 15 grant rows; OneLake 403 |
+| bound to a fixed-identity connection (OAuth as the admin, single sign-on off), no workspace role | 9 clients, 10 invoices, 2 countries, as `be-sme` expects; 1 row of the grant table, its own | OneLake 403 |
+
+More from that run:
+
+- `CROSSFILTER(..., None)`, `ALL(dim_client)` and `REMOVEFILTERS()` around the invoice count
+  all returned the same 10.
+- `GenerateToken` with an effective identity is refused under single sign-on ("Creating embed
+  token with effective identity is not supported for this datasource") and accepted with the
+  fixed identity.
+- Members in the deployed definition are ignored: the definition read back has none. A member
+  added in the service survives `updateDefinition`.
+- A user in no role gets `RLSNotAuthorizedForModel`; one without a Power BI licence
+  `UserNotLicensed`. REST `executeQueries` needs Build. Adding a workspace Viewer role resets a
+  Build permission shared on the model to Read.
+- In a REST session `USEROBJECTID()` returned the UPN, as in an XMLA `Roles=` session.
+- Not solved: a connection with the **workspace identity** (workspace Contributor, so ReadData
+  and ReadAll on the warehouse) could not refresh the model: "source tables either do not
+  exist or access was denied".
+- Not explained: more than 20 minutes after the Viewer role was removed, the account, listed
+  on neither the workspace nor the warehouse, still read every row over the SQL endpoint.
 
 ## The grant filter at size
 

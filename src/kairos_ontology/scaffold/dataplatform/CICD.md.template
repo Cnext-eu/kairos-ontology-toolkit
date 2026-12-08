@@ -208,12 +208,18 @@ Set these up once per target before the first deploy (DD-239):
   workspace, and can read the Warehouse, because it owns the published model and frames it.
 - **Capacity:** the workspace runs on Fabric capacity; Direct Lake needs it.
 - **Viewer access (SSO):** the model reads OneLake with each viewer's identity, so report users
-  need read access on the Warehouse, not only on the model or report.
+  need read access on the Warehouse, not only on the model or report. A model with row-level
+  security must not be used this way: see the next point.
 - **Row-level security:** roles ship inside the model and are replaced on every deploy, so never
   edit a role in the service. A policy ships real filters generated from grant tables
   (DD-263, DD-265). Roles have no members: assign
-  users or groups to each role after the first deploy. Workspace Admins, Members and
-  Contributors bypass RLS, so test it as a Viewer. See "Grant tables" below.
+  users or groups to each role in the service after the first deploy; they stay there on later
+  deploys. **Bind a secured model to a connection with a fixed identity, single sign-on off,
+  and give filtered users the model, report or app only.** With single sign-on a filtered user
+  needs read access on the Warehouse, and a user who has it (a workspace Viewer included)
+  reads every row over the SQL endpoint, past the filters. Workspace Admins, Members and
+  Contributors bypass RLS, so test as a user with no workspace role. See "Grant tables" below
+  and the hub's `secure-a-gold-product` how-to, step 5.
 
 After publishing, the workflow **refreshes (frames) every Direct Lake model** and fails the
 deploy when one cannot read its tables: a wrong `FABRIC_ITEM_ID`, a missing `gold_*` table in
@@ -273,11 +279,13 @@ directly from the warehouse; dbt does not build them. This repository loads them
 - **Upgrading from 5.36:** the source was `<product>_entitlements` in
   `_<product>_entitlements__sources.yml`. Rename the binding in `models/_sources.yml` to
   `<product>_grants`. The warehouse tables themselves do not change.
-- **Access:** viewers who read the model with their own identity (SSO) need read access on the
-  grant schema, like on Gold. A fixed-identity connection needs it for that identity only.
-- **Test before go-live:** as a Viewer without Build permission, check one user per access
-  pattern (everything, nothing, one dimension only, several dimensions) and, for a portal, the
-  same users through its embed token.
+- **Access:** only the fixed identity of the model's connection reads the grant schema, like
+  Gold. No filtered user gets access to it: under single sign-on they would need it, and would
+  then read everyone's grants.
+- **Test before go-live:** as a user with the model only (no workspace role, no Build
+  permission), check one user per access pattern (everything, nothing, one dimension only,
+  several dimensions) and, for a portal, the same users through its embed token. Then check
+  that the Warehouse's SQL endpoint refuses them.
 
 ### Who owns the report
 
