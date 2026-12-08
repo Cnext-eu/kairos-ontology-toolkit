@@ -348,6 +348,7 @@ def _gold_product_checks(
             _log_gold_product_check(entry)
         checked.append(entry)
     stale = _exclusions_applied_nowhere(gold_plans, products, shaped)
+    stale += _references_applied_nowhere(gold_plans, products, shaped)
     stale += _policies_for_unknown_products(hub, declared)
     if stale:
         entry = ("hub", stale, "")
@@ -478,6 +479,90 @@ def _exclusions_applied_nowhere(
                     severity=DiagnosticSeverity.ERROR,
                     location=SourceLocation(path=f"gold domain {domain}"),
                     rule_id="DD-112-relationship-activation",
+                )
+            )
+    return diagnostics
+
+
+#: The refusal each term already has when it names nothing (#1193).
+_REFERENCE_CODES = {
+    "rolePlayingDate": ("calendar.missing-role-column", "DD-113-calendar"),
+    "goldPrimaryRelationship": (
+        "gold.unknown-primary-relationship",
+        "DD-112-relationship-activation",
+    ),
+    "goldRelationshipCrossFilter": (
+        "gold.unknown-relationship-cross-filter",
+        "DD-238-relationship-direction",
+    ),
+    "bpaIgnoreRule": ("gold.bpa-ignore-unknown-target", "DD-238-bpa-profile"),
+    "parameterItem": ("gold.parameter-item-unresolved", "DD-262-parameter"),
+}
+
+
+def _authored_references(plan) -> set[tuple[str, str]]:
+    """``(term, value)`` for every reference a domain authors that a product may skip."""
+    gold = plan.normalized_contract.policy.gold
+    found: set[tuple[str, str]] = set()
+    calendar = getattr(gold, "calendar", None)
+    roles = getattr(getattr(calendar, "role_playing_dates", None), "value", ()) or ()
+    found.update(("rolePlayingDate", value) for value in roles)
+    for term, attribute in (
+        ("goldPrimaryRelationship", "primary_relationships"),
+        ("goldRelationshipCrossFilter", "relationship_cross_filters"),
+        ("bpaIgnoreRule", "bpa_ignore_rules"),
+    ):
+        found.update((term, value) for value in getattr(gold, attribute, ()) or ())
+    for parameter in getattr(gold, "parameters", ()) or ():
+        found.update(
+            ("parameterItem", f"{label}={kind}:{target}")
+            for label, kind, target in getattr(parameter, "items", ()) or ()
+        )
+    return found
+
+
+def _references_applied_nowhere(
+    gold_plans: dict[str, Any], products: list, shaped: dict[str, Any]
+) -> list:
+    """Fail a shared domain's reference that no product reading the domain applies (#1193).
+
+    The #1168 contract for the other authored references: a product records, and does not
+    refuse, a calendar role, primary relationship, cross-filter, practice exception or
+    parameter item of a shared domain that names a table it does not hold. No single
+    product can tell another product's table from a misspelled one; across the hub it
+    can: a value every reader left out names nothing. Judged only when every product
+    reading the domain shaped in this run.
+    """
+    from ..core.compiler.result import (
+        CompileDiagnostic,
+        DiagnosticSeverity,
+        SourceLocation,
+    )
+
+    diagnostics = []
+    for domain, plan in sorted(gold_plans.items()):
+        readers = [product.name for product in products if domain in product.domains]
+        if not readers or any(name not in shaped for name in readers):
+            continue
+        skipped = [
+            set(getattr(shaped[name], "outside_references", ()) or ()) for name in readers
+        ]
+        nowhere = set.intersection(*skipped) & _authored_references(plan)
+        for term, value in sorted(nowhere):
+            code, rule_id = _REFERENCE_CODES[term]
+            diagnostics.append(
+                CompileDiagnostic(
+                    code=code,
+                    message=(
+                        f"{term} {value!r} of shared domain {domain!r} names a table or "
+                        "measure that no Gold product including the domain holds "
+                        f"({', '.join(sorted(readers))}); a reference to a table outside "
+                        "a product is skipped there, so one that applies nowhere is a "
+                        "misspelling or a leftover"
+                    ),
+                    severity=DiagnosticSeverity.ERROR,
+                    location=SourceLocation(path=f"gold domain {domain}"),
+                    rule_id=rule_id,
                 )
             )
     return diagnostics

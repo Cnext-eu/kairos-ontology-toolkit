@@ -75,6 +75,31 @@ product is shaped it is checked fail-closed. A reference to a table that *is* in
 still fails per domain. The existing silent deferrals of `goldRelationshipCrossFilter` and
 `bpaIgnoreRule` targets now land in the same list.
 
+*Amended (#1193).* "Checked fail-closed when the product is shaped" was too strict for a
+shared domain (`gold.shared_domains`, #829). Such a domain is read by several products, and
+a reference it authors for another domain's table (a calendar role on a fact, the primary
+relationship of that role, a cross-filter, a practice exception, a field-parameter item)
+is right in the products that hold the table and failed every product that does not. A
+product could therefore not leave out a domain another product still used without deleting
+the shared calendar's roles for it, which matters most under row-level security (DD-263),
+where every fact a product holds must be covered.
+
+A product now records such a reference in `outside_references` (the report's
+`references_outside_product`) and shapes without it. Three limits keep this fail-closed:
+
+- Only a shared domain's references are skipped. A domain only one product reads has no
+  other product to mean, so its reference to a missing table fails as before, in
+  `emit-gold` too.
+- A reference to a table the product *does* hold still fails: a missing or non-date column,
+  an edge between two held tables that names no relationship.
+- No single product can tell another product's table from a misspelled one. `compile --all
+  --check` can: a reference that every product reading the domain left out fails with the
+  term's own code, as #1168 does for `goldExcludeRelationship`. It is judged only when every
+  reading product shaped in the run.
+
+A product whose calendar roles were all skipped needs no check of its own: each of its
+facts then has no date relationship, which `gold.fact-without-date` already reports.
+
 **A dangling foreign key is reported, not dropped.** Where #207's fix skipped silently,
 `unresolved_relationships` now records `(property, source_table, target_class)` for any
 foreign key whose join column was materialized but whose target is not in the product. It

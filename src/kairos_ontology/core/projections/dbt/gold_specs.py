@@ -450,6 +450,13 @@ class DimensionalGoldSpec:
     #: reported here, checked fail-closed when the product is shaped. Always empty at
     #: product level.
     deferred_references: tuple[tuple[str, str], ...] = ()
+    #: ``(term, value)`` for each reference a *shared* domain authored that this product
+    #: did not apply, because it names a table (or measure) the product does not hold
+    #: (#1193): the same terms as ``deferred_references``, plus ``parameterItem``. A
+    #: shared domain is read by several products; ``compile --all --check`` fails a
+    #: reference that no product reading the domain applied. Always empty on a
+    #: single-domain compile.
+    outside_references: tuple[tuple[str, str], ...] = ()
     #: Authored ``goldExcludeRelationship`` values that removed an edge from this product
     #: (#1012), as authored. The Silver relationship and its column are untouched.
     excluded_relationships: tuple[str, ...] = ()
