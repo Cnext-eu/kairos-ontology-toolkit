@@ -385,7 +385,7 @@ checked against the shaped product in `security_shape.py`. All block:
 | `security.invalid-grant-table` | a `GrantTable` (DD-265) without schema, table, or user column; a dimension without its own `grantColumn`, or using a column twice; or a warehouse table declared twice |
 | `security.grant-dimension-missing` | a grant table declares no `grantDimension` |
 | `security.grant-wildcard-missing` | an integer grant dimension without an integer `grantWildcard` |
-| `security.grant-dimension-table-mismatch` | the dimensions of one grant table are on more than one Gold table |
+| `security.grant-dimension-table-mismatch` | the dimensions of one grant table are not on the same Gold table, or not on each of the tables it filters |
 | `security.grant-lookup-with-other-dimensions` | a grant dimension uses a lookup and its table has other dimensions; a lookup is evaluated as a set, for a one-dimension table only |
 
 Checked on the whole product only (`gold_security/security_coverage.py`), in `emit-gold` and

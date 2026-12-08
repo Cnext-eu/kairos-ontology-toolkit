@@ -278,8 +278,8 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
                 ),
                 uri,
             )
-        target = _normalize_target(item.target, uri)
-        if target.lookup is not None and len(fact.dimensions) > 1:
+        targets = _dimension_targets(item, column, f"{schema}.{name}", uri)
+        if any(target.lookup is not None for target in targets) and len(fact.dimensions) > 1:
             # A list (one dimension) looks its values up once, as a set. A grant with
             # several conditions is tested row by row, where a lookup would run for every
             # row and every grant; that form is not generated (DD-265).
@@ -297,7 +297,9 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
                 uri,
             )
         dimensions.append(
-            GrantDimensionSpec(column=column, key_type=key_type, wildcard=wildcard, target=target)
+            GrantDimensionSpec(
+                column=column, key_type=key_type, wildcard=wildcard, targets=targets
+            )
         )
     return GrantTableSpec(
         resource_uri=uri,
@@ -307,6 +309,49 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
         grant_id_column=grant_id,
         dimensions=tuple(sorted(dimensions, key=lambda item: item.column.casefold())),
     )
+
+
+def _dimension_targets(
+    fact: GrantDimensionFact, column: str, table: str, uri: str
+) -> tuple[EntitlementTargetSpec, ...]:
+    """What a dimension is matched with: one target per Gold table the grant table filters.
+
+    The usual case is one table, written on the dimension itself (``targetColumn``). A
+    grant table that filters several tables gives each dimension one ``grantTarget`` per
+    table instead.
+    """
+    direct = fact.target
+    written = any(
+        _values(part)
+        for part in (
+            direct.columns,
+            direct.lookup_table,
+            direct.lookup_key_column,
+            direct.lookup_return_column,
+            direct.lookup_condition_column,
+            direct.lookup_condition_values,
+        )
+    )
+    if fact.targets and written:
+        raise _fail(
+            "security.invalid-grant-table",
+            (
+                f"dimension {column!r} of grant table {table} has a targetColumn of its own "
+                "and grantTarget nodes; write the target on the dimension (one Gold table) "
+                "or as one grantTarget per table, not both"
+            ),
+            uri,
+        )
+    targets = tuple(_normalize_target(item, uri) for item in fact.targets or (direct,))
+    tables = [item.columns[0].split(".", 1)[0].casefold() for item in targets]
+    if len(set(tables)) != len(tables):
+        raise _fail(
+            "security.invalid-target",
+            f"dimension {column!r} of grant table {table} targets one table twice; "
+            "list every column of a table in one grantTarget",
+            uri,
+        )
+    return tuple(sorted(targets, key=lambda item: item.columns))
 
 
 def _table_wildcard(

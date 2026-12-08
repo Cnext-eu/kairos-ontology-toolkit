@@ -378,12 +378,13 @@ class GoldEntitlementTableSpec:
 
 @dataclass(frozen=True, slots=True)
 class GoldGrantDimensionSpec:
-    """One grant dimension resolved against the target table (DD-265).
+    """One grant dimension resolved against the product's tables (DD-265).
 
-    ``columns`` are columns of the grant table's target table; the grant's value matching
-    any of them is enough. ``lookup`` is only ever set on the single dimension of a list:
-    the value is then matched with the lookup's key column, and the lookup's return column
-    with ``columns``.
+    ``targets`` holds one target per Gold table the grant table filters, in table order.
+    A target's columns are columns of that table; the grant's value matching any of them
+    is enough. A target's ``lookup`` is only ever set on the single dimension of a list:
+    the value is then matched with the lookup's key column, and the lookup's return
+    column with the target's columns.
     """
 
     column: str
@@ -391,17 +392,20 @@ class GoldGrantDimensionSpec:
     tmdl_type: str
     #: The value meaning "any"; never empty.
     wildcard: str
-    columns: tuple[str, ...]
-    lookup: GoldEntitlementLookupSpec | None = None
+    targets: tuple[GoldEntitlementTargetSpec, ...]
+
+    def on(self, table_name: str) -> GoldEntitlementTargetSpec:
+        """This dimension's target on one of the grant table's Gold tables."""
+        return next(item for item in self.targets if item.table_name == table_name)
 
 
 @dataclass(frozen=True, slots=True)
 class GoldGrantTableSpec:
     """A grant table as the semantic model carries it: hidden, no relationships (DD-265).
 
-    One row per grant, one column per dimension. ``target_table`` is the one Gold table
-    every dimension is matched on: its row filter shows a row when any of the user's
-    grants matches it on every dimension.
+    One row per grant, one column per dimension. ``target_tables`` are the Gold tables
+    it filters, usually one: a table's row filter shows a row when any of the user's
+    grants matches it on every dimension, and every dimension names its columns on each.
     """
 
     model_name: str
@@ -409,7 +413,7 @@ class GoldGrantTableSpec:
     table_name: str
     user_column: str
     grant_id_column: str
-    target_table: str
+    target_tables: tuple[str, ...]
     dimensions: tuple[GoldGrantDimensionSpec, ...]
 
 

@@ -964,7 +964,10 @@ class GrantDimensionFact:
     key_column: AuthoredValuesFact
     key_type: AuthoredValuesFact
     wildcard: AuthoredValuesFact
+    #: The target written on the dimension itself (``targetColumn``, optional lookup).
     target: EntitlementTargetFact
+    #: ``kairos-ext:grantTarget`` nodes: one per Gold table, when the table filters several.
+    targets: tuple[EntitlementTargetFact, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1231,7 +1234,8 @@ class GrantDimensionSpec:
     key_type: EntitlementKeyType
     #: The value meaning "any"; never empty (``security.grant-wildcard-missing``).
     wildcard: str
-    target: EntitlementTargetSpec
+    #: One target per Gold table the grant table filters; usually one.
+    targets: tuple[EntitlementTargetSpec, ...]
 
 
 @dataclass(frozen=True, slots=True)

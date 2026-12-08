@@ -395,7 +395,11 @@ kairos-ext:GrantTable a owl:Class ;
 
 kairos-ext:GrantDimension a owl:Class ;
     rdfs:label "Grant dimension"@en ;
-    rdfs:comment "One dimension column of a grant table (grantColumn) and the Gold columns its value is matched with (targetColumn; several on one table are ORed). All dimensions of a grant table are on one Gold table (DD-265)."@en .
+    rdfs:comment "One dimension column of a grant table (grantColumn) and the Gold columns its value is matched with (targetColumn; several on one table are ORed). All dimensions of a grant table are on the same Gold table, or on each of the tables it filters, with one grantTarget per table (DD-265)."@en .
+
+kairos-ext:GrantTarget a owl:Class ;
+    rdfs:label "Grant target"@en ;
+    rdfs:comment "What a grant dimension is matched with on one Gold table: its targetColumn values, optionally through a lookup. Only needed when a grant table filters several Gold tables; for one table the target is written on the dimension itself (DD-265)."@en .
 
 kairos-ext:AdapterSupport a owl:Class ;
     rdfs:label "Adapter support"@en ;
@@ -1169,7 +1173,7 @@ kairos-ext:entitlementTarget a owl:AnnotationProperty ;
 
 kairos-ext:targetColumn a owl:AnnotationProperty ;
     rdfs:label "target column"@en ;
-    rdfs:comment "A \"Table.column\" business-key column the entitlement key, or a grant dimension's value, is matched against. Several values on one table are ORed. Never a generated surrogate key. Used on an EntitlementTarget and on a GrantDimension."@en ;
+    rdfs:comment "A \"Table.column\" business-key column the entitlement key, or a grant dimension's value, is matched against. Several values on one table are ORed. Never a generated surrogate key. Used on an EntitlementTarget, a GrantDimension and a GrantTarget."@en ;
     rdfs:range xsd:string .
 
 kairos-ext:lookupTable a owl:AnnotationProperty ;
@@ -1244,6 +1248,12 @@ kairos-ext:grantDimension a owl:AnnotationProperty ;
     rdfs:comment "One dimension column of a grant table and what it is matched with. A grant matches a row when every dimension matches (AND); a user's grants add up (OR)."@en ;
     rdfs:domain kairos-ext:GrantTable ;
     rdfs:range kairos-ext:GrantDimension .
+
+kairos-ext:grantTarget a owl:AnnotationProperty ;
+    rdfs:label "grant target"@en ;
+    rdfs:comment "One per Gold table, when a grant table filters several: the columns of that table this dimension is matched with. Every dimension of the grant table then has a grantTarget on each of those tables, and no targetColumn of its own."@en ;
+    rdfs:domain kairos-ext:GrantDimension ;
+    rdfs:range kairos-ext:GrantTarget .
 
 kairos-ext:grantColumn a owl:AnnotationProperty ;
     rdfs:label "grant column"@en ;

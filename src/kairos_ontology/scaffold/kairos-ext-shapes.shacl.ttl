@@ -767,6 +767,18 @@ kairos-ext:GrantDimensionShape a sh:NodeShape ;
     sh:property [ sh:path kairos-ext:grantColumnType ; sh:maxCount 1 ;
                   sh:in ( "string" "integer" ) ] ;
     sh:property [ sh:path kairos-ext:grantWildcard ; sh:maxCount 1 ] ;
+    # The target is written on the dimension (one Gold table) or as one grantTarget per
+    # table; the normalizer refuses both together.
+    sh:or ( [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ]
+            [ sh:path kairos-ext:grantTarget ; sh:minCount 1 ] ) ;
+    sh:property [ sh:path kairos-ext:grantTarget ; sh:node kairos-ext:GrantTargetShape ] ;
+    sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupReturnColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupConditionColumn ; sh:maxCount 1 ] .
+
+kairos-ext:GrantTargetShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:GrantTarget ;
     sh:property [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;

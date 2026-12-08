@@ -406,6 +406,33 @@ several-per-row values that must stay combined with other conditions and cannot 
 as columns. It would come with that performance cost, and would first have to be measured
 on a real model with realistic grant counts. Until then, model the value as a column.
 
+### One grant table, several filtered tables
+
+Facts follow their dimension through relationships, so a grant table usually filters one
+table. Sometimes a second table carries the same columns and is not related to the first: a
+claim that repeats the job's company and branch. Give every dimension one `grantTarget` per
+table, instead of a `targetColumn` of its own:
+
+```turtle
+sec:StaffGrants a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "StaffGrants" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension
+      [ kairos-ext:grantColumn "company_reference" ;
+        kairos-ext:grantTarget [ kairos-ext:targetColumn "Job.company_code" ] ,
+                               [ kairos-ext:targetColumn "Claim.job_company_code" ] ] ,
+      [ kairos-ext:grantColumn "branch_reference" ;
+        kairos-ext:grantTarget [ kairos-ext:targetColumn "Job.branch_code" ] ,
+                               [ kairos-ext:targetColumn "Claim.job_branch_code" ] ] .
+```
+
+Each table gets the same rule on its own columns: a claim is visible when any of the user's
+grants matches the claim's company and branch. The one-row rule applies per table, so
+**every dimension must be on every table** (`security.grant-dimension-table-mismatch`): a
+grant that names a client cannot filter a claim table that has no client column. Write the
+target on the dimension or as `grantTarget` nodes, not both.
+
 ### Secure by design: turn on the requirement
 
 Once one product is secured, the others should not ship open by accident. A hub enables the
@@ -591,7 +618,7 @@ The common ones:
 | `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
 | `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs schema, table, user column and at least one `grantDimension`; a dimension needs its own `grantColumn`, used once |
 | `security.grant-wildcard-missing` | give the integer dimension an integer `entitlementWildcard` such as `"-1"` |
-| `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table; bring a value held elsewhere onto it |
+| `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table, or of each table the grant table filters; bring a value held elsewhere onto it |
 | `security.grant-lookup-with-other-dimensions` | a lookup is only for a grant table with one dimension; bring the value onto the target table in Gold, or give it a one-dimension grant table of its own (see "The one-row rule") |
 
 ## Retired: security in a domain file

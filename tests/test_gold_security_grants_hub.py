@@ -95,7 +95,7 @@ def test_the_report_names_the_grant_table_and_its_reach(hub: Path):
     security = report["security"]
     assert security["entitlement_tables"] == []
     (grant,) = security["grant_tables"]
-    assert grant["table"] == grants_hub.GRANTS and grant["target_table"] == rls_hub.DIM_CLIENT
+    assert grant["table"] == grants_hub.GRANTS and grant["target_tables"] == [rls_hub.DIM_CLIENT]
     assert {"table": "fact_invoice", "entitlement_table": grants_hub.MODEL_TABLE} == {
         key: value
         for key, value in next(

@@ -47,6 +47,7 @@ _SECURITY_PREDICATES = (
     EXT.failClosed,
     EXT.grantTable,
     EXT.grantDimension,
+    EXT.grantTarget,
     EXT.grantIdColumn,
     EXT.grantWildcard,
     EXT.grantSchema,
@@ -132,6 +133,16 @@ def _grant_dimension(graph: Graph, node: URIRef | BNode) -> GrantDimensionFact:
         key_type=_required(graph, node, EXT.grantColumnType),
         wildcard=_required(graph, node, EXT.grantWildcard),
         target=_target(graph, node),
+        targets=tuple(
+            sorted(
+                (
+                    _target(graph, item)
+                    for item in graph.objects(node, EXT.grantTarget)
+                    if isinstance(item, (URIRef, BNode))
+                ),
+                key=lambda item: item.sort_key,
+            )
+        ),
     )
 
 

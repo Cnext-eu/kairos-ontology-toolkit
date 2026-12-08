@@ -188,7 +188,7 @@ def test_a_grant_table_binds_and_normalizes():
         ("company_reference", "*"),
         ("party_reference", "*"),
     ]
-    assert grant.dimensions[2].target.columns == (
+    assert grant.dimensions[2].targets[0].columns == (
         "dim_job.controlling_customer",
         "dim_job.local_client",
     )
@@ -794,7 +794,7 @@ def test_a_list_may_look_its_values_up():
         ]
     )
     report = security_report(security)["grant_tables"][0]
-    assert report["dimensions"][0]["lookup"]["table"] == "fact_consignment"
+    assert report["dimensions"][0]["targets"][0]["lookup"]["table"] == "fact_consignment"
     (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
     tests = source["tables"][0]["columns"][1]["tests"]
     # Compared with the lookup's key column; no relationships test, as for any lookup.
@@ -844,6 +844,130 @@ def test_a_lookup_beside_another_dimension_says_what_to_do_instead():
     assert raised.value.code == "security.grant-lookup-with-other-dimensions"
     assert "'mode_reference'" in message
     assert "a grant table of its own" in message and "ANDed" in message
+
+
+# --- one grant table, several filtered tables -------------------------------------------
+
+_CLAIM = _table(
+    "fact_claim",
+    GoldTableRole.FACT,
+    _column("claim_no"),
+    _column("job_company"),
+    _column("job_branch", CanonicalTypeKind.INT32),
+    _column("claimant"),
+)
+TABLES_WITH_CLAIM = (*TABLES, _CLAIM)
+ALIASES_WITH_CLAIM = {table.name.casefold(): table for table in TABLES_WITH_CLAIM}
+
+_TWO_TABLES = """
+      [ kairos-ext:grantColumn "company_reference" ;
+        kairos-ext:grantTarget [ kairos-ext:targetColumn "dim_job.company_code" ] ,
+                               [ kairos-ext:targetColumn "fact_claim.job_company" ] ] ,
+      [ kairos-ext:grantColumn "branch_reference" ;
+        kairos-ext:grantColumnType "integer" ;
+        kairos-ext:grantWildcard "-1" ;
+        kairos-ext:grantTarget [ kairos-ext:targetColumn "dim_job.branch_id" ] ,
+                               [ kairos-ext:targetColumn "fact_claim.job_branch" ] ]"""
+
+CLAIMS = [
+    {"claim_no": "C1", "job_company": "ACME BE", "job_branch": 10, "claimant": "P1"},
+    {"claim_no": "C2", "job_company": "ACME US", "job_branch": 30, "claimant": "P1"},
+    {"claim_no": "C3", "job_company": "ACME US", "job_branch": 40, "claimant": "P2"},
+    {"claim_no": "C4", "job_company": None, "job_branch": None, "claimant": None},
+]
+
+
+def _shape_with_claim(text: str):
+    return shape_security(normalize(text), TABLES_WITH_CLAIM, ALIASES_WITH_CLAIM)
+
+
+def test_one_grant_table_can_filter_several_tables():
+    """A claim carries the job's company and branch: the same grants filter both tables."""
+    security = _shape_with_claim(policy_ttl(dimensions=_TWO_TABLES))
+    (grant,) = security.grant_tables
+    assert grant.target_tables == ("dim_job", "fact_claim")
+    filters = table_filters(security)
+    assert set(filters) == {"dim_job", "fact_claim"}
+    assert "'dim_job'[company_code]" in filters["dim_job"]
+    assert "'fact_claim'[job_company]" in filters["fact_claim"]
+    assert "'dim_job'" not in filters["fact_claim"]
+    # anna: all of ACME BE, and branch 30 of ACME US
+    tables = {"dim_job": JOBS, "fact_claim": CLAIMS, "grant_StaffGrants": GRANTS[:2]}
+    ctx = dax_eval.Context("anna@example.test", "anna", tables)
+    jobs = dax_eval.visible(filters["dim_job"], "dim_job", ctx)
+    claims = dax_eval.visible(filters["fact_claim"], "fact_claim", ctx)
+    assert {row["job_no"] for row in jobs} == {"J1", "J2", "J3", "J5", "J7"}
+    assert {row["claim_no"] for row in claims} == {"C1", "C2"}
+    claim_policy = GrantPolicy(
+        "objectId",
+        "user_reference",
+        (
+            Dimension("company_reference", ("job_company",)),
+            Dimension("branch_reference", ("job_branch",), wildcard=-1),
+        ),
+    )
+    expected = grant_oracle.visible(claim_policy, GRANTS[:2], CLAIMS, "", "anna")
+    assert {row["claim_no"] for row in expected} == {"C1", "C2"}
+    # Coverage is seeded from every table the grant table filters.
+    assert check_security_coverage(security, TABLES_WITH_CLAIM, RELATIONSHIPS, ()) == ()
+    report = security_report(security)["grant_tables"][0]
+    assert report["target_tables"] == ["dim_job", "fact_claim"]
+    assert [target["table"] for target in report["dimensions"][0]["targets"]] == [
+        "dim_job",
+        "fact_claim",
+    ]
+
+
+def test_a_list_can_filter_several_tables():
+    dimensions = (
+        '[ kairos-ext:grantColumn "company_reference" ; kairos-ext:grantTarget '
+        '[ kairos-ext:targetColumn "dim_job.company_code" ] , '
+        '[ kairos-ext:targetColumn "fact_claim.job_company" ] ]'
+    )
+    security = _shape_with_claim(policy_ttl(dimensions=dimensions, grant_id=""))
+    filters = table_filters(security)
+    assert "'dim_job'[company_code] IN __allowed_1" in filters["dim_job"]
+    assert "'fact_claim'[job_company] IN __allowed_1" in filters["fact_claim"]
+
+
+@pytest.mark.parametrize(
+    ("dimensions", "code", "says"),
+    [
+        # one dimension is on both tables, the other on the job table only
+        (
+            '[ kairos-ext:grantColumn "company_reference" ; kairos-ext:grantTarget '
+            '[ kairos-ext:targetColumn "dim_job.company_code" ] , '
+            '[ kairos-ext:targetColumn "fact_claim.job_company" ] ] , '
+            '[ kairos-ext:grantColumn "party_reference" ; '
+            'kairos-ext:targetColumn "dim_job.local_client" ]',
+            "security.grant-dimension-table-mismatch",
+            "company_reference: dim_job, fact_claim; party_reference: dim_job",
+        ),
+        # a target on the dimension and grantTarget nodes
+        (
+            '[ kairos-ext:grantColumn "company_reference" ; '
+            'kairos-ext:targetColumn "dim_job.company_code" ; kairos-ext:grantTarget '
+            '[ kairos-ext:targetColumn "fact_claim.job_company" ] ]',
+            "security.invalid-grant-table",
+            "not both",
+        ),
+        # the same table in two targets
+        (
+            '[ kairos-ext:grantColumn "party_reference" ; kairos-ext:grantTarget '
+            '[ kairos-ext:targetColumn "dim_job.local_client" ] , '
+            '[ kairos-ext:targetColumn "dim_job.controlling_customer" ] ]',
+            "security.invalid-target",
+            "targets one table twice",
+        ),
+    ],
+)
+def test_several_tables_must_be_declared_consistently(dimensions, code, says):
+    with pytest.raises((PolicyNormalizationError, GoldContractError)) as raised:
+        _shape_with_claim(policy_ttl(dimensions=dimensions, grant_id=""))
+    error = raised.value
+    codes = [item.code for item in getattr(error, "findings", ())] or [error.code]
+    assert codes == [code]
+    assert says in str(error)
 
 
 # --- what is emitted --------------------------------------------------------------------
@@ -898,7 +1022,7 @@ def test_the_product_report_lists_the_grant_table():
     assert report["entitlement_tables"] == []
     (grant,) = report["grant_tables"]
     assert grant["model_table"] == "grant_StaffGrants"
-    assert grant["target_table"] == "dim_job"
+    assert grant["target_tables"] == ["dim_job"]
     assert [item["column"] for item in grant["dimensions"]] == [
         "branch_reference",
         "company_reference",

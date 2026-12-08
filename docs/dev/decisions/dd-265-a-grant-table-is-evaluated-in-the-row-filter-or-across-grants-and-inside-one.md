@@ -4,7 +4,8 @@
 **Date:** 2026-12-08
 **Affects:** `scaffold/kairos-ext.ttl` and its SHACL shapes (`GrantTable`, `GrantDimension`,
 `grantTable`, `grantSchema`, `grantTableName`, `grantUserColumn`, `grantIdColumn`,
-`grantDimension`, `grantColumn`, `grantColumnType`, `grantWildcard`; `targetColumn` loses its
+`grantDimension`, `grantColumn`, `grantColumnType`, `grantWildcard`, `GrantTarget`,
+`grantTarget`; `targetColumn` loses its
 single-class domain), `core/projections/dbt/gold_security/`
 (`security_bind`, `security_normalize`, `security_shape`, `security_render`,
 `security_coverage`, `security_sources`), `policy_specs.py`, `gold_specs.py`,
@@ -89,8 +90,12 @@ with no branch, and a wildcard of `0` would make a blank grant a wildcard; witho
 a blank grant value matches every row whose column is blank. The test interpreter models both
 operators, and two tests show each omission leaking.
 
-**5. One target table; a lookup only in a list.** A grant is matched on one row, so every
-dimension must be on the same Gold table (`security.grant-dimension-table-mismatch`). Facts and
+**5. One row; a lookup only in a list.** A grant is matched on one row, so every dimension
+must be on the same Gold table (`security.grant-dimension-table-mismatch`). A grant table may
+filter several tables that carry the same columns and are not related to each other (a job
+table and a claim table that repeats the job's company): every dimension then has one
+`grantTarget` per table instead of a `targetColumn` of its own, each table gets the same rule
+on its own columns, and every dimension must be on every table. Facts and
 bridges are reached from that table through relationships, and the coverage proof of DD-263
 treats a grant table like an entitlement table that targets it. Dimensions obey the rules of
 any target (`security.surrogate-target`, `security.key-type-mismatch`,

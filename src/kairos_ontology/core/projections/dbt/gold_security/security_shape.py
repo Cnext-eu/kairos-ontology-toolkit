@@ -209,40 +209,55 @@ def _shape_grant_table(
 ) -> GoldGrantTableSpec | None:
     """Resolve a grant table against the product's tables (DD-265).
 
-    A grant is matched on one row, so every dimension must be on the same Gold table:
-    the table whose row filter tests the user's grants. Each dimension obeys the rules
-    of an entitlement target (a business key of the dimension's type).
+    A grant is matched on one row, so every dimension must be on the Gold table whose
+    row filter tests the user's grants. A grant table may filter several tables; every
+    dimension then names its columns on each of them. Each target obeys the rules of an
+    entitlement target (a business key of the dimension's type).
     """
     before = len(findings)
+    label = f"{grant.schema}.{grant.table_name}"
     dimensions: list[GoldGrantDimensionSpec] = []
-    tables: set[str] = set()
     for item in grant.dimensions:
-        try:
-            shaped = _shape_target(item.target, item.key_type, grant.resource_uri, aliases)
-        except GoldContractError as exc:
-            findings.append(exc)
-            continue
-        tables.add(shaped.table_name)
+        shaped: list[GoldEntitlementTargetSpec] = []
+        for target in item.targets:
+            try:
+                shaped.append(_shape_target(target, item.key_type, grant.resource_uri, aliases))
+            except GoldContractError as exc:
+                findings.append(exc)
+        names = [target.table_name for target in shaped]
+        if len(set(names)) != len(names):  # two names of one table: a class and its alias
+            findings.append(
+                GoldContractError(
+                    "security.invalid-target",
+                    f"dimension {item.column!r} of grant table {label} targets one table "
+                    "twice; list every column of a table in one grantTarget",
+                    rule_id=_DYNAMIC_RULE,
+                    resource_uri=grant.resource_uri,
+                )
+            )
         dimensions.append(
             GoldGrantDimensionSpec(
                 column=item.column,
                 tmdl_type=_KEY_TMDL[item.key_type],
                 wildcard=item.wildcard,
-                columns=shaped.columns,
-                lookup=shaped.lookup,
+                targets=tuple(sorted(shaped, key=lambda target: target.table_name)),
             )
         )
     if len(findings) > before:
         return None
-    if len(tables) > 1:
+    covered = {
+        item.column: tuple(target.table_name for target in item.targets) for item in dimensions
+    }
+    if len(set(covered.values())) > 1:
+        listed = "; ".join(f"{column}: {', '.join(tables)}" for column, tables in covered.items())
         findings.append(
             GoldContractError(
                 "security.grant-dimension-table-mismatch",
                 (
-                    f"the dimensions of grant table {grant.schema}.{grant.table_name} target "
-                    f"{sorted(tables)!r}; a grant is matched on one row, so every dimension "
-                    "must be a column of the same Gold table. Bring the value onto that "
-                    "table, or keep that dimension in an entitlement table of its own"
+                    f"the dimensions of grant table {label} are not on the same Gold tables "
+                    f"({listed}); a grant is matched on one row, so every dimension must be "
+                    "a column of each table the grant table filters. Bring the value onto "
+                    "that table in Gold, or give that dimension a grant table of its own"
                 ),
                 rule_id=_DYNAMIC_RULE,
                 resource_uri=grant.resource_uri,
@@ -255,7 +270,7 @@ def _shape_grant_table(
         table_name=grant.table_name,
         user_column=grant.user_column,
         grant_id_column=grant.grant_id_column,
-        target_table=next(iter(tables)),
+        target_tables=next(iter(covered.values())),
         dimensions=tuple(dimensions),
     )
 
@@ -359,7 +374,7 @@ def _shape_public(
     targeted = {
         target.table_name.casefold() for item in entitlements for target in item.targets
     }
-    targeted |= {item.target_table.casefold() for item in grants}
+    targeted |= {name.casefold() for item in grants for name in item.target_tables}
     resolved: dict[str, str] = {}
     for value, reason in source.public_tables:
         table = aliases.get(value.casefold())

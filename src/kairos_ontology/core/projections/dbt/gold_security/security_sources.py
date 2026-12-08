@@ -125,7 +125,6 @@ _WARN = {"config": {"severity": "warn"}}
 
 def _dimension_tests(
     dimension: GoldGrantDimensionSpec,
-    grant: GoldGrantTableSpec,
     roles: dict[str, GoldTableRole],
     seen: set[tuple[str, str]],
 ) -> list:
@@ -143,23 +142,30 @@ def _dimension_tests(
         literal = "'" + dimension.wildcard.replace("'", "''") + "'"
     else:
         literal = dimension.wildcard
-    # With a lookup the value is compared with the lookup's key column, and a value with
-    # no lookup row yet is a valid grant, as for an entitlement table.
-    compared = [(grant.target_table, column) for column in dimension.columns]
-    if dimension.lookup is not None:
-        compared = [(dimension.lookup.table_name, dimension.lookup.key_column)]
-    elif len(dimension.columns) == 1 and roles.get(grant.target_table) is GoldTableRole.DIMENSION:
-        tests.append(
-            {
-                "relationships": {
-                    "arguments": {
-                        "to": f"ref('{grant.target_table}')",
-                        "field": dimension.columns[0],
-                    },
-                    "config": {"severity": "warn", "where": f"{dimension.column} <> {literal}"},
+    # Per Gold table the dimension is matched on. With a lookup the value is compared with
+    # the lookup's key column, and a value with no lookup row yet is a valid grant, as for
+    # an entitlement table.
+    compared: list[tuple[str, str]] = []
+    for target in dimension.targets:
+        if target.lookup is not None:
+            compared.append((target.lookup.table_name, target.lookup.key_column))
+            continue
+        compared.extend((target.table_name, column) for column in target.columns)
+        if len(target.columns) == 1 and roles.get(target.table_name) is GoldTableRole.DIMENSION:
+            tests.append(
+                {
+                    "relationships": {
+                        "arguments": {
+                            "to": f"ref('{target.table_name}')",
+                            "field": target.columns[0],
+                        },
+                        "config": {
+                            "severity": "warn",
+                            "where": f"{dimension.column} <> {literal}",
+                        },
+                    }
                 }
-            }
-        )
+            )
     if dimension.tmdl_type == "string":
         for table, column in compared:
             if (table, column) in seen:
@@ -219,7 +225,7 @@ def _grant_source(
                     "description": (
                         f"Dimension of the grant; {dimension.wildcard!r} means any value."
                     ),
-                    "tests": _dimension_tests(dimension, grant, roles, seen),
+                    "tests": _dimension_tests(dimension, roles, seen),
                 }
                 for dimension in grant.dimensions
             ),

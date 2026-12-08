@@ -152,7 +152,7 @@ def _filters(security: GoldSecuritySpec) -> list[tuple[str, str, str, set[str]]]
             "grant table",
             item.model_name,
             f"{item.schema}.{item.table_name}",
-            {item.target_table.casefold()},
+            {name.casefold() for name in item.target_tables},
         )
         for item in security.grant_tables
     )
@@ -276,9 +276,11 @@ def _check_protected_conflicts(
         if len(target.columns) > 1
     }
     or_tables |= {
-        grant.target_table.casefold()
+        target.table_name.casefold()
         for grant in security.grant_tables
-        if any(len(item.columns) > 1 for item in grant.dimensions)
+        for item in grant.dimensions
+        for target in item.targets
+        if len(target.columns) > 1
     }
     return [
         _error(
