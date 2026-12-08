@@ -98,10 +98,15 @@ uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.grants
 
 `load` also fills `permissions.ClientGrants`; `build` and `deploy` are the phases above.
 `personas` rewrites the grant table per persona, refreshes until the model holds it, queries
-over XMLA with `Roles=Reader` and compares with `grants_hub.expected_for`. Expect warnings
+over XMLA with `Roles=Reader` and compares with `grants_hub.expected_for`. It takes
+`--object-id session` like `fabric_run`. Expect warnings
 from `build`: the personas hold blank and null grants on purpose.
 
-Not run yet when this was written. Its first run is the first time the engine evaluates the
-grant filter, so it is where three things the CI interpreter only models are settled: `==`
-between a text column and a text literal, `TRIM ( … ) <> ""` on a blank, and `FILTER` over a
-table variable inside a row filter on a Direct Lake model.
+Run on a dev workspace on 2026-12-08 (#1194), with `--object-id session` (see above: in an
+XMLA `Roles=` session `USEROBJECTID()` returns the UPN, so with the default only the persona
+stored by UPN can pass). All ten personas passed, and so did the eight of `fabric_run` with
+their one-dimension grant tables. That settles on a real engine what the CI interpreter only
+models: `==` between a text column and a text literal, `TRIM ( ... ) <> ""` on a blank, as a
+filter argument and inside `FILTER`, and `FILTER` over a table variable inside a row filter on
+a Direct Lake model. The run uses a handful of grants per user; it says nothing about a user
+with hundreds of grants on a large table.

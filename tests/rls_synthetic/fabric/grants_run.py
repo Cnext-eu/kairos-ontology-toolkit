@@ -108,15 +108,21 @@ def _sync(config: Config, rows: list[dict[str, object]], tries: int = 12) -> Non
     raise RuntimeError("the model never caught up with the warehouse")
 
 
-def personas(config: Config, only: str = "") -> int:
-    """Compare each persona with what the oracle expects. Exit code 1 on any difference."""
+def personas(config: Config, only: str = "", oid: str = "real") -> int:
+    """Compare each persona with what the oracle expects. Exit code 1 on any difference.
+
+    *oid*: ``real`` or ``session``, as in ``fabric_run.personas``. ``session`` stores
+    object-ID grants under the lowercase UPN, which is what ``USEROBJECTID()`` returns in
+    an XMLA ``Roles=`` session.
+    """
+    object_id = config.object_id if oid == "real" else config.upn.lower()
     rows = rls_hub.product_rows()
     report = []
     try:
         for persona in grants_hub.PERSONAS:
             if only and persona.name != only:
                 continue
-            cast = grants_hub.swapped(persona.name, config.upn, config.object_id)
+            cast = grants_hub.swapped(persona.name, config.upn, object_id)
             me = next(item for item in cast if item.name == persona.name)
             grants = grants_hub.grant_rows(cast)
             load_grants(config, grants)
@@ -153,7 +159,7 @@ def personas(config: Config, only: str = "") -> int:
         load_grants(
             config, grants_hub.grant_rows(grants_hub.swapped(None, config.upn, config.object_id))
         )
-    path = config.workdir / "report-grants.json"
+    path = config.workdir / f"report-grants-{oid}.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"report: {path}")
     return 1 if any(item["status"] == "FAIL" for item in report) else 0
@@ -163,10 +169,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("phase", choices=["prepare", "load", "build", "deploy", "personas"])
     parser.add_argument("--persona", default="", help="run one persona only")
+    parser.add_argument(
+        "--object-id",
+        choices=["real", "session"],
+        default="real",
+        dest="oid",
+        help="which value object-ID grants carry (see personas())",
+    )
     args = parser.parse_args(argv)
     config = Config.from_env()
     if args.phase == "personas":
-        return personas(config, args.persona)
+        return personas(config, args.persona, args.oid)
     {
         "prepare": prepare,
         "load": load,
