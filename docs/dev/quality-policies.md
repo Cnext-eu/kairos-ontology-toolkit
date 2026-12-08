@@ -29,7 +29,7 @@ It is grounded in the compiler source:
    - [4.1 Gold tables (DD-112)](#41-gold-tables--dd-112)
    - [4.2 Measures (DD-113)](#42-measures--dd-113)
    - [4.3 Calendar (DD-113)](#43-calendar--dd-113)
-   - [4.4 Security RLS/OLS (DD-113)](#44-security-rlsols--dd-113)
+   - [4.4 Row-level security (DD-263)](#44-row-level-security--dd-263)
 5. [Which checks become dbt tests](#5-which-checks-become-dbt-tests)
 6. [Cross-cutting governance](#6-cross-cutting-governance)
    - [6.1 Adapter capability evidence (DD-111)](#61-adapter-capability-evidence--dd-111)

@@ -196,3 +196,20 @@ surrogate would compile and silently show nothing.
   filter summary in
   `ExplainReport`, which would add a key to every hub: it goes into
   `<product>-gold-product.json` only.
+
+## Amendment (#1200): the access model
+
+The decision generated the filters and said nothing about how a user reaches the model. A run
+with a user without admin rights (2026-12-08) showed that this is where the security is
+decided. A Direct Lake model as deployed reads OneLake with the viewer's identity. A filtered
+user then cannot open the model without read access to the warehouse, and with that access (a
+workspace Viewer has it on the SQL endpoint) reads every row and every grant, past the
+filters. Row-level security therefore requires a connection with a fixed identity, single
+sign-on off, and users who hold the model, report or app and nothing else. With that, the same
+user saw exactly the rows of its grants, and an embed token with an effective identity, which
+single sign-on refuses, was accepted.
+
+The how-to (step 5) and the dataplatform's `CICD.md` state this as a requirement. The toolkit
+does not yet declare or deploy the connection; that, and which identity it should be (a
+workspace identity could not read the warehouse in the run), is open in #1200. The figures are
+in `tests/rls_synthetic/fabric/README.md`.
