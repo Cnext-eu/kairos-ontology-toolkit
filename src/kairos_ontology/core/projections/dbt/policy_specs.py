@@ -968,6 +968,8 @@ class GrantDimensionFact:
     target: GrantTargetFact
     #: ``kairos-ext:grantTarget`` nodes: one per Gold table, when the table filters several.
     targets: tuple[GrantTargetFact, ...] = ()
+    #: ``kairos-ext:grantNotApplicable``: ``"<table>: <reason>"`` per table it skips (#1197).
+    not_applicable: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1222,6 +1224,9 @@ class GrantDimensionSpec:
     wildcard: str
     #: One target per Gold table the grant table filters; usually one.
     targets: tuple[GrantTargetSpec, ...]
+    #: ``grantNotApplicable`` as ``(table, reason)``: tables of the grant table this
+    #: dimension is not matched on (#1197). The table name is as authored.
+    not_applicable: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -41,29 +41,31 @@ _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _QUALIFIED = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
 
 
-def _public_tables(fact: SecurityFact) -> tuple[tuple[str, str], ...]:
-    """``securityPublicTable "<table>: <reason>"``; the reason is not optional."""
+def _table_reasons(
+    values: tuple[str, ...], term: str, code: str, why: str, uri: str
+) -> tuple[tuple[str, str], ...]:
+    """``"<table>: <reason>"`` values of *term*, sorted; the reason is not optional."""
     result: dict[str, str] = {}
-    for value in _values(fact.public_tables):
+    for value in values:
         table, separator, reason = value.partition(":")
         table, reason = table.strip(), reason.strip()
         if not separator or not _IDENTIFIER.fullmatch(table) or not reason:
-            raise _fail(
-                "security.invalid-public-table",
-                (
-                    f'securityPublicTable {value!r} must read "<table>: <reason>": '
-                    "say why every user of the policy may see all of its rows"
-                ),
-                fact.resource_uri,
-            )
+            raise _fail(code, f'{term} {value!r} must read "<table>: <reason>": {why}', uri)
         if table.casefold() in {name.casefold() for name in result}:
-            raise _fail(
-                "security.invalid-public-table",
-                f"securityPublicTable names {table!r} twice",
-                fact.resource_uri,
-            )
+            raise _fail(code, f"{term} names {table!r} twice", uri)
         result[table] = reason
     return tuple(sorted(result.items()))
+
+
+def _public_tables(fact: SecurityFact) -> tuple[tuple[str, str], ...]:
+    """``securityPublicTable "<table>: <reason>"``; the reason is not optional."""
+    return _table_reasons(
+        _values(fact.public_tables),
+        "securityPublicTable",
+        "security.invalid-public-table",
+        "say why every user of the policy may see all of its rows",
+        fact.resource_uri,
+    )
 
 
 def _fail(code: str, message: str, resource_uri: str) -> PolicyNormalizationError:
@@ -261,9 +263,20 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
                 ),
                 uri,
             )
+        not_applicable = _table_reasons(
+            _values(item.not_applicable),
+            f"grantNotApplicable of dimension {column!r}",
+            "security.invalid-grant-not-applicable",
+            "say why the grant is not matched on this dimension there",
+            uri,
+        )
         dimensions.append(
             GrantDimensionSpec(
-                column=column, key_type=key_type, wildcard=wildcard, targets=targets
+                column=column,
+                key_type=key_type,
+                wildcard=wildcard,
+                targets=targets,
+                not_applicable=not_applicable,
             )
         )
     return GrantTableSpec(

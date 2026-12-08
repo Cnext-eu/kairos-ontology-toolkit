@@ -67,6 +67,7 @@ _SECURITY_PREDICATES = (
     EXT.grantUserColumn,
     EXT.grantColumn,
     EXT.grantColumnType,
+    EXT.grantNotApplicable,
     *RETIRED_LINKS,
     *RETIRED_TERMS,
     *RETIRED_ENTITLEMENT_TERMS,
@@ -146,6 +147,7 @@ def _grant_dimension(graph: Graph, node: URIRef | BNode) -> GrantDimensionFact:
                 key=lambda item: item.sort_key,
             )
         ),
+        not_applicable=_required(graph, node, EXT.grantNotApplicable),
     )
 
 

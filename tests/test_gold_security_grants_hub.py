@@ -180,3 +180,83 @@ def test_the_source_goes_back_when_the_policy_drops_the_grant_table(tmp_path: Pa
     _invoke(hub, "compile", "--all", "--emit", "--confirm-emit")
     text = (dbt / _SOURCES).read_text(encoding="utf-8")
     assert "ClientGrants" not in text and "CountryPermissions" in text
+
+
+# --- the same grant table filtering the country table, where two dimensions do not apply
+
+
+@pytest.fixture(scope="module")
+def partial_hub(tmp_path_factory) -> Path:
+    hub = grants_hub.make_hub(tmp_path_factory.mktemp("grants-partial") / "hub", partial=True)
+    _invoke(hub, "compile", "--all", "--emit", "--confirm-emit")
+    _invoke(hub, "emit-gold", grants_hub.PRODUCT, "--confirm-emit")
+    return hub
+
+
+@pytest.fixture(scope="module")
+def partial_filters(partial_hub: Path) -> dict[str, str]:
+    roles = (publish_root(partial_hub) / _DEFINITION / "roles" / "security.tmdl").read_text(
+        encoding="utf-8"
+    )
+    return dax_eval.table_filters(roles, grants_hub.ROLE)
+
+
+def test_the_partial_policy_filters_the_country_on_the_country_alone(partial_filters, filters):
+    assert set(partial_filters) == {
+        rls_hub.DIM_CLIENT,
+        rls_hub.DIM_COUNTRY,
+        grants_hub.MODEL_TABLE,
+    }
+    country = partial_filters[rls_hub.DIM_COUNTRY]
+    assert "'dim_country'[country_code]" in country
+    for column in ("city_reference", "type_reference"):
+        assert f"[{column}] ==" not in country  # not compared,
+        assert f"TRIM ( '{grants_hub.MODEL_TABLE}'[{column}] ) <> \"\"" in country  # guarded
+    assert partial_filters[rls_hub.DIM_CLIENT] == filters[rls_hub.DIM_CLIENT]
+
+
+def test_the_partial_report_lists_the_skipped_dimensions(partial_hub: Path):
+    report = json.loads(
+        (publish_root(partial_hub) / "powerbi" / "sales" / "sales-gold-product.json").read_text(
+            "utf-8"
+        )
+    )
+    (grant,) = report["security"]["grant_tables"]
+    assert grant["target_tables"] == [rls_hub.DIM_CLIENT, rls_hub.DIM_COUNTRY]
+    assert grant["partial_tables"] == {
+        rls_hub.DIM_COUNTRY: [
+            {"dimension": "city_reference", "reason": "a country has no city"},
+            {"dimension": "type_reference", "reason": "a country has no client type"},
+        ]
+    }
+
+
+@pytest.mark.parametrize("persona", grants_hub.PERSONAS, ids=lambda item: item.name)
+def test_each_persona_sees_what_the_partial_policy_gives(partial_filters, rows, persona):
+    ctx = _context(persona, rows)
+    own = {
+        table: dax_eval.visible(partial_filters[table], table, ctx)
+        if table in partial_filters
+        else rows[table]
+        for table in rows
+    }
+    shown = oracle.propagate(own, rls_hub.RELATIONSHIPS, rows)
+    expectation = grants_hub.expected_for(persona, rows, partial=True)
+    for table in rows:
+        keys = sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])
+        assert keys == expectation[table], table
+
+
+def test_the_partial_personas_exercise_the_skipped_dimensions(rows):
+    countries = {
+        persona.name: grants_hub.expected_for(persona, rows, partial=True)[rls_hub.DIM_COUNTRY]
+        for persona in grants_hub.PERSONAS
+    }
+    everyone = sorted(row["country_code"] for row in rows[rls_hub.DIM_COUNTRY])
+    assert countries["global"] == everyone
+    # Every grant of blank-grant is blank somewhere: in the country, or in a city the
+    # country table does not compare. A blank is a broken grant on every table.
+    assert countries["blank-grant"] == []
+    # Grants restricted on the client type only still open every country.
+    assert countries["de-or-corporate"] == everyone
+    assert 0 < len(countries["be-sme"]) < len(everyone)

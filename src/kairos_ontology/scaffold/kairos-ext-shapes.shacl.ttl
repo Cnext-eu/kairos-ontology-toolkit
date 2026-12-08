@@ -748,6 +748,8 @@ kairos-ext:GrantDimensionShape a sh:NodeShape ;
     sh:or ( [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ]
             [ sh:path kairos-ext:grantTarget ; sh:minCount 1 ] ) ;
     sh:property [ sh:path kairos-ext:grantTarget ; sh:node kairos-ext:GrantTargetShape ] ;
+    # #1197: "<table>: <reason>", one literal per table the dimension does not apply to.
+    sh:property [ sh:path kairos-ext:grantNotApplicable ; sh:datatype xsd:string ] ;
     sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:lookupReturnColumn ; sh:maxCount 1 ] ;
