@@ -88,7 +88,7 @@ example is in the how-to guide.
 |---|---|
 | OR across grants, AND inside a grant | A row is visible when any of the user's grants matches it on every dimension. |
 | Only the wildcard means "any" | A blank or null dimension gives nothing, and `dbt build` warns. Never accept "empty means all" from the loader. |
-| One target table, direct columns | Every dimension is a column of the same Gold table. No lookup: bring the value onto that table, or keep that dimension in an entitlement table. |
+| One target table, one row | Every condition of a grant is a column of the same Gold table. A lookup is allowed only in a grant table with one dimension (a list). For a value on another table: bring it onto the target table in Gold. A one-dimension table of its own is ANDed and no longer keeps the value together with the others. |
 | ANDed with entitlement tables | A policy can link both; a user must pass all of them. |
 | Live | A grant change works like an entitlement change; nothing is built in dbt. |
 

@@ -7,7 +7,8 @@
   semantic model carries it as a hidden table and the row filter keeps a row when any of the
   user's grants matches it on every dimension. Only a dimension's wildcard means "any"; a
   blank or null grants nothing, and `dbt build` warns about it. Every dimension is a column
-  of one Gold table (no lookup). A grant table is ANDed with the policy's entitlement tables,
+  of one Gold table; a lookup is allowed only in a grant table with one dimension
+  (`security.grant-lookup-with-other-dimensions` otherwise). A grant table is ANDed with the policy's entitlement tables,
   a grant change is live, and a policy without a grant table emits what it emitted before.
   A grant table with one dimension is a plain list and keeps the set-based filter. New checks: `security.invalid-grant-table`, `security.grant-dimension-missing`,
   `security.grant-wildcard-missing`, `security.grant-dimension-table-mismatch`. A new test

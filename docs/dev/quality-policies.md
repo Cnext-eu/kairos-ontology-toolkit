@@ -382,10 +382,11 @@ checked against the shaped product in `security_shape.py`. All block:
 | `security.entitlement-name-collision` | an emitted entitlement or lookup table name clashes with a Gold table |
 | `security.invalid-public-table` | a `securityPublicTable` without `"<table>: <reason>"`, naming no table, a dimension, a table also targeted, or a table twice |
 | `security.unknown-protected-table` | a `securityProtectedTable` names no Gold table, or names a fact or bridge |
-| `security.invalid-grant-table` | a `GrantTable` (DD-265) without schema, table, or user column; a dimension without its own `grantColumn`, using a column twice, or using a lookup; or a warehouse table declared twice |
+| `security.invalid-grant-table` | a `GrantTable` (DD-265) without schema, table, or user column; a dimension without its own `grantColumn`, or using a column twice; or a warehouse table declared twice |
 | `security.grant-dimension-missing` | a grant table declares no `grantDimension` |
 | `security.grant-wildcard-missing` | an integer grant dimension without an integer `grantWildcard` |
 | `security.grant-dimension-table-mismatch` | the dimensions of one grant table are on more than one Gold table |
+| `security.grant-lookup-with-other-dimensions` | a grant dimension uses a lookup and its table has other dimensions; a lookup is evaluated as a set, for a one-dimension table only |
 
 Checked on the whole product only (`gold_security/security_coverage.py`), in `emit-gold` and
 in `compile --check` and `compile --emit` once every domain of the product compiled in the run;

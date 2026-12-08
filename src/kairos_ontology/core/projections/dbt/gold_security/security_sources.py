@@ -143,7 +143,12 @@ def _dimension_tests(
         literal = "'" + dimension.wildcard.replace("'", "''") + "'"
     else:
         literal = dimension.wildcard
-    if len(dimension.columns) == 1 and roles.get(grant.target_table) is GoldTableRole.DIMENSION:
+    # With a lookup the value is compared with the lookup's key column, and a value with
+    # no lookup row yet is a valid grant, as for an entitlement table.
+    compared = [(grant.target_table, column) for column in dimension.columns]
+    if dimension.lookup is not None:
+        compared = [(dimension.lookup.table_name, dimension.lookup.key_column)]
+    elif len(dimension.columns) == 1 and roles.get(grant.target_table) is GoldTableRole.DIMENSION:
         tests.append(
             {
                 "relationships": {
@@ -156,14 +161,14 @@ def _dimension_tests(
             }
         )
     if dimension.tmdl_type == "string":
-        for column in dimension.columns:
-            if (grant.target_table, column) in seen:
+        for table, column in compared:
+            if (table, column) in seen:
                 continue
-            seen.add((grant.target_table, column))
+            seen.add((table, column))
             tests.append(
                 {
                     "kairos_case_collision": {
-                        "arguments": {"to": f"ref('{grant.target_table}')", "field": column},
+                        "arguments": {"to": f"ref('{table}')", "field": column},
                         "config": {"severity": "warn"},
                     }
                 }

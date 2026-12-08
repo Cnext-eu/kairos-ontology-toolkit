@@ -48,7 +48,7 @@ from kairos_ontology.core.projections.dbt.policy_specs import (
     CanonicalTypeSpec,
     GoldTableRole,
 )
-from tests.rls_synthetic import dax_eval, grant_oracle
+from tests.rls_synthetic import dax_eval, grant_oracle, oracle
 from tests.rls_synthetic.grant_oracle import Dimension, GrantPolicy
 
 _HEADER = """@prefix tms: <https://example.test/security/tms#> .
@@ -230,6 +230,15 @@ def test_a_policy_needs_an_entitlement_table_or_a_grant_table():
 # --- authoring errors, one code each ----------------------------------------------------
 
 _ONE = '[ kairos-ext:grantColumn "{column}" ; {rest} ]'
+_MODE_LOOKUP = _ONE.format(
+    column="mode_reference",
+    rest='kairos-ext:targetColumn "dim_job.job_no" ; '
+    'kairos-ext:lookupTable "fact_consignment" ; '
+    'kairos-ext:lookupKeyColumn "mode" ; kairos-ext:lookupReturnColumn "job_no"',
+)
+_COMPANY = _ONE.format(
+    column="company_reference", rest='kairos-ext:targetColumn "dim_job.company_code"'
+)
 
 
 @pytest.mark.parametrize(
@@ -286,17 +295,12 @@ _ONE = '[ kairos-ext:grantColumn "{column}" ; {rest} ]'
             "security.invalid-target",
             "Table.column",
         ),
+        # A lookup is for a list. Beside another dimension it would be evaluated for every
+        # row and every grant, so it is refused and the message says what to do instead.
         (
-            {
-                "dimensions": _ONE.format(
-                    column="mode_reference",
-                    rest='kairos-ext:targetColumn "dim_job.job_no" ; '
-                    'kairos-ext:lookupTable "fact_consignment" ; '
-                    'kairos-ext:lookupKeyColumn "mode" ; kairos-ext:lookupReturnColumn "job_no"',
-                )
-            },
-            "security.invalid-grant-table",
-            "uses a lookup",
+            {"dimensions": _MODE_LOOKUP + " , " + _COMPANY},
+            "security.grant-lookup-with-other-dimensions",
+            "Bring the value onto the table in Gold",
         ),
     ],
 )
@@ -744,6 +748,102 @@ def test_a_grant_table_without_a_grant_id_is_tested_for_duplicate_rows():
         ]
     }
     assert security_report(security)["grant_tables"][0]["grant_id_column"] is None
+
+
+# --- a list may look its values up; a grant with several conditions may not -------------
+
+CONSIGNMENTS = [
+    {"job_no": "J1", "mode": "ROAD"},
+    {"job_no": "J1", "mode": "RAIL"},
+    {"job_no": "J3", "mode": "Rail"},
+    {"job_no": "J5", "mode": "SEA"},
+    {"job_no": "J9", "mode": "ROAD"},  # a job the product does not have
+]
+_MODE_POLICY = GrantPolicy(
+    "objectId",
+    "user_reference",
+    (
+        Dimension(
+            "mode_reference",
+            ("job_no",),
+            lookup=oracle.Lookup("fact_consignment", "mode", "job_no"),
+        ),
+    ),
+)
+
+
+def test_a_list_may_look_its_values_up():
+    """The looked-up list is the set-based lookup of DD-263, with blanks dropped."""
+    security = shape(policy_ttl(dimensions=_MODE_LOOKUP, grant_id=""))
+    assert table_filters(security)["dim_job"] == "\n".join(
+        [
+            "VAR __allowed_1 =",
+            "    CALCULATETABLE (",
+            "        VALUES ( 'grant_StaffGrants'[mode_reference] ),",
+            "        'grant_StaffGrants'[user_reference] = USEROBJECTID (),",
+            "        TRIM ( 'grant_StaffGrants'[mode_reference] ) <> \"\"",
+            "    )",
+            "VAR __reached_1 =",
+            "    CALCULATETABLE (",
+            "        VALUES ( 'security_lookup_fact_consignment'[job_no] ),",
+            "        TREATAS ( __allowed_1, 'security_lookup_fact_consignment'[mode] )",
+            "    )",
+            "RETURN",
+            '    ( "*" IN __allowed_1',
+            "        || 'dim_job'[job_no] IN __reached_1 )",
+        ]
+    )
+    report = security_report(security)["grant_tables"][0]
+    assert report["dimensions"][0]["lookup"]["table"] == "fact_consignment"
+    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    tests = source["tables"][0]["columns"][1]["tests"]
+    # Compared with the lookup's key column; no relationships test, as for any lookup.
+    assert [list(test)[0] for test in tests] == [
+        "not_null",
+        "kairos_not_blank",
+        "kairos_case_collision",
+    ]
+    assert tests[2]["kairos_case_collision"]["arguments"] == {
+        "to": "ref('fact_consignment')",
+        "field": "mode",
+    }
+
+
+@pytest.mark.parametrize(
+    ("modes", "jobs"),
+    [
+        (["ROAD"], {"J1"}),
+        (["rail"], {"J1", "J3"}),  # case-insensitive, like the engine
+        (["SEA", "ROAD"], {"J1", "J5"}),
+        (["*"], {"J1", "J2", "J3", "J4", "J5", "J6", "J7"}),
+        (["", None, " "], set()),
+        (["AIR"], set()),
+    ],
+)
+def test_a_looked_up_list_matches_the_oracle(modes, jobs):
+    security = shape(policy_ttl(dimensions=_MODE_LOOKUP, grant_id=""))
+    grants = [{"user_reference": "u", "mode_reference": mode} for mode in modes]
+    rows = JOBS[:-1]  # the lookup interpreter reads text keys only
+    ctx = dax_eval.Context(
+        "u@example.test",
+        "u",
+        {"dim_job": rows, "fact_consignment": CONSIGNMENTS, "grant_StaffGrants": grants},
+    )
+    shown = dax_eval.visible(table_filters(security)["dim_job"], "dim_job", ctx)
+    assert {row["job_no"] for row in shown} == jobs
+    expected = grant_oracle.visible(
+        _MODE_POLICY, grants, rows, "u@example.test", "u", {"fact_consignment": CONSIGNMENTS}
+    )
+    assert {row["job_no"] for row in expected} == jobs
+
+
+def test_a_lookup_beside_another_dimension_says_what_to_do_instead():
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(policy_ttl(dimensions=_MODE_LOOKUP + " , " + _COMPANY))
+    message = str(raised.value)
+    assert raised.value.code == "security.grant-lookup-with-other-dimensions"
+    assert "'mode_reference'" in message
+    assert "a grant table of its own" in message and "ANDed" in message
 
 
 # --- what is emitted --------------------------------------------------------------------

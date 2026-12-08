@@ -750,7 +750,8 @@ kairos-ext:EntitlementTargetShape a sh:NodeShape ;
 
 # DD-265: a grant table has one row per grant and one column per dimension. The row filter
 # of the table its dimensions are on shows a row when any of the user's grants matches it
-# on every dimension. A dimension is matched with columns of that table; no lookup.
+# on every dimension. A dimension is matched with columns of that table; a lookup only
+# when it is the table's one dimension (a list), where it is evaluated as a set.
 kairos-ext:GrantTableShape a sh:NodeShape ;
     sh:targetClass kairos-ext:GrantTable ;
     sh:property [ sh:path kairos-ext:grantSchema ; sh:minCount 1 ; sh:maxCount 1 ] ;
@@ -767,7 +768,10 @@ kairos-ext:GrantDimensionShape a sh:NodeShape ;
                   sh:in ( "string" "integer" ) ] ;
     sh:property [ sh:path kairos-ext:grantWildcard ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:targetColumn ; sh:minCount 1 ] ;
-    sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 0 ] .
+    sh:property [ sh:path kairos-ext:lookupTable ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupKeyColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupReturnColumn ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:lookupConditionColumn ; sh:maxCount 1 ] .
 
 kairos-ext:DataQualityRuleShape a sh:NodeShape ;
     sh:targetClass kairos-ext:DataQualityRule ;

@@ -381,7 +381,9 @@ class GoldGrantDimensionSpec:
     """One grant dimension resolved against the target table (DD-265).
 
     ``columns`` are columns of the grant table's target table; the grant's value matching
-    any of them is enough.
+    any of them is enough. ``lookup`` is only ever set on the single dimension of a list:
+    the value is then matched with the lookup's key column, and the lookup's return column
+    with ``columns``.
     """
 
     column: str
@@ -390,6 +392,7 @@ class GoldGrantDimensionSpec:
     #: The value meaning "any"; never empty.
     wildcard: str
     columns: tuple[str, ...]
+    lookup: GoldEntitlementLookupSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)

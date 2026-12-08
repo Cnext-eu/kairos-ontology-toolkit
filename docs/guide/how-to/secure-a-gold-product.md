@@ -321,9 +321,8 @@ The rules:
   empty value.
 - A grant with the wildcard in every dimension sees everything. No grant sees nothing.
 - **Every dimension is a column of the same Gold table** (here `Job`), because a grant is
-  matched on one row. Facts and bridges follow through relationships, as for any target. A
-  value that lives on another table is brought onto that table in Gold, or stays in an
-  entitlement table of its own. A lookup is not available in a grant dimension.
+  matched on one row. Facts and bridges follow through relationships, as for any target.
+  See "The one-row rule" below for a value that lives on another table.
 - A policy can link grant tables and entitlement tables together; they are ANDed.
 - A grant change is live, like an entitlement table: nothing is built in dbt.
 - `grantIdColumn` is optional. It is only used by the source test for duplicate grants;
@@ -340,6 +339,72 @@ Two things to check before choosing a grant table:
   grants per user; a user with hundreds on a table of millions of rows should be measured.
 - **Do the grants carry a report or scope name?** Load one scope's grants into a grant table.
   Every report's grants together give a user who is open on one report everything on all.
+
+### The one-row rule: what a grant with several conditions can read
+
+A grant with several conditions is checked against **one row of one Gold table**. Every
+condition must therefore be a column of that row.
+
+| Grant table has | A dimension may be | How it is checked |
+|---|---|---|
+| one dimension (a list) | a column, **or a lookup** through another table | as a set: the user's values are read once |
+| several dimensions | **a column of the target table only** | row by row: each of the user's grants against each row |
+
+A lookup beside another dimension is refused with
+`security.grant-lookup-with-other-dimensions`. This is a deliberate limit, not a missing
+detail: see "Why" below.
+
+**What to do when a value lives on another table.** Take a job whose transport mode sits on
+its consignments, and a grant "company BE, mode ROAD".
+
+1. **Bring the value onto the target table in Gold.** If a job has one mode, add
+   `mode_code` to the job table and use it as a direct column. This is the recommended
+   route: the grant stays exact, and the filter stays simple and fast.
+
+   ```turtle
+   [ kairos-ext:grantColumn "mode_reference" ;
+     kairos-ext:targetColumn "Job.mode_code" ]
+   ```
+
+2. **If the value is several-per-row and must stay a lookup**, give it a grant table of its
+   own, with that one dimension:
+
+   ```turtle
+   sec:ModeList a kairos-ext:GrantTable ;
+       kairos-ext:grantSchema "permissions" ;
+       kairos-ext:grantTableName "ModePermissions" ;
+       kairos-ext:grantUserColumn "user_reference" ;
+       kairos-ext:grantDimension
+         [ kairos-ext:grantColumn "mode_reference" ;
+           kairos-ext:targetColumn "Job.job_key" ;
+           kairos-ext:lookupTable "Consignment" ;
+           kairos-ext:lookupKeyColumn "transport_mode_code" ;
+           kairos-ext:lookupReturnColumn "job_key" ] .
+   ```
+
+   Know what this costs. The two tables are **ANDed**, so the mode is no longer kept
+   together with the other conditions. A user granted "BE with ROAD" and "US with RAIL"
+   gets company in {BE, US} from one table and mode in {ROAD, RAIL} from the other, and
+   sees BE with RAIL too: the leak of example 4 in "How AND and OR combine", for that one
+   dimension. Use this only for a dimension that is independent of the others, where every
+   user's modes apply to all of their companies.
+
+**Why a lookup is not allowed inside a multi-condition grant.** Two reasons:
+
+- **Cost.** A list is looked up once, as a set, however long it is. Inside a grant with
+  several conditions, the lookup would have to run for every row of the target table and for
+  every one of the user's grants. On a table of two million jobs and a user with fifty
+  grants that is a hundred million lookups the first time the user touches the table, where
+  a direct column costs a comparison.
+- **Correctness.** Two looked-up conditions through the same table must hold on the *same*
+  lookup row: "mode AIR and origin BE" means one consignment that is both, not an AIR
+  consignment and another one from BE. That rule is easy to get subtly wrong, and wrong
+  here means showing rows nobody granted.
+
+**Possible later.** Lookups inside a multi-condition grant can be added if a hub has
+several-per-row values that must stay combined with other conditions and cannot be modelled
+as columns. It would come with that performance cost, and would first have to be measured
+on a real model with realistic grant counts. Until then, model the value as a column.
 
 ### Secure by design: turn on the requirement
 
@@ -524,9 +589,10 @@ The common ones:
 | `security.coverage-unchecked` | the product does not shape, or the shape pass failed, so coverage could not be proven; fix the error the message carries (run `emit-gold <product>` to see it in full), or report a toolkit bug if it is an internal error |
 | `security.invalid-public-table` | write `"<table>: <reason>"`, name a fact or bridge, and do not also target it |
 | `security.product-undeclared` | add a policy, or a reasoned waiver (see "Secure by design") |
-| `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs schema, table, user column, `grantIdColumn` and at least one `grantDimension`; a dimension needs its own `entitlementKeyColumn`, used once, and no lookup |
+| `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs schema, table, user column and at least one `grantDimension`; a dimension needs its own `grantColumn`, used once |
 | `security.grant-wildcard-missing` | give the integer dimension an integer `entitlementWildcard` such as `"-1"` |
-| `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table; bring a value held elsewhere onto it, or keep it in an entitlement table |
+| `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table; bring a value held elsewhere onto it |
+| `security.grant-lookup-with-other-dimensions` | a lookup is only for a grant table with one dimension; bring the value onto the target table in Gold, or give it a one-dimension grant table of its own (see "The one-row rule") |
 
 ## Retired: security in a domain file
 

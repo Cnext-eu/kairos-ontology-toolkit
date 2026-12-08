@@ -229,6 +229,7 @@ def _shape_grant_table(
                 tmdl_type=_KEY_TMDL[item.key_type],
                 wildcard=item.wildcard,
                 columns=shaped.columns,
+                lookup=shaped.lookup,
             )
         )
     if len(findings) > before:

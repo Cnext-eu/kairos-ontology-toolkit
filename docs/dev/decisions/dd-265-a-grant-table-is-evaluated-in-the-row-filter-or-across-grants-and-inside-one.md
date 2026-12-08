@@ -89,13 +89,20 @@ with no branch, and a wildcard of `0` would make a blank grant a wildcard; witho
 a blank grant value matches every row whose column is blank. The test interpreter models both
 operators, and two tests show each omission leaking.
 
-**5. One target table, direct columns.** A grant is matched on one row, so every dimension
-must be a column of the same Gold table (`security.grant-dimension-table-mismatch`). Facts and
+**5. One target table; a lookup only in a list.** A grant is matched on one row, so every
+dimension must be on the same Gold table (`security.grant-dimension-table-mismatch`). Facts and
 bridges are reached from that table through relationships, and the coverage proof of DD-263
-treats a grant table like an entitlement table that targets it. A dimension through a lookup
-is refused (`security.invalid-grant-table`): a value that lives elsewhere is brought onto the
-target table, or stays in an entitlement table of its own, which is ANDed. Dimensions obey the
-rules of any target (`security.surrogate-target`, `security.key-type-mismatch`).
+treats a grant table like an entitlement table that targets it. Dimensions obey the rules of
+any target (`security.surrogate-target`, `security.key-type-mismatch`,
+`security.lookup-column-unknown`).
+
+A lookup (DD-263: `lookupTable`, `lookupKeyColumn`, `lookupReturnColumn`, optional condition)
+is allowed on the one dimension of a list, where it is the set-based lookup of DD-263. Beside
+another dimension it is refused (`security.grant-lookup-with-other-dimensions`): a grant with
+several conditions reads each of them from the row. A value that lives on another table is
+brought onto the target table in Gold. If it must stay a lookup, it gets a one-dimension
+grant table of its own, which is ANDed and so no longer keeps that value together with the
+others; that is acceptable only for a dimension independent of the rest.
 
 **6. A blank grant warns.** The grant table is declared in the product's entitlement source:
 `not_null` on the user column and the grant id (error); `not_null` and `kairos_not_blank` on
@@ -123,11 +130,16 @@ them is ANDed with it and hides rows the OR grants.
 - CI proves the logic: the generated filter is interpreted over synthetic rows and compared
   with the oracle for every persona and for random grants. It cannot prove the engine; the dev
   Fabric run does.
-- **Lookup dimensions are not part of this decision.** Transport mode or origin country on a
-  consignment, reached from a job, need two things settled first: dimensions that share a
-  lookup must hold on the same lookup row (a job with consignments AIR from US and SEA from BE
-  must not match a grant AIR from BE), and the lookup is evaluated per row and per grant, which
-  has to be measured.
+- **A lookup inside a grant with several conditions is deliberately not generated.** Two
+  reasons. Cost: a list is looked up once, as a set; inside a multi-condition grant the lookup
+  would run for every row of the target table and every grant of the user, on first touch in
+  each session. Correctness: conditions through the same lookup table must hold on the same
+  lookup row (a job with consignments AIR from US and SEA from BE must not match a grant AIR
+  from BE), which is easy to get subtly wrong, and wrong means showing rows nobody granted. In
+  the hub that raised this, the values concerned (mode, origin, destination) can be modelled
+  as columns of the target table when a job has one of each. It can be added later for
+  several-per-row values that must stay combined, after measuring it on a real model with
+  realistic grant counts.
 - **Per-report scope is not part of this.** Grant models often carry a report name on each
   grant. Load the grants of one scope into a grant table: loading every report's grants makes
   a user who is open on one report open everywhere. In the hub that raised this, scope affects

@@ -13,6 +13,7 @@ from __future__ import annotations
 from ..gold_connection import GoldDatabricksConnectionSpec
 from ..gold_specs import (
     DimensionalGoldSpec,
+    GoldEntitlementLookupSpec,
     GoldEntitlementTableSpec,
     GoldEntitlementTargetSpec,
     GoldGrantDimensionSpec,
@@ -153,8 +154,27 @@ def _as_list(
         targets=(),
         wildcard=dimension.wildcard,
     )
-    target = GoldEntitlementTargetSpec(table_name=grant.target_table, columns=dimension.columns)
+    target = GoldEntitlementTargetSpec(
+        table_name=grant.target_table, columns=dimension.columns, lookup=dimension.lookup
+    )
     return table, target, _usable(grant, dimension)
+
+
+def _lookups(security: GoldSecuritySpec) -> list[GoldEntitlementLookupSpec]:
+    """Every lookup a filter reads: of an entitlement target, or of a list's dimension."""
+    found = [
+        target.lookup
+        for table in security.entitlement_tables
+        for target in table.targets
+        if target.lookup is not None
+    ]
+    found.extend(
+        item.lookup
+        for grant in security.grant_tables
+        for item in grant.dimensions
+        if item.lookup is not None
+    )
+    return found
 
 
 def _dimension_test(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec) -> str:
@@ -346,15 +366,11 @@ def security_tables(
     physical_by_name = {item.name: item for item in physical.tables}
     gold_by_name = {item.name: item for item in spec.tables}
     lookups: dict[str, list[str]] = {}
-    for table in security.entitlement_tables:
-        for target in table.targets:
-            if target.lookup is None:
-                continue
-            lookup = target.lookup
-            used = lookups.setdefault(lookup.table_name, [])
-            for column in (lookup.key_column, lookup.return_column, lookup.condition_column):
-                if column and column not in used:
-                    used.append(column)
+    for lookup in _lookups(security):
+        used = lookups.setdefault(lookup.table_name, [])
+        for column in (lookup.key_column, lookup.return_column, lookup.condition_column):
+            if column and column not in used:
+                used.append(column)
     for source, used in sorted(lookups.items()):
         plan = physical_by_name[source]
         types = {column.name: column.tmdl_type for column in plan.columns}
@@ -378,12 +394,7 @@ def security_table_names(spec: DimensionalGoldSpec) -> tuple[str, ...]:
         return ()
     names = {table.model_name for table in security.entitlement_tables}
     names.update(grant.model_name for grant in security.grant_tables)
-    names.update(
-        lookup_model_name(target.lookup.table_name)
-        for table in security.entitlement_tables
-        for target in table.targets
-        if target.lookup is not None
-    )
+    names.update(lookup_model_name(lookup.table_name) for lookup in _lookups(security))
     return tuple(sorted(names))
 
 
@@ -442,6 +453,21 @@ def security_report(security: GoldSecuritySpec) -> dict:
                                 "type": item.tmdl_type,
                                 "wildcard": item.wildcard,
                                 "columns": list(item.columns),
+                                **(
+                                    {
+                                        "lookup": {
+                                            "table": item.lookup.table_name,
+                                            "key_column": item.lookup.key_column,
+                                            "return_column": item.lookup.return_column,
+                                            "condition_column": item.lookup.condition_column,
+                                            "condition_values": list(
+                                                item.lookup.condition_values
+                                            ),
+                                        }
+                                    }
+                                    if item.lookup is not None
+                                    else {}
+                                ),
                             }
                             for item in grant.dimensions
                         ],

@@ -279,14 +279,20 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
                 uri,
             )
         target = _normalize_target(item.target, uri)
-        if target.lookup is not None:
+        if target.lookup is not None and len(fact.dimensions) > 1:
+            # A list (one dimension) looks its values up once, as a set. A grant with
+            # several conditions is tested row by row, where a lookup would run for every
+            # row and every grant; that form is not generated (DD-265).
             raise _fail(
-                code,
+                "security.grant-lookup-with-other-dimensions",
                 (
-                    f"dimension {column!r} of grant table {schema}.{name} uses a lookup; a "
-                    "grant dimension is matched with columns of its target table only. "
-                    "Bring the value onto that table, or keep that dimension in an "
-                    "entitlement table of its own"
+                    f"dimension {column!r} of grant table {schema}.{name} uses a lookup, and "
+                    "the table has other dimensions. A grant with several conditions is "
+                    "matched on one row of its target table, so each condition must be a "
+                    "column of that table. Bring the value onto the table in Gold; or, if "
+                    "it must stay a lookup, give it a grant table of its own with this one "
+                    "dimension (the two tables are then ANDed, which no longer keeps this "
+                    "value together with the others)"
                 ),
                 uri,
             )
