@@ -134,8 +134,8 @@ def personas(config: Config, only: str = "") -> int:
             finally:
                 session.close()
             problems = fabric_run.compare(
-                {"tables": expected_tables, "entitlements": {}},
-                {"tables": actual_tables, "entitlements": {}},
+                {"tables": expected_tables, "grants": {}},
+                {"tables": actual_tables, "grants": {}},
             )
             want = grants_hub.own_grants(me, cast)
             if own != want:

@@ -54,15 +54,15 @@ def test_the_hub_compiles_as_committed(hub: Path):
     assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
 
 
-def test_the_entitlement_tables_are_declared_as_a_dbt_source(hub: Path, monkeypatch):
+def test_the_grant_tables_are_declared_as_a_dbt_source(hub: Path, monkeypatch):
     monkeypatch.chdir(hub)
     result = CliRunner().invoke(cli, ["compile", "--all", "--emit", "--confirm-emit"])
     assert result.exit_code == 0, result.output
     dbt = publish_root(hub) / "medallion" / "dbt"
-    text = (dbt / "models/gold/security/_sales_entitlements__sources.yml").read_text("utf-8")
+    text = (dbt / "models/gold/security/_sales_grants__sources.yml").read_text("utf-8")
     assert (dbt / ".kairos-compile-manifest.gold-security.json").is_file()
     (source,) = yaml.safe_load(text)["sources"]
-    assert sorted(table["name"] for table in source["tables"]) == sorted(rls_hub.ENTITLEMENT_KEYS)
+    assert sorted(table["name"] for table in source["tables"]) == sorted(rls_hub.GRANT_KEYS)
     collisions = sorted(
         (
             test["kairos_case_collision"]["arguments"]["to"],
@@ -111,15 +111,15 @@ def test_country_permissions_reach_invoices_only_through_the_snowflake(roles: st
 
 def test_every_product_table_is_one_the_oracle_knows(definition: Path):
     tables = {path.stem for path in (definition / "tables").glob("*.tmdl")}
-    hidden = {f"entitlement_{name}" for name in rls_hub.ENTITLEMENT_KEYS}
+    hidden = {f"grant_{name}" for name in rls_hub.GRANT_KEYS}
     hidden.add(f"security_lookup_{rls_hub.DIM_CLIENT}")
     assert tables - hidden == set(rls_hub.ROW_KEYS)
 
 
 def _context(persona: generate.Persona, rows, grants) -> dax_eval.Context:
     tables = dict(rows)
-    for name, key in rls_hub.ENTITLEMENT_KEYS.items():
-        tables[f"entitlement_{name}"] = [
+    for name, key in rls_hub.GRANT_KEYS.items():
+        tables[f"grant_{name}"] = [
             {"user_reference": user, key: value} for user, value in grants.get(name, [])
         ]
     return dax_eval.Context(upn=persona.upn, object_id=persona.object_id, tables=tables)
@@ -128,7 +128,7 @@ def _context(persona: generate.Persona, rows, grants) -> dax_eval.Context:
 @pytest.mark.parametrize("persona", generate.PERSONAS, ids=lambda item: item.name)
 def test_generated_filters_match_the_committed_expectation(roles: str, persona):
     """The interpreter over the emitted DAX, against the file the Fabric run also reads."""
-    rows, grants = rls_hub.product_rows(), generate.entitlement_rows()
+    rows, grants = rls_hub.product_rows(), generate.grant_rows()
     expectation = rls_hub.expected_for(persona, rows, grants)
     filters = dax_eval.table_filters(roles, rls_hub.ROLE)
     ctx = _context(persona, rows, grants)
@@ -141,19 +141,19 @@ def test_generated_filters_match_the_committed_expectation(roles: str, persona):
     for table in (rls_hub.DIM_COUNTRY, rls_hub.DIM_CLIENT, rls_hub.FACT_INVOICE):
         keys = sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])
         assert keys == expectation["tables"][table], table
-    for name in rls_hub.ENTITLEMENT_KEYS:
-        table = f"entitlement_{name}"
+    for name in rls_hub.GRANT_KEYS:
+        table = f"grant_{name}"
         own = dax_eval.visible(filters[table], table, ctx)
-        key = rls_hub.ENTITLEMENT_KEYS[name]
+        key = rls_hub.GRANT_KEYS[name]
         assert (
             sorted([row["user_reference"], row[key]] for row in own)
-            == (expectation["entitlements"][table])
+            == (expectation["grants"][table])
         )
     # Facts carry no filter of their own: they are reached through relationships only.
     assert set(filters) == {
         rls_hub.DIM_COUNTRY,
         rls_hub.DIM_CLIENT,
-        *(f"entitlement_{n}" for n in rls_hub.ENTITLEMENT_KEYS),
+        *(f"grant_{n}" for n in rls_hub.GRANT_KEYS),
     }
 
 

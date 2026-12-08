@@ -11,9 +11,8 @@ from __future__ import annotations
 from ..gold_specs import (
     GoldColumnSpec,
     GoldContractError,
-    GoldEntitlementLookupSpec,
-    GoldEntitlementTableSpec,
-    GoldEntitlementTargetSpec,
+    GoldGrantLookupSpec,
+    GoldGrantTargetSpec,
     GoldGrantDimensionSpec,
     GoldGrantTableSpec,
     GoldSecuritySpec,
@@ -21,9 +20,8 @@ from ..gold_specs import (
 )
 from ..policy_specs import (
     CanonicalTypeKind,
-    EntitlementKeyType,
-    EntitlementTableSpec,
-    EntitlementTargetSpec,
+    GrantColumnType,
+    GrantTargetSpec,
     GoldTableRole,
     GrantTableSpec,
     SecurityPolicySpec,
@@ -49,12 +47,12 @@ _DYNAMIC_RULE = "DD-263-security"
 _INTEGER_KINDS = frozenset(
     {CanonicalTypeKind.INT16, CanonicalTypeKind.INT32, CanonicalTypeKind.INT64}
 )
-#: The TMDL type an entitlement key column is declared with.
-_KEY_TMDL = {EntitlementKeyType.STRING: "string", EntitlementKeyType.INTEGER: "int64"}
+#: The TMDL type a grant column is declared with.
+_KEY_TMDL = {GrantColumnType.STRING: "string", GrantColumnType.INTEGER: "int64"}
 
 
-def _key_type_matches(key_type: EntitlementKeyType, column: GoldColumnSpec) -> bool:
-    if key_type is EntitlementKeyType.STRING:
+def _key_type_matches(key_type: GrantColumnType, column: GoldColumnSpec) -> bool:
+    if key_type is GrantColumnType.STRING:
         return column.canonical_type.kind is CanonicalTypeKind.STRING
     return column.canonical_type.kind in _INTEGER_KINDS
 
@@ -91,7 +89,7 @@ def _column(
 
 def _business_key(
     column: GoldColumnSpec,
-    key_type: EntitlementKeyType,
+    key_type: GrantColumnType,
     value: str,
     resource_uri: str,
 ) -> None:
@@ -99,7 +97,7 @@ def _business_key(
         _fail(
             "security.surrogate-target",
             (
-                f"{value!r} is a generated surrogate or join key; entitlement tables hold "
+                f"{value!r} is a generated surrogate or join key; grant tables hold "
                 "business references, so target the business-key column (or reach it "
                 "through a lookup)"
             ),
@@ -110,7 +108,7 @@ def _business_key(
         _fail(
             "security.key-type-mismatch",
             (
-                f"{value!r} is {column.canonical_type.kind.value} but the entitlement key "
+                f"{value!r} is {column.canonical_type.kind.value} but the grant column "
                 f"is {key_type.value}; the comparison would never match"
             ),
             rule_id=_DYNAMIC_RULE,
@@ -119,12 +117,12 @@ def _business_key(
 
 
 def _shape_lookup(
-    target: EntitlementTargetSpec,
-    key_type: EntitlementKeyType,
+    target: GrantTargetSpec,
+    key_type: GrantColumnType,
     resource_uri: str,
     target_columns: tuple[GoldColumnSpec, ...],
     aliases: dict[str, GoldTableSpec],
-) -> GoldEntitlementLookupSpec:
+) -> GoldGrantLookupSpec:
     lookup = target.lookup
     assert lookup is not None
     source = aliases.get(lookup.table.casefold())
@@ -154,7 +152,7 @@ def _shape_lookup(
             )
     if lookup.condition_column:
         _column(source, lookup.condition_column, lookup.condition_column, resource_uri, code)
-    return GoldEntitlementLookupSpec(
+    return GoldGrantLookupSpec(
         table_name=source.name,
         key_column=key.name,
         return_column=returned.name,
@@ -164,12 +162,12 @@ def _shape_lookup(
 
 
 def _shape_target(
-    target: EntitlementTargetSpec,
-    key_type: EntitlementKeyType,
+    target: GrantTargetSpec,
+    key_type: GrantColumnType,
     resource_uri: str,
     aliases: dict[str, GoldTableSpec],
-) -> GoldEntitlementTargetSpec:
-    """Resolve one target: of an entitlement table, or of a grant dimension (DD-265)."""
+) -> GoldGrantTargetSpec:
+    """Resolve what a grant dimension is matched with on one Gold table (DD-265)."""
     table_part = target.columns[0].split(".", 1)[0]
     gold_table = aliases.get(table_part.casefold())
     if gold_table is None:
@@ -195,7 +193,7 @@ def _shape_target(
     lookup = None
     if target.lookup is not None:
         lookup = _shape_lookup(target, key_type, resource_uri, tuple(columns), aliases)
-    return GoldEntitlementTargetSpec(
+    return GoldGrantTargetSpec(
         table_name=gold_table.name,
         columns=tuple(column.name for column in columns),
         lookup=lookup,
@@ -212,13 +210,13 @@ def _shape_grant_table(
     A grant is matched on one row, so every dimension must be on the Gold table whose
     row filter tests the user's grants. A grant table may filter several tables; every
     dimension then names its columns on each of them. Each target obeys the rules of an
-    entitlement target (a business key of the dimension's type).
+    business key of the dimension's type.
     """
     before = len(findings)
     label = f"{grant.schema}.{grant.table_name}"
     dimensions: list[GoldGrantDimensionSpec] = []
     for item in grant.dimensions:
-        shaped: list[GoldEntitlementTargetSpec] = []
+        shaped: list[GoldGrantTargetSpec] = []
         for target in item.targets:
             try:
                 shaped.append(_shape_target(target, item.key_type, grant.resource_uri, aliases))
@@ -275,39 +273,13 @@ def _shape_grant_table(
     )
 
 
-def _shape_entitlement_table(
-    table: EntitlementTableSpec,
-    aliases: dict[str, GoldTableSpec],
-    findings: list[GoldContractError],
-) -> GoldEntitlementTableSpec:
-    targets: list[GoldEntitlementTargetSpec] = []
-    for target in table.targets:
-        try:
-            targets.append(_shape_target(target, table.key_type, table.resource_uri, aliases))
-        except GoldContractError as exc:
-            findings.append(exc)
-    return GoldEntitlementTableSpec(
-        model_name=f"entitlement_{table.table_name}",
-        schema=table.schema,
-        table_name=table.table_name,
-        user_column=table.user_column,
-        key_column=table.key_column,
-        key_tmdl_type=_KEY_TMDL[table.key_type],
-        targets=tuple(sorted(targets, key=lambda item: item.table_name)),
-        wildcard=table.wildcard,
-    )
-
-
-def _shape_entitlements(
+def _shape_grants(
     source: SecurityPolicySpec,
     tables: tuple[GoldTableSpec, ...],
     aliases: dict[str, GoldTableSpec],
     findings: list[GoldContractError],
-) -> tuple[tuple[GoldEntitlementTableSpec, ...], tuple[GoldGrantTableSpec, ...]]:
-    """The entitlement tables and the grant tables, each under a model name of its own."""
-    shaped = tuple(
-        _shape_entitlement_table(item, aliases, findings) for item in source.entitlement_tables
-    )
+) -> tuple[GoldGrantTableSpec, ...]:
+    """The grant tables, each under a model name of its own."""
     grants = tuple(
         grant
         for grant in (
@@ -316,13 +288,13 @@ def _shape_entitlements(
         if grant is not None
     )
     taken = {table.name.casefold() for table in tables}
-    for item in (*shaped, *grants):
+    for item in grants:
         if item.model_name.casefold() in taken:
             findings.append(
                 GoldContractError(
-                    "security.entitlement-name-collision",
+                    "security.grant-name-collision",
                     (
-                        f"entitlement table {item.schema}.{item.table_name} would be carried "
+                        f"grant table {item.schema}.{item.table_name} would be carried "
                         f"as {item.model_name!r}, which another model table already uses"
                     ),
                     rule_id=_DYNAMIC_RULE,
@@ -330,7 +302,7 @@ def _shape_entitlements(
                 )
             )
         taken.add(item.model_name.casefold())
-    return shaped, grants
+    return grants
 
 
 def _shape_protected(
@@ -366,15 +338,11 @@ def _shape_protected(
 def _shape_public(
     source: SecurityPolicySpec,
     aliases: dict[str, GoldTableSpec],
-    entitlements: tuple[GoldEntitlementTableSpec, ...],
+    grants: tuple[GoldGrantTableSpec, ...],
     findings: list[GoldContractError],
-    grants: tuple[GoldGrantTableSpec, ...] = (),
 ) -> tuple[tuple[str, str], ...]:
     """Resolve ``securityPublicTable`` to fact and bridge model names."""
-    targeted = {
-        target.table_name.casefold() for item in entitlements for target in item.targets
-    }
-    targeted |= {name.casefold() for item in grants for name in item.target_tables}
+    targeted = {name.casefold() for item in grants for name in item.target_tables}
     resolved: dict[str, str] = {}
     for value, reason in source.public_tables:
         table = aliases.get(value.casefold())
@@ -383,7 +351,7 @@ def _shape_public(
         elif table.role is GoldTableRole.DIMENSION:
             problem = "is a dimension, and dimensions are public unless protected already"
         elif table.name.casefold() in targeted:
-            problem = "is also an entitlement target; a table is filtered or public, not both"
+            problem = "is also filtered by a grant table; a table is filtered or public, not both"
         else:
             resolved[table.name] = reason
             continue
@@ -409,15 +377,14 @@ def shape_security(
     target, protected and public table is checked; all failures are raised together.
     """
     findings: list[GoldContractError] = []
-    entitlements, grants = _shape_entitlements(source, tables, aliases, findings)
+    grants = _shape_grants(source, tables, aliases, findings)
     protected = _shape_protected(source, aliases, findings)
-    public = _shape_public(source, aliases, entitlements, findings, grants)
+    public = _shape_public(source, aliases, grants, findings)
     if findings:
         raise GoldContractError.collected(findings)
     return GoldSecuritySpec(
         resource_uri=source.resource_uri,
         identity_expression=source.identity_expression.value,
-        entitlement_tables=entitlements,
         grant_tables=grants,
         role=source.role,
         source_path=source.source_path,

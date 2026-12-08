@@ -18,7 +18,7 @@ import pytest
 from tests.rls_synthetic import dax_eval, generate, oracle
 from tests.rls_synthetic.fixtures import (
     ROLES,
-    entitlement_ttl,
+    grant_list_ttl,
     policy_block,
     with_policy,
     generate_client,
@@ -86,8 +86,8 @@ def _emit(tmp_path: Path, shape: str, identity: str) -> str:
     country, city, _ = _SHAPES[shape]
     block = (
         policy_block(identity=identity, tables=("CountryPermissions", "CityPermissions"))
-        + entitlement_ttl("CountryPermissions", "country_reference", country)
-        + entitlement_ttl("CityPermissions", "city_reference", city)
+        + grant_list_ttl("CountryPermissions", "country_reference", country)
+        + grant_list_ttl("CityPermissions", "city_reference", city)
     )
     return generate_client(write_client(tmp_path, with_policy(block)))[ROLES]
 
@@ -107,7 +107,7 @@ def _context(persona, rows, grants) -> dax_eval.Context:
         ("CountryPermissions", "country_reference"),
         ("CityPermissions", "city_reference"),
     ):
-        tables[f"entitlement_{name}"] = [
+        tables[f"grant_{name}"] = [
             {"user_reference": user, key: value} for user, value in grants.get(name, [])
         ]
     return dax_eval.Context(upn=persona.upn, object_id=persona.object_id, tables=tables)
@@ -117,11 +117,11 @@ def _policy(shape: str, identity: str, rows) -> oracle.Policy:
     country, city = _SHAPES[shape][2]
     return oracle.Policy(
         identity=identity,
-        entitlements=(
-            oracle.Entitlement(
+        lists=(
+            oracle.GrantList(
                 "CountryPermissions", "user_reference", "country_reference", (country,)
             ),
-            oracle.Entitlement("CityPermissions", "user_reference", "city_reference", (city,)),
+            oracle.GrantList("CityPermissions", "user_reference", "city_reference", (city,)),
         ),
         lookup_rows={_TABLE: rows},
     )
@@ -149,7 +149,7 @@ def _expected(shape, identity, persona, rows, grants) -> set[str]:
 @pytest.mark.parametrize("persona", generate.PERSONAS, ids=lambda item: item.name)
 def test_generated_filter_matches_the_oracle(emitted, shape, identity, persona):
     rows = generate.clients()
-    grants = generate.entitlement_rows()
+    grants = generate.grant_rows()
     shown = _shown(emitted[(shape, identity)], persona, rows, grants)
     expected = _expected(shape, identity, persona, rows, grants)
     assert shown - expected == set(), f"leak: {sorted(shown - expected)}"
@@ -158,7 +158,7 @@ def test_generated_filter_matches_the_oracle(emitted, shape, identity, persona):
 
 def test_personas_exercise_both_outcomes(emitted):
     """Guard against a vacuous pass: some personas see rows, some see none."""
-    rows, grants = generate.clients(), generate.entitlement_rows()
+    rows, grants = generate.clients(), generate.grant_rows()
     counts = {
         persona.name: len(_shown(emitted[("and-direct", "objectId")], persona, rows, grants))
         for persona in generate.PERSONAS
@@ -171,7 +171,7 @@ def test_personas_exercise_both_outcomes(emitted):
 
 def test_engine_matching_is_case_insensitive(emitted):
     """A grant for "BE" shows "be" rows too: keys differing only by case are one key."""
-    rows, grants = generate.clients(), generate.entitlement_rows()
+    rows, grants = generate.clients(), generate.grant_rows()
     persona = next(item for item in generate.PERSONAS if item.name == "be-antwerp")
     shown = _shown(emitted[("and-direct", "objectId")], persona, rows, grants)
     lower = {
@@ -182,13 +182,13 @@ def test_engine_matching_is_case_insensitive(emitted):
     assert lower and lower <= shown
 
 
-def test_entitlement_tables_show_only_the_users_own_rows(emitted):
-    grants = generate.entitlement_rows()
+def test_grant_tables_show_only_the_users_own_rows(emitted):
+    grants = generate.grant_rows()
     filters = dax_eval.table_filters(emitted[("and-direct", "upnOrObjectId")], "ClientReader")
     for persona in generate.PERSONAS:
         ctx = _context(persona, generate.clients(), grants)
         own = dax_eval.visible(
-            filters["entitlement_CountryPermissions"], "entitlement_CountryPermissions", ctx
+            filters["grant_CountryPermissions"], "grant_CountryPermissions", ctx
         )
         users = {row["user_reference"].casefold() for row in own}
         assert users <= {persona.upn.casefold(), persona.object_id.casefold()}
@@ -208,7 +208,7 @@ def test_the_harness_catches_a_broken_filter(emitted, mutation, kind):
     roles = emitted[("and-direct", "objectId")]
     assert old in roles
     broken = roles.replace(old, new)
-    rows, grants = generate.clients(), generate.entitlement_rows()
+    rows, grants = generate.clients(), generate.grant_rows()
     disagreements = set()
     for persona in generate.PERSONAS:
         shown = _shown(broken, persona, rows, grants)
@@ -224,7 +224,7 @@ def test_an_unknown_dax_shape_is_refused(emitted):
     roles = emitted[("and-direct", "objectId")].replace(" IN __allowed_2", " IN VALUES(x)", 1)
     persona = generate.PERSONAS[0]
     with pytest.raises(dax_eval.UnknownShape):
-        _shown(roles, persona, generate.clients(), generate.entitlement_rows())
+        _shown(roles, persona, generate.clients(), generate.grant_rows())
 
 
 @pytest.mark.parametrize("seed", range(20))
@@ -259,8 +259,8 @@ def test_and_never_shows_more_than_either_table_alone(seed):
     }
     both = _policy("and-direct", "objectId", rows)
     alone = [
-        oracle.Policy("objectId", (entitlement,), lookup_rows={_TABLE: rows})
-        for entitlement in both.entitlements
+        oracle.Policy("objectId", (item,), lookup_rows={_TABLE: rows})
+        for item in both.lists
     ]
     combined = _ids(oracle.visible(both, _TABLE, rows, grants, "r@example.test", "oid-r"))
     for policy in alone:
@@ -278,7 +278,7 @@ def test_a_lookup_over_several_columns_reaches_through_each(emitted):
         {"client_id": "C900", "country": "DE", "city": "Antwerp", "client_type": "SME"},
         {"client_id": "Antwerp", "country": "NL", "city": "Ghent", "client_type": "SME"},
     ]
-    grants = generate.entitlement_rows()
+    grants = generate.grant_rows()
     roles = emitted[("or-lookup-and-direct", "upn")]
     second = "|| 'dim_client'[client_id] IN __reached_2"
     assert "'dim_client'[city] IN __reached_2" in roles

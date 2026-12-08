@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""The dbt source catalog for a product's entitlement tables (DD-263).
+"""The dbt source catalog for a product's grant tables (DD-263, DD-265).
 
-The semantic model reads the entitlement tables straight from the warehouse, so dbt never
+The semantic model reads the grant tables straight from the warehouse, so dbt never
 builds them. Declaring them as a source still matters: the dataplatform rebinds it to the
 physical schema in its own ``_sources.yml`` (``validate-source-bindings`` checks that), and
-dbt runs the tests below before the model is refreshed, so an empty key or a missing table
-fails the build instead of every user's report, and a filtered column whose values differ
-only by case is reported (``kairos_case_collision``, shipped in the macro pack).
+dbt runs the tests below before the model is refreshed, so a missing table fails the build
+instead of every user's report, a blank grant is reported, and a filtered column whose
+values differ only by case is reported (``kairos_case_collision``, shipped in the macro
+pack).
 
 Logical only, like the Silver catalogs: the dataplatform owns database and schema; the
 authored schema rides along in ``meta`` so whoever binds it can see what the hub expects.
@@ -20,7 +21,6 @@ import re
 import yaml
 
 from ..gold_specs import (
-    GoldEntitlementTableSpec,
     GoldGrantDimensionSpec,
     GoldGrantTableSpec,
     GoldSecuritySpec,
@@ -29,95 +29,27 @@ from ..gold_specs import (
 from ..policy_specs import GoldTableRole
 
 
-def entitlement_source_name(product_name: str) -> str:
-    """``<product>_entitlements``, safe as a dbt source name."""
-    return re.sub(r"[^a-z0-9_]", "_", product_name.lower()) + "_entitlements"
+def grant_source_name(product_name: str) -> str:
+    """``<product>_grants``, safe as a dbt source name."""
+    return re.sub(r"[^a-z0-9_]", "_", product_name.lower()) + "_grants"
 
 
-#: Where the product step writes every product's entitlement catalog: one folder for all
+#: Where the product step writes every product's grant catalog: one folder for all
 #: products, so a declared product's name never becomes a Gold domain folder.
-ENTITLEMENT_SOURCES_DIR = "models/gold/security"
+GRANT_SOURCES_DIR = "models/gold/security"
+_SUFFIX = "_grants__sources.yml"
 
 
-def entitlement_sources_path(product_name: str) -> str:
-    return f"{ENTITLEMENT_SOURCES_DIR}/_{product_name}_entitlements__sources.yml"
+def grant_sources_path(product_name: str) -> str:
+    return f"{GRANT_SOURCES_DIR}/_{product_name}{_SUFFIX}"
 
 
-def _wildcard_where(item: GoldEntitlementTableSpec) -> str:
-    if item.key_tmdl_type == "string":
-        return f"{item.key_column} <> '{item.wildcard.replace(chr(39), chr(39) * 2)}'"
-    return f"{item.key_column} <> {item.wildcard}"
-
-
-def _key_relationships(
-    item: GoldEntitlementTableSpec,
-    tables: tuple[GoldTableSpec, ...],
-) -> list[dict]:
-    """A warn-level ``relationships`` test from the granted key to each dimension it filters.
-
-    Only a direct, single-column target on a dimension: there every granted key should be
-    a row of the dimension, and one that is not is a typo or a deleted party. A fact or
-    bridge target is skipped -- a customer with no jobs yet is a valid grant -- and so is
-    a lookup, whose key lives in a bridge for the same reason. The wildcard is excluded.
-    """
-    roles = {table.name: table.role for table in tables}
-    tests = []
-    for target in item.targets:
-        if (
-            target.lookup is not None
-            or len(target.columns) != 1
-            or roles.get(target.table_name) is not GoldTableRole.DIMENSION
-        ):
-            continue
-        config: dict = {"severity": "warn"}
-        if item.wildcard:
-            config["where"] = _wildcard_where(item)
-        tests.append(
-            {
-                "relationships": {
-                    "arguments": {
-                        "to": f"ref('{target.table_name}')",
-                        "field": target.columns[0],
-                    },
-                    "config": config,
-                }
-            }
-        )
-    return tests
-
-
-def _case_collisions(item: GoldEntitlementTableSpec, seen: set[tuple[str, str]]) -> list[dict]:
-    """A warn-level ``kairos_case_collision`` test per column the filter compares (#1181).
-
-    Power BI compares text case-insensitively, so values of a filtered column that differ
-    only by case are one key to the row filter: a grant ``BE`` also shows the rows with
-    ``be``. The test returns each value spelled more than one way. It covers a direct
-    target's columns and a lookup's key column, of a text key only (an integer cannot
-    collide), and each column once per product: *seen* is shared across the product's
-    entitlement tables. A uniqueness test would be wrong here: a target need not be a key.
-    """
-    if item.key_tmdl_type != "string":
-        return []
-    columns: list[tuple[str, str]] = []
-    for target in item.targets:
-        if target.lookup is not None:
-            columns.append((target.lookup.table_name, target.lookup.key_column))
-        else:
-            columns.extend((target.table_name, column) for column in target.columns)
-    tests = []
-    for table, column in columns:
-        if (table, column) in seen:
-            continue
-        seen.add((table, column))
-        tests.append(
-            {
-                "kairos_case_collision": {
-                    "arguments": {"to": f"ref('{table}')", "field": column},
-                    "config": {"severity": "warn"},
-                }
-            }
-        )
-    return tests
+def product_of(file_name: str) -> str | None:
+    """The product a file in :data:`GRANT_SOURCES_DIR` belongs to, or None when it is not
+    a grant catalog."""
+    if file_name.startswith("_") and file_name.endswith(_SUFFIX):
+        return file_name[1 : -len(_SUFFIX)]
+    return None
 
 
 _WARN = {"config": {"severity": "warn"}}
@@ -132,9 +64,9 @@ def _dimension_tests(
 
     Only the wildcard means "any", so a null or blank value is a loader mistake. The row
     filter already ignores such a grant, so these warn: the build reports the rows, and
-    a grant that grants nothing does not stop a deploy. The others are the tests of an
-    entitlement key: a value no row of a dimension has, and compared values that differ
-    only by case (#1181).
+    a grant that grants nothing does not stop a deploy. The others find values that can
+    never match as intended: one no row of a dimension has, and compared values that
+    differ only by case, which are one value to the filter (#1181).
     """
     tests: list = [{"not_null": dict(_WARN)}]
     if dimension.tmdl_type == "string":
@@ -143,8 +75,7 @@ def _dimension_tests(
     else:
         literal = dimension.wildcard
     # Per Gold table the dimension is matched on. With a lookup the value is compared with
-    # the lookup's key column, and a value with no lookup row yet is a valid grant, as for
-    # an entitlement table.
+    # the lookup's key column, and a value with no lookup row yet is a valid grant.
     compared: list[tuple[str, str]] = []
     for target in dimension.targets:
         if target.lookup is not None:
@@ -161,7 +92,11 @@ def _dimension_tests(
                         },
                         "config": {
                             "severity": "warn",
-                            "where": f"{dimension.column} <> {literal}",
+                            **(
+                                {"where": f"{dimension.column} <> {literal}"}
+                                if dimension.wildcard
+                                else {}
+                            ),
                         },
                     }
                 }
@@ -198,7 +133,7 @@ def _grant_source(
             "means any value, and a blank grants nothing. Loaded by the dataplatform."
         ),
         "meta": {
-            "kairos_entitlement_schema": grant.schema,
+            "kairos_grant_schema": grant.schema,
             "kairos_security_policy": security.resource_uri,
         },
         "columns": [
@@ -251,71 +186,27 @@ def _grant_source(
     }
 
 
-def entitlement_sources_yaml(
+def grant_sources_yaml(
     product_name: str,
     security: GoldSecuritySpec | None,
     gold_tables: tuple[GoldTableSpec, ...] = (),
 ) -> str | None:
-    """The catalog, or None when the product has no entitlement or grant tables."""
-    if security is None or not (security.entitlement_tables or security.grant_tables):
+    """The catalog, or None when the product has no grant tables."""
+    if security is None or not security.grant_tables:
         return None
     seen: set[tuple[str, str]] = set()
-    tables = []
-    for item in sorted(security.entitlement_tables, key=lambda entry: entry.table_name):
-        tables.append(
-            {
-                "name": item.table_name,
-                "description": (
-                    f"Entitlement table read by the {product_name} semantic model's "
-                    "row-level security: one row per user and granted key"
-                    + (f" ({item.wildcard!r} grants all)" if item.wildcard else "")
-                    + ". Loaded by the dataplatform."
-                ),
-                "meta": {
-                    "kairos_entitlement_schema": item.schema,
-                    "kairos_security_policy": security.resource_uri,
-                },
-                "columns": [
-                    {
-                        "name": item.user_column,
-                        "description": "The user identity the role compares with "
-                        f"{security.identity_expression or 'the identity expression'}.",
-                        "tests": ["not_null"],
-                    },
-                    {
-                        "name": item.key_column,
-                        "description": "The business key granted to the user.",
-                        "tests": [
-                            "not_null",
-                            *_key_relationships(item, gold_tables),
-                            *_case_collisions(item, seen),
-                        ],
-                    },
-                ],
-                "tests": [
-                    {
-                        "dbt_utils.unique_combination_of_columns": {
-                            "arguments": {
-                                "combination_of_columns": [item.user_column, item.key_column]
-                            },
-                            "config": {"severity": "warn"},
-                        }
-                    }
-                ],
-            }
-        )
     roles = {table.name: table.role for table in gold_tables}
-    tables.extend(
+    tables = [
         _grant_source(product_name, grant, security, roles, seen)
         for grant in sorted(security.grant_tables, key=lambda entry: entry.table_name)
-    )
+    ]
     document = {
         "version": 2,
         "sources": [
             {
-                "name": entitlement_source_name(product_name),
+                "name": grant_source_name(product_name),
                 "description": (
-                    f"Entitlement tables of the {product_name} Gold product (DD-263). "
+                    f"Grant tables of the {product_name} Gold product (DD-265). "
                     "Rebind to the physical schema in the dataplatform's _sources.yml."
                 ),
                 "tables": tables,

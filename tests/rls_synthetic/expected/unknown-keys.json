@@ -1,12 +1,12 @@
 {
-  "entitlements": {
-    "entitlement_CityPermissions": [
+  "grants": {
+    "grant_CityPermissions": [
       [
         "oid-unk",
         "Nowhere"
       ]
     ],
-    "entitlement_CountryPermissions": [
+    "grant_CountryPermissions": [
       [
         "oid-unk",
         "XX"

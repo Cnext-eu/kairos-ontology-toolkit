@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Prove that every entitlement filter reaches every table it must secure (DD-263).
+"""Prove that every grant table's filter reaches every table it must secure (DD-263).
 
 Run on a whole product only: on a single-domain compile half the model is missing, so a
 table can look unreached for that reason alone. Facts and bridges must each be reached
-by **every** entitlement table, because the user's rows are the AND of them; a dimension
+by **every** grant table, because the user's rows are the AND of them; a dimension
 is public unless the policy lists it in ``securityProtectedTable``. A protected dimension
-must be reached by at least one entitlement table: a filter on a fact never flows up to
+must be reached by at least one grant table: a filter on a fact never flows up to
 its dimensions, so "every" would be unsatisfiable.
 
 A filter reaches a table through active relationships in filter direction only: from the
@@ -103,7 +103,7 @@ def _why_unreached(
     parents = _parents(seeds, undirected)
     if table not in parents:
         return (
-            "No relationship, in either direction, connects it to a table this entitlement "
+            "No relationship, in either direction, connects it to a table this grant table "
             "filters"
         )
     path = _path(parents, table)
@@ -134,29 +134,17 @@ def _why_unreached(
     return ""
 
 
-def _filters(security: GoldSecuritySpec) -> list[tuple[str, str, str, set[str]]]:
-    """Every table whose grants a user must pass: ``(kind, model name, warehouse name,
-    the Gold tables it filters)``. Entitlement tables, then grant tables (DD-265): all of
-    them are ANDed, so each must reach every fact."""
-    items = [
+def _filters(security: GoldSecuritySpec) -> list[tuple[str, str, set[str]]]:
+    """Every grant table: ``(model name, warehouse name, the Gold tables it filters)``.
+    They are ANDed, so each must reach every fact."""
+    return [
         (
-            "entitlement table",
-            item.model_name,
-            f"{item.schema}.{item.table_name}",
-            {target.table_name.casefold() for target in item.targets},
-        )
-        for item in security.entitlement_tables
-    ]
-    items.extend(
-        (
-            "grant table",
             item.model_name,
             f"{item.schema}.{item.table_name}",
             {name.casefold() for name in item.target_tables},
         )
         for item in security.grant_tables
-    )
-    return items
+    ]
 
 
 def coverage_paths(
@@ -164,7 +152,7 @@ def coverage_paths(
     tables: tuple[GoldTableSpec, ...],
     relationships: tuple[GoldRelationshipSpec, ...],
 ) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
-    """How each fact and bridge is reached: ``(table, entitlement model, path)``.
+    """How each fact and bridge is reached: ``(table, grant table model, path)``.
 
     The path runs from a targeted table to the table along active relationships; a
     ``securityPublicTable`` is recorded with the path ``("public",)``.
@@ -174,7 +162,7 @@ def coverage_paths(
     public = {name.casefold() for name, _reason in security.public_tables}
     secured = sorted(table.name for table in tables if table.role in _SECURED_ROLES)
     rows: list[tuple[str, str, tuple[str, ...]]] = []
-    for _kind, model_name, _label, seeds in _filters(security):
+    for model_name, _label, seeds in _filters(security):
         parents = _parents(seeds, edges)
         for name in secured:
             key = name.casefold()
@@ -209,7 +197,7 @@ def check_security_coverage(
     )
     filtered: set[str] = set()
     reached_by_any: set[str] = set()
-    for kind, _model_name, label, seeds in _filters(security):
+    for _model_name, label, seeds in _filters(security):
         filtered |= seeds
         reached = _reached(seeds, edges)
         reached_by_any |= reached
@@ -217,22 +205,16 @@ def check_security_coverage(
             if name.casefold() not in reached:
                 table = by_name[name.casefold()]
                 why = _why_unreached(seeds, reached, name.casefold(), relationships, names)
-                if kind == "entitlement table":
-                    fix = "Add an entitlementTarget on it, fix or add the relationship"
-                else:
-                    fix = (
-                        "Fix or add the relationship from the table its dimensions are on "
-                        "(a grant table filters that one table)"
-                    )
                 findings.append(
                     _error(
                         "security.uncovered-table",
                         (
-                            f"{table.role.value} {name!r} is not reached by {kind} "
-                            f"{label}. {why}. A user's "
-                            "rows are the AND of every entitlement table, so this one must "
-                            f"reach it too. {fix}, or, when no user's access depends on "
-                            'its rows, securityPublicTable "<table>: <reason>"'
+                            f"{table.role.value} {name!r} is not reached by grant table "
+                            f"{label}. {why}. A user's rows are the AND of every grant "
+                            "table, so this one must reach it too. Fix or add the "
+                            "relationship, give its dimensions a grantTarget on this table, "
+                            "or, when no user's access depends on its rows, "
+                            'securityPublicTable "<table>: <reason>"'
                         ),
                         table.resource_uri,
                     )
@@ -243,7 +225,7 @@ def check_security_coverage(
                 _error(
                     "security.uncovered-table",
                     (
-                        f"protected dimension {name!r} is reached by no entitlement table; "
+                        f"protected dimension {name!r} is reached by no grant table; "
                         "target it (or a dimension above it) in one, or stop protecting it"
                     ),
                     by_name[name.casefold()].resource_uri,
@@ -270,12 +252,6 @@ def _check_protected_conflicts(
     the table's OR: the user loses exactly the rows the OR was written to grant.
     """
     or_tables = {
-        target.table_name.casefold()
-        for entitlement in security.entitlement_tables
-        for target in entitlement.targets
-        if len(target.columns) > 1
-    }
-    or_tables |= {
         target.table_name.casefold()
         for grant in security.grant_tables
         for item in grant.dimensions

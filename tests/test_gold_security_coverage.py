@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""DD-263 coverage: every entitlement filter reaches every table it must secure.
+"""DD-263 coverage: every grant table's filter reaches every table it must secure.
 
 Built from spec objects directly: coverage is a whole-product check, and these cases
 (an unreached fact, an inactive-only path, a protected dimension) are about the graph,
@@ -16,14 +16,13 @@ from kairos_ontology.core.projections.dbt.gold_security.security_coverage import
 )
 from kairos_ontology.core.projections.dbt.gold_specs import (
     GoldContractError,
-    GoldEntitlementTableSpec,
-    GoldEntitlementTargetSpec,
+    GoldGrantTableSpec,
     GoldMeasureSpec,
     GoldRelationshipSpec,
     GoldSecuritySpec,
 )
 from kairos_ontology.core.projections.dbt.policy_specs import GoldTableRole, MeasureLifecycle
-from tests.rls_synthetic.fixtures import table_spec
+from tests.rls_synthetic.fixtures import grant_list_spec, table_spec
 
 
 def _edge(many: str, one: str, *, active: bool = True, column: str = "") -> GoldRelationshipSpec:
@@ -40,29 +39,19 @@ def _edge(many: str, one: str, *, active: bool = True, column: str = "") -> Gold
     )
 
 
-def _entitlement(name: str, *targets: tuple[str, tuple[str, ...]]) -> GoldEntitlementTableSpec:
-    return GoldEntitlementTableSpec(
-        model_name=f"entitlement_{name}",
-        schema="permissions",
-        table_name=name,
-        user_column="user_reference",
-        key_column="key_reference",
-        key_tmdl_type="string",
-        targets=tuple(
-            GoldEntitlementTargetSpec(table_name=table, columns=columns)
-            for table, columns in targets
-        ),
-    )
+def _entitlement(name: str, *targets: tuple[str, tuple[str, ...]]) -> GoldGrantTableSpec:
+    """A list (one dimension) filtering each of *targets*."""
+    return grant_list_spec(name, *targets)
 
 
 def _security(
-    *entitlements: GoldEntitlementTableSpec,
+    *entitlements: GoldGrantTableSpec,
     protected: tuple[str, ...] = (),
 ) -> GoldSecuritySpec:
     return GoldSecuritySpec(
         resource_uri="urn:test#Security",
         identity_expression="objectId",
-        entitlement_tables=entitlements,
+        grant_tables=entitlements,
         protected_tables=protected,
     )
 
@@ -163,13 +152,16 @@ def test_protected_dimension_filtering_an_or_target_conflicts():
 
 def test_protected_dimension_filtering_an_or_lookup_target_conflicts():
     """#1189: a lookup over several columns is an OR target like a direct one."""
-    from dataclasses import replace
+    from kairos_ontology.core.projections.dbt.gold_specs import (
+        GoldGrantLookupSpec,
+        GoldGrantTargetSpec,
+    )
 
-    from kairos_ontology.core.projections.dbt.gold_specs import GoldEntitlementLookupSpec
-
-    staff = _entitlement("StaffPermissions", ("fact_job", ("client_code", "controlling_code")))
-    lookup = GoldEntitlementLookupSpec("bridge_party_staff", "staff_code", "party_code")
-    staff = replace(staff, targets=(replace(staff.targets[0], lookup=lookup),))
+    lookup = GoldGrantLookupSpec("bridge_party_staff", "staff_code", "party_code")
+    staff = grant_list_spec(
+        "StaffPermissions",
+        GoldGrantTargetSpec("fact_job", ("client_code", "controlling_code"), lookup),
+    )
     security = _security(
         staff,
         _entitlement("CustomerDim", ("dim_customer", ("code",))),
@@ -315,8 +307,8 @@ def test_coverage_paths_record_how_each_fact_is_reached():
         public_tables=(("fact_shipment", "rates"),),
     )
     assert coverage_paths(security, TABLES, EDGES) == (
-        ("fact_job", "entitlement_CustomerPermissions", ("dim_customer", "fact_job")),
-        ("fact_shipment", "entitlement_CustomerPermissions", ("public",)),
+        ("fact_job", "grant_CustomerPermissions", ("dim_customer", "fact_job")),
+        ("fact_shipment", "grant_CustomerPermissions", ("public",)),
     )
 
 

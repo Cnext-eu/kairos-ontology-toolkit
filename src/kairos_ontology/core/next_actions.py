@@ -790,7 +790,7 @@ def _hub_level_actions(snapshot: HubInputSnapshot) -> list[NextAction]:
                 rationale=(
                     "Row-level security policies exist "
                     f"({', '.join(snapshot.security_policy_files)}). "
-                    "Optionally review each product's entitlement tables and targets; "
+                    "Optionally review each product's grant tables and what they filter; "
                     "`compile --check` and `emit-gold` prove coverage, not that the business "
                     "rules are right."
                 ),

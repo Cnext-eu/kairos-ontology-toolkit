@@ -42,7 +42,7 @@ def test_only_the_persona_under_test_carries_the_runner():
     assert "oid-runner" in users and "oid-bea" not in users
     assert "runner@example.test" not in users  # be-antwerp is stored by object ID
     baseline = fabric_run.persona_grants(None, "runner@example.test", "oid-runner")
-    assert baseline == generate.entitlement_rows()
+    assert baseline == generate.grant_rows()
 
 
 def test_the_identity_swap_keeps_the_committed_visibility():
@@ -60,35 +60,35 @@ def test_the_identity_swap_keeps_the_committed_visibility():
 def _expectation():
     return {
         "tables": {"dim_client": ["C001", "C002"]},
-        "entitlements": {"entitlement_X": [["Runner@Example.test", "BE"]]},
+        "grants": {"grant_X": [["Runner@Example.test", "BE"]]},
     }
 
 
 def test_compare_accepts_an_exact_match():
     actual = {
         "tables": {"dim_client": ["C002", "C001"]},
-        "entitlements": {"entitlement_X": [["runner@example.test", "be"]]},
+        "grants": {"grant_X": [["runner@example.test", "be"]]},
     }
     assert fabric_run.compare(_expectation(), actual) == []
 
 
 def test_compare_counts_keys_the_engine_folds_to_one_spelling():
     """#1181: Direct Lake returns rows BE and be both as BE; each row still counts."""
-    expectation = {"tables": {"dim_country": ["BE", "be", "NL"]}, "entitlements": {}}
+    expectation = {"tables": {"dim_country": ["BE", "be", "NL"]}, "grants": {}}
     assert fabric_run.compare(expectation, {"tables": {"dim_country": ["BE", "NL", "BE"]}}) == []
     (problem,) = fabric_run.compare(expectation, {"tables": {"dim_country": ["BE", "NL"]}})
     assert problem == "OVER-BLOCKED dim_country: ['be'] (1)"
 
 
-def test_compare_reports_leaks_over_blocking_and_entitlement_rows():
+def test_compare_reports_leaks_over_blocking_and_grant_rows():
     actual = {
         "tables": {"dim_client": ["C001", "C999"]},
-        "entitlements": {"entitlement_X": []},
+        "grants": {"grant_X": []},
     }
     problems = fabric_run.compare(_expectation(), actual)
     assert problems[0].startswith("LEAK dim_client: ['c999']")
     assert problems[1].startswith("OVER-BLOCKED dim_client: ['c002']")
-    assert problems[2].startswith("ENTITLEMENT entitlement_X")
+    assert problems[2].startswith("GRANTS grant_X")
 
 
 # --- the grant-table run (DD-265, #1194) ------------------------------------------------

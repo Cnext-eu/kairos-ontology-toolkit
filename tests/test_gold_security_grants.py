@@ -34,7 +34,7 @@ from kairos_ontology.core.projections.dbt.gold_security.security_render import (
 )
 from kairos_ontology.core.projections.dbt.gold_security.security_shape import shape_security
 from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
-    entitlement_sources_yaml,
+    grant_sources_yaml,
 )
 from kairos_ontology.core.projections.dbt.gold_specs import (
     GoldColumnSpec,
@@ -65,13 +65,15 @@ _DIMENSIONS = """
       [ kairos-ext:grantColumn "party_reference" ;
         kairos-ext:targetColumn "dim_job.local_client", "dim_job.controlling_customer" ]"""
 
+#: A second grant table with one dimension: a list of companies per user.
 _COMPANY_PERMISSIONS = """
-tms:CompanyPermissions a kairos-ext:EntitlementTable ;
-    kairos-ext:entitlementSchema "permissions" ;
-    kairos-ext:entitlementTableName "CompanyPermissions" ;
-    kairos-ext:entitlementUserColumn "user_reference" ;
-    kairos-ext:entitlementKeyColumn "company_reference" ;
-    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "dim_job.company_code" ] .
+tms:CompanyPermissions a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "CompanyPermissions" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension [
+        kairos-ext:grantColumn "company_reference" ;
+        kairos-ext:targetColumn "dim_job.company_code" ] .
 """
 
 
@@ -179,7 +181,6 @@ def shape_codes(text: str) -> list[str]:
 
 def test_a_grant_table_binds_and_normalizes():
     policy = normalize(policy_ttl())
-    assert policy.entitlement_tables == ()
     (grant,) = policy.grant_tables
     assert (grant.schema, grant.table_name) == ("permissions", "StaffGrants")
     assert (grant.user_column, grant.grant_id_column) == ("user_reference", "grant_id")
@@ -217,14 +218,14 @@ def test_grant_terms_in_a_domain_file_are_refused_as_security():
     assert {"GrantTable", "grantDimension", "grantIdColumn", "grantTable"} <= set(found)
 
 
-def test_a_policy_needs_an_entitlement_table_or_a_grant_table():
+def test_a_policy_needs_a_grant_table():
     text = _HEADER + (
         'tms:Security a kairos-ext:SecurityPolicy ; kairos-ext:securesProduct "tms" ; '
         'kairos-ext:identityExpression "objectId" .'
     )
     with pytest.raises(PolicyNormalizationError) as raised:
         normalize(text)
-    assert raised.value.code == "security.entitlement-table-missing"
+    assert raised.value.code == "security.grant-table-missing"
 
 
 # --- authoring errors, one code each ----------------------------------------------------
@@ -281,7 +282,9 @@ _COMPANY = _ONE.format(
         ),
         (
             {
-                "dimensions": _ONE.format(
+                "dimensions": _COMPANY
+                + " , "
+                + _ONE.format(
                     column="branch_reference",
                     rest='kairos-ext:grantColumnType "integer" ; '
                     'kairos-ext:targetColumn "dim_job.branch_id"',
@@ -318,14 +321,14 @@ def test_a_grant_table_without_dimensions_is_refused():
     assert raised.value.code == "security.grant-dimension-missing"
 
 
-def test_one_warehouse_table_is_not_a_grant_table_and_an_entitlement_table():
+def test_one_warehouse_table_is_declared_once():
     clash = _COMPANY_PERMISSIONS.replace('"CompanyPermissions"', '"StaffGrants"')
     text = policy_ttl(
-        policy_extra="    kairos-ext:entitlementTable tms:CompanyPermissions ;\n", tail=clash
+        policy_extra="    kairos-ext:grantTable tms:CompanyPermissions ;\n", tail=clash
     )
     with pytest.raises(PolicyNormalizationError) as raised:
         normalize(text)
-    assert raised.value.code == "security.invalid-grant-table"
+    assert raised.value.code == "security.duplicate-grant-table"
     assert "declared twice" in str(raised.value)
 
 
@@ -364,7 +367,7 @@ def test_a_grant_table_and_a_gold_table_cannot_share_a_model_name():
     tables = (*TABLES, _table("grant_StaffGrants", GoldTableRole.DIMENSION, _column("x")))
     with pytest.raises(GoldContractError) as raised:
         shape_security(normalize(policy_ttl()), tables, ALIASES)
-    assert [item.code for item in raised.value.findings] == ["security.entitlement-name-collision"]
+    assert [item.code for item in raised.value.findings] == ["security.grant-name-collision"]
 
 
 # --- coverage ---------------------------------------------------------------------------
@@ -392,7 +395,7 @@ def test_a_protected_dimension_conflicts_with_a_dimension_over_several_columns()
     )
     text = policy_ttl(
         policy_extra=(
-            "    kairos-ext:entitlementTable tms:PartyPermissions ;\n"
+            "    kairos-ext:grantTable tms:PartyPermissions ;\n"
             '    kairos-ext:securityProtectedTable "dim_party" ;\n'
         ),
         tail=party_permissions.replace("company_reference", "party_reference"),
@@ -540,9 +543,9 @@ def test_the_filter_text_is_the_reviewed_shape():
     )
 
 
-def test_a_grant_table_is_anded_with_an_entitlement_table():
+def test_grant_tables_are_anded():
     text = policy_ttl(
-        policy_extra="    kairos-ext:entitlementTable tms:CompanyPermissions ;\n",
+        policy_extra="    kairos-ext:grantTable tms:CompanyPermissions ;\n",
         tail=_COMPANY_PERMISSIONS,
     )
     security = shape(text)
@@ -554,7 +557,7 @@ def test_a_grant_table_is_anded_with_an_entitlement_table():
         tables={
             "dim_job": JOBS[:-1],  # the entitlement interpreter reads text keys only
             "grant_StaffGrants": GRANTS,
-            "entitlement_CompanyPermissions": [
+            "grant_CompanyPermissions": [
                 {"user_reference": "anna", "company_reference": "ACME US"}
             ],
         },
@@ -730,7 +733,7 @@ def test_the_harness_catches_a_list_that_keeps_its_blank_values():
 def test_a_grant_table_without_a_grant_id_is_tested_for_duplicate_rows():
     security = shape(policy_ttl(grant_id=""))
     assert security.grant_tables[0].grant_id_column == ""
-    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    (source,) = yaml.safe_load(grant_sources_yaml("tms", security, TABLES))["sources"]
     (table,) = source["tables"]
     assert [column["name"] for column in table["columns"]] == [
         "user_reference",
@@ -795,7 +798,7 @@ def test_a_list_may_look_its_values_up():
     )
     report = security_report(security)["grant_tables"][0]
     assert report["dimensions"][0]["targets"][0]["lookup"]["table"] == "fact_consignment"
-    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    (source,) = yaml.safe_load(grant_sources_yaml("tms", security, TABLES))["sources"]
     tests = source["tables"][0]["columns"][1]["tests"]
     # Compared with the lookup's key column; no relationships test, as for any lookup.
     assert [list(test)[0] for test in tests] == [
@@ -975,10 +978,10 @@ def test_several_tables_must_be_declared_consistently(dimensions, code, says):
 
 def test_the_grant_table_is_a_source_and_blank_dimensions_only_warn():
     security = shape(policy_ttl())
-    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    (source,) = yaml.safe_load(grant_sources_yaml("tms", security, TABLES))["sources"]
     (table,) = source["tables"]
     assert table["name"] == "StaffGrants"
-    assert table["meta"]["kairos_entitlement_schema"] == "permissions"
+    assert table["meta"]["kairos_grant_schema"] == "permissions"
     columns = {column["name"]: column["tests"] for column in table["columns"]}
     assert list(columns) == [
         "user_reference",
@@ -1019,7 +1022,6 @@ def test_the_grant_table_is_a_source_and_blank_dimensions_only_warn():
 
 def test_the_product_report_lists_the_grant_table():
     report = security_report(shape(policy_ttl()))
-    assert report["entitlement_tables"] == []
     (grant,) = report["grant_tables"]
     assert grant["model_table"] == "grant_StaffGrants"
     assert grant["target_tables"] == ["dim_job"]
@@ -1031,14 +1033,52 @@ def test_the_product_report_lists_the_grant_table():
     assert report["filtered_tables"] == ["dim_job"]
 
 
-def test_a_policy_without_a_grant_table_reports_and_declares_what_it_did():
+def test_a_policy_with_only_a_list_has_no_per_row_grant_filter():
     text = policy_ttl(
-        policy_extra="    kairos-ext:entitlementTable tms:CompanyPermissions ;\n",
+        policy_extra="    kairos-ext:grantTable tms:CompanyPermissions ;\n",
         tail=_COMPANY_PERMISSIONS,
     ).replace("    kairos-ext:grantTable tms:StaffGrants .", "    kairos-ext:failClosed true .")
     security = shape(text)
-    assert security.grant_tables == ()
-    assert "grant_tables" not in security_report(security)
+    (grant,) = security.grant_tables
+    assert grant.table_name == "CompanyPermissions"
+    assert security_report(security)["grant_tables"][0]["filter"] == "list"
     assert "__grants" not in table_filters(security)["dim_job"]
-    (source,) = yaml.safe_load(entitlement_sources_yaml("tms", security, TABLES))["sources"]
+    (source,) = yaml.safe_load(grant_sources_yaml("tms", security, TABLES))["sources"]
     assert [table["name"] for table in source["tables"]] == ["CompanyPermissions"]
+
+
+def test_the_entitlement_vocabulary_is_refused_with_the_way_to_rewrite_it():
+    """5.36 shipped entitlement tables; grant tables replaced them."""
+    text = _HEADER + """
+tms:Security a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "tms" ;
+    kairos-ext:identityExpression "objectId" ;
+    kairos-ext:entitlementWildcard "ALL" ;
+    kairos-ext:entitlementTable tms:CompanyPermissions .
+
+tms:CompanyPermissions a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementSchema "permissions" ;
+    kairos-ext:entitlementTableName "CompanyPermissions" ;
+    kairos-ext:entitlementUserColumn "user_reference" ;
+    kairos-ext:entitlementKeyColumn "company_reference" ;
+    kairos-ext:entitlementTarget [ kairos-ext:targetColumn "dim_job.company_code" ] .
+"""
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(text)
+    message = str(raised.value)
+    assert raised.value.code == "security.retired-term"
+    for term in ("EntitlementTable", "entitlementKeyColumn", "entitlementTable"):
+        assert term in message
+    assert "kairos-ext:GrantTable" in message and "grantDimension" in message
+    assert "entitlementWildcard becomes grantWildcard" in message
+
+
+def test_a_leftover_entitlement_table_blocks_a_policy_that_no_longer_links_it():
+    """An unlinked resource would otherwise be dropped without a word."""
+    text = policy_ttl() + """
+tms:Old a kairos-ext:EntitlementTable ;
+    kairos-ext:entitlementSchema "permissions" .
+"""
+    with pytest.raises(PolicyNormalizationError) as raised:
+        normalize(text)
+    assert raised.value.code == "security.retired-term"

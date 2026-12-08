@@ -756,29 +756,22 @@ def test_cli_confirm_requires_a_resolvable_hub_sha(project):
     assert "resolvable hub sha" in result.output.lower()
 
 
-def _entitlement_catalog(project_root: Path) -> None:
-    """The DD-263 Gold catalog, rendered exactly as the hub emits it."""
+def _grant_catalog(project_root: Path) -> None:
+    """The Gold grant table catalog (DD-263, DD-265), rendered exactly as the hub emits it."""
     from kairos_ontology.core.projections.dbt.gold_security.security_sources import (
-        entitlement_sources_yaml,
+        grant_sources_yaml,
     )
-    from kairos_ontology.core.projections.dbt.gold_specs import (
-        GoldEntitlementTableSpec,
-        GoldEntitlementTargetSpec,
-        GoldSecuritySpec,
-    )
+    from kairos_ontology.core.projections.dbt.gold_specs import GoldSecuritySpec
+    from tests.rls_synthetic.fixtures import grant_list_spec
 
     security = GoldSecuritySpec(
         resource_uri="urn:test#Security",
         identity_expression="objectId",
-        entitlement_tables=(
-            GoldEntitlementTableSpec(
-                model_name="entitlement_CustomerPermissions",
-                schema="permissions",
-                table_name="CustomerPermissions",
-                user_column="user_reference",
-                key_column="customer_reference",
-                key_tmdl_type="string",
-                targets=(GoldEntitlementTargetSpec("dim_customer", ("customer_id",)),),
+        grant_tables=(
+            grant_list_spec(
+                "CustomerPermissions",
+                ("dim_customer", ("customer_id",)),
+                column="customer_reference",
             ),
         ),
     )
@@ -789,33 +782,33 @@ def _entitlement_catalog(project_root: Path) -> None:
         / "models"
         / "gold"
         / "party"
-        / "_party_entitlements__sources.yml"
+        / "_party_grants__sources.yml"
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(entitlement_sources_yaml("party", security), encoding="utf-8")
+    path.write_text(grant_sources_yaml("party", security), encoding="utf-8")
 
 
-def test_an_unbound_gold_entitlement_source_is_reported(project):
+def test_an_unbound_gold_grant_source_is_reported(project):
     _declared_catalog(project, tables=("customers",))
     _binding_file(project, "models/_sources.yml", tables=("customers",))
-    _entitlement_catalog(project)
+    _grant_catalog(project)
 
     report = validate_source_bindings(project)
 
     missing = [f for f in report.findings if f.kind == FINDING_MISSING]
     assert [(f.source_name, f.table_name) for f in missing] == [
-        ("party_entitlements", "CustomerPermissions")
+        ("party_grants", "CustomerPermissions")
     ]
 
 
-def test_a_bound_gold_entitlement_source_passes(project):
+def test_a_bound_gold_grant_source_passes(project):
     _declared_catalog(project, tables=("customers",))
     _binding_file(project, "models/_sources.yml", tables=("customers",))
-    _entitlement_catalog(project)
+    _grant_catalog(project)
     _binding_file(
         project,
-        "models/_entitlements__sources.yml",
-        source_name="party_entitlements",
+        "models/_grants__sources.yml",
+        source_name="party_grants",
         database="gold_warehouse",
         schema="permissions",
         tables=("CustomerPermissions",),

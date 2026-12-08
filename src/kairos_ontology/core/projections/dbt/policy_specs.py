@@ -938,8 +938,8 @@ class CalendarFact:
 
 
 @dataclass(frozen=True, slots=True)
-class EntitlementTargetFact:
-    """One ``kairos-ext:EntitlementTarget``: where an entitlement table filters (DD-263).
+class GrantTargetFact:
+    """What a grant dimension is matched with on one Gold table (DD-263, DD-265).
 
     ``sort_key`` orders targets deterministically: a target is usually a blank node,
     whose identifier changes on every parse, so it can never be the sort key.
@@ -965,9 +965,9 @@ class GrantDimensionFact:
     key_type: AuthoredValuesFact
     wildcard: AuthoredValuesFact
     #: The target written on the dimension itself (``targetColumn``, optional lookup).
-    target: EntitlementTargetFact
+    target: GrantTargetFact
     #: ``kairos-ext:grantTarget`` nodes: one per Gold table, when the table filters several.
-    targets: tuple[EntitlementTargetFact, ...] = ()
+    targets: tuple[GrantTargetFact, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -981,22 +981,6 @@ class GrantTableFact:
     user_column: AuthoredValuesFact
     grant_id_column: AuthoredValuesFact
     dimensions: tuple[GrantDimensionFact, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class EntitlementTableFact:
-    """One ``kairos-ext:EntitlementTable``: a warehouse table of user grants (DD-263)."""
-
-    resource_uri: str
-    sort_key: str
-    schema: AuthoredValuesFact
-    table_name: AuthoredValuesFact
-    user_column: AuthoredValuesFact
-    key_column: AuthoredValuesFact
-    key_type: AuthoredValuesFact
-    targets: tuple[EntitlementTargetFact, ...]
-    #: A table-level ``entitlementWildcard``; the only wildcard an integer key can have.
-    wildcard: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1014,18 +998,19 @@ class SecurityFact:
     #: The ``model/security/`` file that declares the policy, for diagnostics.
     source_path: str = ""
     identity_expression: AuthoredValuesFact | None = None
+    #: ``kairos-ext:grantWildcard`` on the policy: the default of every text dimension.
     wildcard: AuthoredValuesFact | None = None
-    entitlement_tables: tuple[EntitlementTableFact, ...] = ()
     #: ``kairos-ext:grantTable``: tables with one row per grant (DD-265).
     grant_tables: tuple[GrantTableFact, ...] = ()
-    #: ``kairos-ext:grantWildcard`` on the policy: the default of every text dimension.
-    grant_wildcard: AuthoredValuesFact | None = None
     protected_tables: AuthoredValuesFact | None = None
     public_tables: AuthoredValuesFact | None = None
     #: Local names of the retired DD-113 placeholder terms authored on the policy
     #: (``entitlementSource``, ``identityMapping``, ``filterDirection``,
     #: ``securityBinding``); any of them is refused.
     retired_terms: tuple[str, ...] = ()
+    #: Local names of the DD-263 entitlement-table terms still used in the security
+    #: folder; grant tables replaced them (DD-265), so any of them is refused.
+    retired_entitlement_terms: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1200,15 +1185,15 @@ class IdentityExpression(str, Enum):
     UPN_OR_OBJECT_ID = "upnOrObjectId"
 
 
-class EntitlementKeyType(str, Enum):
-    """The data type of an entitlement table's key column (DD-263)."""
+class GrantColumnType(str, Enum):
+    """The data type of a grant dimension's column (DD-265)."""
 
     STRING = "string"
     INTEGER = "integer"
 
 
 @dataclass(frozen=True, slots=True)
-class EntitlementLookupSpec:
+class GrantLookupSpec:
     """A filter that reaches the target column through another Gold table (DD-263)."""
 
     table: str
@@ -1219,11 +1204,11 @@ class EntitlementLookupSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class EntitlementTargetSpec:
-    """Where one entitlement table filters: ``"Table.column"`` values, ORed (DD-263)."""
+class GrantTargetSpec:
+    """Where a grant dimension is matched: ``"Table.column"`` values, ORed (DD-265)."""
 
     columns: tuple[str, ...]
-    lookup: EntitlementLookupSpec | None = None
+    lookup: GrantLookupSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1231,11 +1216,12 @@ class GrantDimensionSpec:
     """One dimension of a grant table: its column and what the value is matched with."""
 
     column: str
-    key_type: EntitlementKeyType
-    #: The value meaning "any"; never empty (``security.grant-wildcard-missing``).
+    key_type: GrantColumnType
+    #: The value meaning "any". Empty only for a list that has none; with several
+    #: dimensions each must have one (``security.grant-wildcard-missing``).
     wildcard: str
     #: One target per Gold table the grant table filters; usually one.
-    targets: tuple[EntitlementTargetSpec, ...]
+    targets: tuple[GrantTargetSpec, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1255,31 +1241,15 @@ class GrantTableSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class EntitlementTableSpec:
-    """A normalized ``kairos-ext:EntitlementTable`` (DD-263)."""
-
-    resource_uri: str
-    schema: str
-    table_name: str
-    user_column: str
-    key_column: str
-    key_type: EntitlementKeyType
-    targets: tuple[EntitlementTargetSpec, ...]
-    #: The effective wildcard of this table: its own ``entitlementWildcard``, else the
-    #: policy's for a string key. Empty when the table has none (an integer key without
-    #: its own integer wildcard).
-    wildcard: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class SecurityPolicySpec:
-    """A normalized DD-263 policy for one Gold product: row filters from entitlement tables."""
+    """A normalized policy for one Gold product: row filters from grant tables (DD-265)."""
 
     resource_uri: str
     product: str
     role: str
     identity_expression: IdentityExpression
-    entitlement_tables: tuple[EntitlementTableSpec, ...]
+    #: A user must pass every grant table (AND); inside one, any grant may match (OR).
+    grant_tables: tuple[GrantTableSpec, ...]
     positive_tests: tuple[str, ...] = ()
     negative_tests: tuple[str, ...] = ()
     test_evidence: tuple[str, ...] = ()
@@ -1288,8 +1258,6 @@ class SecurityPolicySpec:
     protected_tables: tuple[str, ...] = ()
     #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
     public_tables: tuple[tuple[str, str], ...] = ()
-    #: Grant tables (DD-265), ANDed with the entitlement tables and with each other.
-    grant_tables: tuple[GrantTableSpec, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

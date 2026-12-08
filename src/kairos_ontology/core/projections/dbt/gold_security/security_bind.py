@@ -3,7 +3,7 @@
 """Read authored ``kairos-ext:SecurityPolicy`` resources into graph-free facts.
 
 Security is authored per Gold product in ``model/security/*.ttl`` (DD-263): each policy
-names its product with ``kairos-ext:securesProduct``. :func:`misplaced_security_terms`
+names its product with ``kairos-ext:securesProduct`` and links its grant tables (DD-265). :func:`misplaced_security_terms`
 finds security left in a domain's Gold extension, and :data:`RETIRED_TERMS` the terms
 that are no longer read, so both are refused instead of silently ignored.
 """
@@ -14,10 +14,9 @@ from rdflib import RDF, BNode, Graph, URIRef
 
 from ..policy_rdf import EXT, _required, _subjects_of_type, _values
 from ..policy_specs import (
-    EntitlementTableFact,
-    EntitlementTargetFact,
     GrantDimensionFact,
     GrantTableFact,
+    GrantTargetFact,
     SecurityFact,
 )
 
@@ -29,6 +28,21 @@ RETIRED_TERMS = (
     EXT.securityBinding,
 )
 
+#: The entitlement-table vocabulary of DD-263, replaced by grant tables (DD-265): an
+#: entitlement table is a grant table with one dimension. Refused wherever it appears in
+#: ``model/security/``, so a policy that still uses it is told how to rewrite it.
+RETIRED_ENTITLEMENT_TERMS = (
+    EXT.entitlementTable,
+    EXT.entitlementWildcard,
+    EXT.entitlementSchema,
+    EXT.entitlementTableName,
+    EXT.entitlementUserColumn,
+    EXT.entitlementKeyColumn,
+    EXT.entitlementKeyType,
+    EXT.entitlementTarget,
+)
+RETIRED_ENTITLEMENT_CLASSES = (EXT.EntitlementTable, EXT.EntitlementTarget)
+
 #: Terms that linked security to a domain ontology; a policy names its product instead.
 RETIRED_LINKS = (EXT.securityPolicy, EXT.securityNotRequired)
 
@@ -37,8 +51,6 @@ _SECURITY_PREDICATES = (
     EXT.securesProduct,
     EXT.rolePolicy,
     EXT.identityExpression,
-    EXT.entitlementTable,
-    EXT.entitlementWildcard,
     EXT.securityProtectedTable,
     EXT.securityPublicTable,
     EXT.positiveSecurityTest,
@@ -57,8 +69,9 @@ _SECURITY_PREDICATES = (
     EXT.grantColumnType,
     *RETIRED_LINKS,
     *RETIRED_TERMS,
+    *RETIRED_ENTITLEMENT_TERMS,
 )
-_SECURITY_CLASSES = (EXT.SecurityPolicy, EXT.EntitlementTable, EXT.GrantTable)
+_SECURITY_CLASSES = (EXT.SecurityPolicy, EXT.GrantTable, *RETIRED_ENTITLEMENT_CLASSES)
 
 
 def local_name(term: URIRef) -> str:
@@ -99,11 +112,10 @@ _TARGET_KEY = (
     EXT.lookupConditionColumn,
     EXT.lookupConditionValue,
 )
-_TABLE_KEY = (EXT.entitlementSchema, EXT.entitlementTableName)
 
 
-def _target(graph: Graph, node: URIRef | BNode) -> EntitlementTargetFact:
-    return EntitlementTargetFact(
+def _target(graph: Graph, node: URIRef | BNode) -> GrantTargetFact:
+    return GrantTargetFact(
         resource_uri=str(node),
         sort_key=_sort_key(graph, node, _TARGET_KEY),
         columns=_required(graph, node, EXT.targetColumn),
@@ -113,15 +125,6 @@ def _target(graph: Graph, node: URIRef | BNode) -> EntitlementTargetFact:
         lookup_condition_column=_required(graph, node, EXT.lookupConditionColumn),
         lookup_condition_values=_required(graph, node, EXT.lookupConditionValue),
     )
-
-
-def _targets(graph: Graph, table: URIRef | BNode) -> tuple[EntitlementTargetFact, ...]:
-    targets = [
-        _target(graph, node)
-        for node in graph.objects(table, EXT.entitlementTarget)
-        if isinstance(node, (URIRef, BNode))
-    ]
-    return tuple(sorted(targets, key=lambda item: item.sort_key))
 
 
 def _grant_dimension(graph: Graph, node: URIRef | BNode) -> GrantDimensionFact:
@@ -171,27 +174,22 @@ def _grant_tables(graph: Graph, policy: URIRef) -> tuple[GrantTableFact, ...]:
     return tuple(sorted(facts, key=lambda item: item.sort_key))
 
 
-def _entitlement_tables(graph: Graph, policy: URIRef) -> tuple[EntitlementTableFact, ...]:
-    tables = [
-        EntitlementTableFact(
-            resource_uri=str(node),
-            sort_key=_sort_key(graph, node, _TABLE_KEY),
-            schema=_required(graph, node, EXT.entitlementSchema),
-            table_name=_required(graph, node, EXT.entitlementTableName),
-            user_column=_required(graph, node, EXT.entitlementUserColumn),
-            key_column=_required(graph, node, EXT.entitlementKeyColumn),
-            key_type=_required(graph, node, EXT.entitlementKeyType),
-            targets=_targets(graph, node),
-            wildcard=_values(graph, node, EXT.entitlementWildcard),
-        )
-        for node in graph.objects(policy, EXT.entitlementTable)
-        if isinstance(node, (URIRef, BNode))
-    ]
-    return tuple(sorted(tables, key=lambda item: item.sort_key))
+def retired_entitlement_terms(graph: Graph) -> tuple[str, ...]:
+    """The entitlement-table terms *graph* (the security folder) still uses, as local names."""
+    found = {
+        local_name(term) for term in RETIRED_ENTITLEMENT_TERMS if (None, term, None) in graph
+    }
+    found |= {
+        local_name(term)
+        for term in RETIRED_ENTITLEMENT_CLASSES
+        if (None, RDF.type, term) in graph
+    }
+    return tuple(sorted(found))
 
 
 def bind_security(graph: Graph, sources: dict[str, str] | None = None) -> tuple[SecurityFact, ...]:
     """Every ``SecurityPolicy`` in *graph*; *sources* maps a policy IRI to its file."""
+    entitlement = retired_entitlement_terms(graph)
     return tuple(
         SecurityFact(
             resource_uri=str(resource),
@@ -203,15 +201,14 @@ def bind_security(graph: Graph, sources: dict[str, str] | None = None) -> tuple[
             products=_values(graph, resource, EXT.securesProduct),
             source_path=(sources or {}).get(str(resource), ""),
             identity_expression=_values(graph, resource, EXT.identityExpression),
-            wildcard=_values(graph, resource, EXT.entitlementWildcard),
-            entitlement_tables=_entitlement_tables(graph, resource),
             grant_tables=_grant_tables(graph, resource),
-            grant_wildcard=_values(graph, resource, EXT.grantWildcard),
+            wildcard=_values(graph, resource, EXT.grantWildcard),
             protected_tables=_values(graph, resource, EXT.securityProtectedTable),
             public_tables=_values(graph, resource, EXT.securityPublicTable),
             retired_terms=tuple(
                 local_name(term) for term in RETIRED_TERMS if (resource, term, None) in graph
             ),
+            retired_entitlement_terms=entitlement,
         )
         for resource in _subjects_of_type(graph, EXT.SecurityPolicy)
     )

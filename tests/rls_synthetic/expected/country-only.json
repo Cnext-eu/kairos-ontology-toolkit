@@ -1,7 +1,7 @@
 {
-  "entitlements": {
-    "entitlement_CityPermissions": [],
-    "entitlement_CountryPermissions": [
+  "grants": {
+    "grant_CityPermissions": [],
+    "grant_CountryPermissions": [
       [
         "oid-country",
         "BE"

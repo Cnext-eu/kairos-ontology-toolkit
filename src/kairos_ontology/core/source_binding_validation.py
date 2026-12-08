@@ -80,8 +80,8 @@ _COMMIT_SHA_RE = re.compile(r"[0-9a-f]{40}")
 #: (``core/projections/dbt/shape.py``'s ``_source_catalogs``:
 #: ``models/silver/_{source_name}__sources.yml``).
 _HUB_SOURCE_CATALOG_GLOB = "*/models/silver/_*__sources.yml"
-#: DD-263: the Gold products' entitlement tables,
-#: ``models/gold/security/_<product>_entitlements__sources.yml``.
+#: DD-263: the Gold products' grant tables,
+#: ``models/gold/security/_<product>_grants__sources.yml``.
 _HUB_GOLD_SOURCE_CATALOG_GLOB = "*/models/gold/*/_*__sources.yml"
 
 # Literal placeholder values the dataplatform scaffold writes into a fresh

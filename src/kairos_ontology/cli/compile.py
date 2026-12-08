@@ -206,7 +206,7 @@ def _gold_product_checks(
     ``security.coverage-unchecked`` instead of a note (#1188).
 
     *shaped_out*, when given, receives every product that shaped, by name: the emit
-    product step renders their entitlement sources from it.
+    product step renders their grant table sources from it.
     """
     from ..core.compiler.result import (
         CompileDiagnostic,
@@ -251,7 +251,7 @@ def _gold_product_checks(
                     code="security.coverage-unchecked",
                     message=(
                         f"{reason}. Security is required for this product, and its "
-                        "entitlement coverage could not be proven; emit-gold fails the "
+                        "grant table coverage could not be proven; emit-gold fails the "
                         "same way"
                     ),
                     severity=DiagnosticSeverity.ERROR,
@@ -390,42 +390,42 @@ def _policies_for_unknown_products(hub: Path, declared) -> list:
     ]
 
 
-#: The manifest of the product step on ``compile --emit``: every product's entitlement
-#: source catalog (DD-263), in one folder no domain emit touches.
+#: The manifest of the product step on ``compile --emit``: every product's grant table
+#: source catalog (DD-263, DD-265), in one folder no domain emit touches.
 _SECURITY_MANIFEST_NAME = ".kairos-compile-manifest.gold-security.json"
 
 
 def _emit_product_security(hub: Path, shaped: dict[str, Any]) -> None:
-    """Write ``models/gold/security/_<product>_entitlements__sources.yml`` per product.
+    """Write ``models/gold/security/_<product>_grants__sources.yml`` per product.
 
     The policy belongs to the product, so its dbt source is named and written per product,
     never by a domain. Products shaped in this run are rendered afresh; a product this run
     did not shape (a partial run, or a product that failed) keeps its previous file, and a
-    product that shaped without a policy loses it.
+    product that shaped without a policy loses it. A file of another name in the folder
+    (the ``_<product>_entitlements__sources.yml`` of 5.36) is not kept, so it goes.
     """
     from ..core.compiler.emit import EmitPart, emit_artifact_batch
     from ..core.projections.dbt.gold_security.security_sources import (
-        ENTITLEMENT_SOURCES_DIR,
-        entitlement_sources_path,
-        entitlement_sources_yaml,
+        GRANT_SOURCES_DIR,
+        grant_sources_path,
+        grant_sources_yaml,
+        product_of,
     )
 
     target = (publish_root(hub) / _DBT_EMIT_SUBPATH).resolve(strict=False)
-    suffix = "_entitlements__sources.yml"
     rendered: dict[str, str] = {}
-    folder = target / ENTITLEMENT_SOURCES_DIR
+    folder = target / GRANT_SOURCES_DIR
     if folder.is_dir():
-        for path in sorted(folder.glob(f"_*{suffix}")):
-            if path.name[1 : -len(suffix)] not in shaped:
-                rendered[f"{ENTITLEMENT_SOURCES_DIR}/{path.name}"] = path.read_text(
-                    encoding="utf-8"
-                )
+        for path in sorted(folder.iterdir()):
+            product = product_of(path.name)
+            if product is not None and product not in shaped:
+                rendered[f"{GRANT_SOURCES_DIR}/{path.name}"] = path.read_text(encoding="utf-8")
     for name, logical in sorted(shaped.items()):
-        text = entitlement_sources_yaml(
+        text = grant_sources_yaml(
             name, getattr(logical, "security", None), getattr(logical, "tables", ())
         )
         if text is not None:
-            rendered[entitlement_sources_path(name)] = text
+            rendered[grant_sources_path(name)] = text
     if not rendered and not (target / _SECURITY_MANIFEST_NAME).is_file():
         return  # a hub without security gets no manifest for it
     emit_artifact_batch([EmitPart(rendered, _SECURITY_MANIFEST_NAME)], target)
@@ -720,7 +720,7 @@ def _existing_gold_domains(
         domains.update(
             path.name
             for path in gold.iterdir()
-            # `security` holds the product step's entitlement sources (DD-263).
+            # `security` holds the product step's grant table sources (DD-263).
             if path.is_dir() and path.name not in ("shared", "security")
         )
     domains.intersection_update(current_domains)
@@ -1407,7 +1407,7 @@ def compile_cmd(
                     whole_hub=all_domains,
                     quiet=quiet,
                     # Emit keeps them too: the product step checks every product
-                    # and writes its entitlement source (DD-263).
+                    # and writes its grant table source (DD-263).
                     plans=plans if check_mode or emit_mode else None,
                     # #1083: the domains this whole-hub run has still to emit, this one
                     # included (its own recorded state is replaced by this emit).

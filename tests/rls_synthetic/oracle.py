@@ -34,7 +34,7 @@ class Target:
 
 
 @dataclass(frozen=True)
-class Entitlement:
+class GrantList:
     name: str
     user_column: str
     key_column: str
@@ -44,7 +44,7 @@ class Entitlement:
 @dataclass(frozen=True)
 class Policy:
     identity: str  # upn | objectId | upnOrObjectId
-    entitlements: tuple[Entitlement, ...]
+    lists: tuple[GrantList, ...]
     wildcard: str = "*"
     lookup_rows: dict[str, list[dict[str, str]]] = field(default_factory=dict)
 
@@ -54,14 +54,16 @@ def _fold(value: str) -> str:
 
 
 def granted(policy: Policy, rows: list[tuple[str, str]], upn: str, object_id: str) -> set[str]:
-    """The keys an entitlement table grants the current user, case-folded."""
+    """The values a list (a one-dimension grant table) grants the current user, case-folded."""
     identities = {
         "upn": {upn},
         "objectId": {object_id},
         "upnOrObjectId": {upn, object_id},
     }[policy.identity]
     folded = {_fold(item) for item in identities}
-    return {_fold(key) for user, key in rows if _fold(user) in folded}
+    # A blank value in the list grants nothing (DD-265): it is not the wildcard, and it
+    # does not match a row whose column is blank.
+    return {_fold(key) for user, key in rows if _fold(user) in folded and key.strip()}
 
 
 @dataclass(frozen=True)
@@ -78,7 +80,7 @@ def visible_product(
     policy: Policy,
     tables: dict[str, list[dict[str, str]]],
     relationships: tuple[Relationship, ...],
-    entitlement_rows: dict[str, list[tuple[str, str]]],
+    grant_rows: dict[str, list[tuple[str, str]]],
     upn: str,
     object_id: str,
 ) -> dict[str, list[dict[str, str]]]:
@@ -87,7 +89,7 @@ def visible_product(
     A table with no target and no relationship (a public fact) is left whole.
     """
     shown = {
-        name: visible(policy, name, rows, entitlement_rows, upn, object_id)
+        name: visible(policy, name, rows, grant_rows, upn, object_id)
         for name, rows in tables.items()
     }
     return propagate(shown, relationships, tables)
@@ -134,18 +136,18 @@ def visible(
     policy: Policy,
     table: str,
     table_rows: list[dict[str, str]],
-    entitlement_rows: dict[str, list[tuple[str, str]]],
+    grant_rows: dict[str, list[tuple[str, str]]],
     upn: str,
     object_id: str,
 ) -> list[dict[str, str]]:
-    """The rows of *table* the user sees: AND across entitlement tables, OR across columns."""
+    """The rows of *table* the user sees: AND across grant tables, OR across columns."""
     wildcard = _fold(policy.wildcard)
     checks = []
-    for entitlement in policy.entitlements:
-        for target in entitlement.targets:
+    for grant in policy.lists:
+        for target in grant.targets:
             if target.table != table:
                 continue
-            keys = granted(policy, entitlement_rows.get(entitlement.name, []), upn, object_id)
+            keys = granted(policy, grant_rows.get(grant.name, []), upn, object_id)
             if target.lookup is None:
                 allowed = keys
             else:

@@ -309,11 +309,12 @@ class GoldCalendarSpec:
 
 @dataclass(frozen=True, slots=True)
 class GoldSecuritySpec:
-    """A DD-263 policy resolved against one shaped Gold product."""
+    """A security policy resolved against one shaped Gold product (DD-263, DD-265)."""
 
     resource_uri: str
     identity_expression: str
-    entitlement_tables: tuple["GoldEntitlementTableSpec", ...]
+    #: A user must pass every grant table (AND); inside one, any grant may match (OR).
+    grant_tables: tuple["GoldGrantTableSpec", ...]
     #: The one role the policy generates. Roles are unioned, so a second role would have
     #: to carry every filter too and could never differ.
     role: str = "Reader"
@@ -328,16 +329,14 @@ class GoldSecuritySpec:
     #: Facts and bridges exempt from coverage (``securityPublicTable``), as
     #: ``(model name, reason)``.
     public_tables: tuple[tuple[str, str], ...] = ()
-    #: How each fact and bridge is reached, for review: ``(table, entitlement model name,
+    #: How each fact and bridge is reached, for review: ``(table, grant table model name,
     #: path)``, the path being the model tables from a target to the table, or
     #: ``("public",)`` for a ``securityPublicTable``.
     coverage: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
-    #: Grant tables (DD-265), ANDed with the entitlement tables and with each other.
-    grant_tables: tuple["GoldGrantTableSpec", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
-class GoldEntitlementLookupSpec:
+class GoldGrantLookupSpec:
     """A lookup through a Gold table, resolved against the shaped model (DD-263)."""
 
     table_name: str
@@ -348,32 +347,12 @@ class GoldEntitlementLookupSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class GoldEntitlementTargetSpec:
+class GoldGrantTargetSpec:
     """One resolved target: the model table it filters and the columns it matches (ORed)."""
 
     table_name: str
     columns: tuple[str, ...]
-    lookup: GoldEntitlementLookupSpec | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class GoldEntitlementTableSpec:
-    """An entitlement table as the semantic model carries it: hidden, no relationships.
-
-    ``model_name`` is the model table's name; ``schema``/``table_name`` locate the
-    warehouse table the access-management application writes (DD-263).
-    """
-
-    model_name: str
-    schema: str
-    table_name: str
-    user_column: str
-    key_column: str
-    #: The TMDL data type of the key column: ``string`` or ``int64``.
-    key_tmdl_type: str
-    targets: tuple[GoldEntitlementTargetSpec, ...]
-    #: The key value granting every row, or empty when this table has none.
-    wildcard: str = ""
+    lookup: GoldGrantLookupSpec | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -388,13 +367,13 @@ class GoldGrantDimensionSpec:
     """
 
     column: str
-    #: ``string`` or ``int64``, like an entitlement key.
+    #: ``string`` or ``int64``.
     tmdl_type: str
-    #: The value meaning "any"; never empty.
+    #: The value meaning "any". Empty only for a list that has none.
     wildcard: str
-    targets: tuple[GoldEntitlementTargetSpec, ...]
+    targets: tuple[GoldGrantTargetSpec, ...]
 
-    def on(self, table_name: str) -> GoldEntitlementTargetSpec:
+    def on(self, table_name: str) -> GoldGrantTargetSpec:
         """This dimension's target on one of the grant table's Gold tables."""
         return next(item for item in self.targets if item.table_name == table_name)
 

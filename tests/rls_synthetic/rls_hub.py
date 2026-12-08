@@ -7,7 +7,7 @@ on purpose: the oracle reads what was *authored*, never what the renderer made o
 
 - :func:`product_rows` gives every Gold table's synthetic rows, keyed by business key.
 - :func:`expected` gives what each persona must see in every table.
-- :func:`write_seeds` writes the source and entitlement rows as CSV, for the dev Fabric
+- :func:`write_seeds` writes the source and grant rows as CSV, for the dev Fabric
   run to load; CI does not use it.
 
 Regenerate the committed expectations after a deliberate change::
@@ -34,20 +34,20 @@ DIM_CLIENT = "dim_client"
 FACT_INVOICE = "fact_invoice"
 FACT_RATE = "fact_exchange_rate"
 
-#: Entitlement table -> its key column.
-ENTITLEMENT_KEYS = {
+#: Grant table (a list) -> its column.
+GRANT_KEYS = {
     "CountryPermissions": "country_reference",
     "CityPermissions": "city_reference",
 }
 
 POLICY_TARGETS = (
-    oracle.Entitlement(
+    oracle.GrantList(
         "CountryPermissions",
         "user_reference",
         "country_reference",
         (oracle.Target(DIM_COUNTRY, ("country_code",)),),
     ),
-    oracle.Entitlement(
+    oracle.GrantList(
         "CityPermissions",
         "user_reference",
         "city_reference",
@@ -91,7 +91,7 @@ def product_rows(seed: int = 1178) -> dict[str, list[dict[str, str]]]:
 def policy(rows: dict[str, list[dict[str, str]]]) -> oracle.Policy:
     return oracle.Policy(
         identity="upnOrObjectId",
-        entitlements=POLICY_TARGETS,
+        lists=POLICY_TARGETS,
         lookup_rows={DIM_CLIENT: rows[DIM_CLIENT]},
     )
 
@@ -105,7 +105,7 @@ def expected_for(
     rows: dict[str, list[dict[str, str]]],
     grants: dict[str, list[tuple[str, str]]],
 ) -> dict[str, object]:
-    """What *persona* sees: row keys per Gold table, and its own entitlement rows."""
+    """What *persona* sees: row keys per Gold table, and its own grant rows."""
     shown = oracle.visible_product(
         policy(rows), rows, RELATIONSHIPS, grants, persona.upn, persona.object_id
     )
@@ -117,11 +117,11 @@ def expected_for(
         "tables": {
             table: sorted(_row_key(table, row) for row in shown[table]) for table in sorted(shown)
         },
-        "entitlements": {
-            f"entitlement_{name}": sorted(
+        "grants": {
+            f"grant_{name}": sorted(
                 [user, key] for user, key in grants.get(name, []) if user.casefold() in identities
             )
-            for name in sorted(ENTITLEMENT_KEYS)
+            for name in sorted(GRANT_KEYS)
         },
     }
 
@@ -129,7 +129,7 @@ def expected_for(
 def expected(seed: int = 1178) -> dict[str, dict[str, object]]:
     """``{persona name: expectation}`` for every persona in :data:`generate.PERSONAS`."""
     rows = product_rows(seed)
-    grants = generate.entitlement_rows()
+    grants = generate.grant_rows()
     return {persona.name: expected_for(persona, rows, grants) for persona in generate.PERSONAS}
 
 
@@ -156,9 +156,9 @@ def _write_csv(path: Path, header: list[str], rows: list[list[str]]) -> None:
 
 
 def write_seeds(out_dir: Path, seed: int = 1178) -> list[Path]:
-    """Write ``erp/<table>.csv`` and ``permissions/<entitlement table>.csv`` under *out_dir*.
+    """Write ``erp/<table>.csv`` and ``permissions/<grant table>.csv`` under *out_dir*.
 
-    Column names match the hub's source vocabulary and entitlement tables, so the dev
+    Column names match the hub's source vocabulary and grant tables, so the dev
     dataplatform can load them as they are.
     """
     rows = product_rows(seed)
@@ -182,9 +182,9 @@ def write_seeds(out_dir: Path, seed: int = 1178) -> list[Path]:
         path = out_dir / relative
         _write_csv(path, header, [[row[column] for column in header] for row in table_rows])
         written.append(path)
-    for name, key in ENTITLEMENT_KEYS.items():
+    for name, key in GRANT_KEYS.items():
         path = out_dir / "permissions" / f"{name}.csv"
-        grants = generate.entitlement_rows().get(name, [])
+        grants = generate.grant_rows().get(name, [])
         _write_csv(path, ["user_reference", key], [list(item) for item in grants])
         written.append(path)
     return written

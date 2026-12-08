@@ -1,12 +1,12 @@
 {
-  "entitlements": {
-    "entitlement_CityPermissions": [
+  "grants": {
+    "grant_CityPermissions": [
       [
         "oid-bea",
         "Antwerp"
       ]
     ],
-    "entitlement_CountryPermissions": [
+    "grant_CountryPermissions": [
       [
         "oid-bea",
         "BE"

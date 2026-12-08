@@ -21,7 +21,7 @@ from kairos_ontology.core.hub_utils import publish_root
 from tests.rls_synthetic import dax_eval, grants_hub, oracle, rls_hub
 
 _DEFINITION = Path("powerbi") / "sales" / "Sales.SemanticModel" / "definition"
-_SOURCES = "models/gold/security/_sales_entitlements__sources.yml"
+_SOURCES = "models/gold/security/_sales_grants__sources.yml"
 
 
 def _invoke(hub: Path, *args: str) -> None:
@@ -93,10 +93,9 @@ def test_the_report_names_the_grant_table_and_its_reach(hub: Path):
         (publish_root(hub) / "powerbi" / "sales" / "sales-gold-product.json").read_text("utf-8")
     )
     security = report["security"]
-    assert security["entitlement_tables"] == []
     (grant,) = security["grant_tables"]
     assert grant["table"] == grants_hub.GRANTS and grant["target_tables"] == [rls_hub.DIM_CLIENT]
-    assert {"table": "fact_invoice", "entitlement_table": grants_hub.MODEL_TABLE} == {
+    assert {"table": "fact_invoice", "grant_table": grants_hub.MODEL_TABLE} == {
         key: value
         for key, value in next(
             item for item in security["coverage"] if item["table"] == "fact_invoice"

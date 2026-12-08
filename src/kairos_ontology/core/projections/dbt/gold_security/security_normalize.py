@@ -3,10 +3,12 @@
 """Normalize bound security facts into one fail-closed policy per Gold product (DD-263).
 
 A policy in ``model/security/`` names its product with ``securesProduct`` and generates
-its row filters from entitlement tables, so it needs at least one ``entitlementTable``
-and an ``identityExpression``. The DD-113 placeholder terms (``entitlementSource``,
-``identityMapping``, ``filterDirection``, ``securityBinding``) and the old domain links
-(``securityPolicy``, ``securityNotRequired``) are refused with ``security.retired-term``.
+its row filters from grant tables (DD-265), so it needs at least one ``grantTable`` and
+an ``identityExpression``. Three families of terms are refused with
+``security.retired-term``: the DD-113 placeholder terms (``entitlementSource``,
+``identityMapping``, ``filterDirection``, ``securityBinding``), the old domain links
+(``securityPolicy``, ``securityNotRequired``), and the entitlement-table terms of DD-263,
+which grant tables replaced.
 
 :func:`normalize_product_policies` normalizes every policy of the hub and keeps going
 after a failure, so each policy's authoring error is reported, not only the first.
@@ -21,12 +23,10 @@ from dataclasses import dataclass
 from ..policy_common import PolicyNormalizationError
 from ..policy_specs import (
     AuthoredValuesFact,
-    EntitlementKeyType,
-    EntitlementLookupSpec,
-    EntitlementTableFact,
-    EntitlementTableSpec,
-    EntitlementTargetFact,
-    EntitlementTargetSpec,
+    GrantColumnType,
+    GrantLookupSpec,
+    GrantTargetFact,
+    GrantTargetSpec,
     GrantDimensionFact,
     GrantDimensionSpec,
     GrantTableFact,
@@ -87,7 +87,7 @@ def _identifier(
     value: str,
     label: str,
     resource_uri: str,
-    code: str = "security.invalid-entitlement-table",
+    code: str = "security.invalid-grant-table",
 ) -> str:
     if not _IDENTIFIER.fullmatch(value):
         raise _fail(code, f"{label} {value!r} is not a plain identifier", resource_uri)
@@ -98,13 +98,13 @@ def _key_type(
     fact: AuthoredValuesFact | None,
     uri: str,
     code: str,
-    term: str = "entitlementKeyType",
-) -> EntitlementKeyType:
+    term: str = "grantColumnType",
+) -> GrantColumnType:
     raw_type = _values(fact)
     if len(raw_type) > 1:
         raise _fail(code, f"{term} has several values {list(raw_type)!r}", uri)
     try:
-        return EntitlementKeyType(raw_type[0]) if raw_type else EntitlementKeyType.STRING
+        return GrantColumnType(raw_type[0]) if raw_type else GrantColumnType.STRING
     except ValueError:
         raise _fail(
             code,
@@ -113,12 +113,12 @@ def _key_type(
         ) from None
 
 
-def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> EntitlementTargetSpec:
+def _normalize_target(fact: GrantTargetFact, table_uri: str) -> GrantTargetSpec:
     columns = tuple(sorted(set(_values(fact.columns))))
     if not columns:
         raise _fail(
             "security.invalid-target",
-            "an entitlement target needs at least one targetColumn",
+            "a grant dimension needs at least one targetColumn",
             table_uri,
         )
     for column in columns:
@@ -132,7 +132,7 @@ def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> Entitlemen
         raise _fail(
             "security.invalid-target",
             f"the target columns {list(columns)!r} must all be on one table; "
-            "declare one entitlementTarget per table",
+            "declare one grantTarget per table",
             table_uri,
         )
     lookup_parts = (
@@ -143,7 +143,7 @@ def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> Entitlemen
     condition_column = _values(fact.lookup_condition_column)
     condition_values = tuple(sorted(set(_values(fact.lookup_condition_values))))
     if not any(lookup_parts) and not condition_column and not condition_values:
-        return EntitlementTargetSpec(columns=columns)
+        return GrantTargetSpec(columns=columns)
     if not all(len(part) == 1 for part in lookup_parts):
         raise _fail(
             "security.invalid-lookup",
@@ -168,9 +168,9 @@ def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> Entitlemen
             f"lookupReturnColumn {returned!r} is not an identifier",
             table_uri,
         )
-    return EntitlementTargetSpec(
+    return GrantTargetSpec(
         columns=columns,
-        lookup=EntitlementLookupSpec(
+        lookup=GrantLookupSpec(
             table=table,
             key_column=key,
             return_column=returned,
@@ -180,50 +180,13 @@ def _normalize_target(fact: EntitlementTargetFact, table_uri: str) -> Entitlemen
     )
 
 
-def _normalize_table(fact: EntitlementTableFact, policy_wildcard: str) -> EntitlementTableSpec:
-    uri = fact.resource_uri
-    code = "security.invalid-entitlement-table"
-    schema = _identifier(_one(fact.schema, "entitlementSchema", uri, code), "schema", uri)
-    name = _identifier(_one(fact.table_name, "entitlementTableName", uri, code), "table", uri)
-    user = _identifier(
-        _one(fact.user_column, "entitlementUserColumn", uri, code), "user column", uri
-    )
-    key = _identifier(_one(fact.key_column, "entitlementKeyColumn", uri, code), "key column", uri)
-    if user.casefold() == key.casefold():
-        raise _fail(code, "the user column and the key column must differ", uri)
-    key_type = _key_type(fact.key_type, uri, code)
-    if not fact.targets:
-        raise _fail(
-            "security.entitlement-target-missing",
-            f"entitlement table {schema}.{name} declares no entitlementTarget",
-            uri,
-        )
-    targets = tuple(_normalize_target(item, uri) for item in fact.targets)
-    target_tables = [item.columns[0].split(".", 1)[0].casefold() for item in targets]
-    if len(set(target_tables)) != len(target_tables):
-        raise _fail(
-            "security.invalid-target",
-            f"entitlement table {schema}.{name} targets one table twice; "
-            "list every column of a table in one entitlementTarget",
-            uri,
-        )
-    return EntitlementTableSpec(
-        resource_uri=uri,
-        schema=schema,
-        table_name=name,
-        user_column=user,
-        key_column=key,
-        key_type=key_type,
-        targets=targets,
-        wildcard=_table_wildcard(fact, key_type, policy_wildcard, uri),
-    )
-
-
 def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantTableSpec:
     """One row per grant, one column per dimension (DD-265).
 
-    Every dimension needs a wildcard: a dimension that can never be "any" would force
-    every grant to name a value for it, which is never what a grant table means.
+    With several dimensions each needs a wildcard: a dimension that can never be "any"
+    would force every grant to name a value for it, which is never what a grant table
+    means. A list (one dimension) may have none; an integer list has one only when it
+    declares it.
     """
     uri = fact.resource_uri
     code = "security.invalid-grant-table"
@@ -268,7 +231,9 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
         taken.add(column.casefold())
         key_type = _key_type(item.key_type, uri, code, "grantColumnType")
         wildcard = _table_wildcard(item, key_type, policy_wildcard, uri, "grantWildcard")
-        if not wildcard:
+        if not wildcard and len(fact.dimensions) > 1:
+            # A list may do without one: it then simply has no "every value". A grant
+            # with several conditions must be able to leave each of them open.
             raise _fail(
                 "security.grant-wildcard-missing",
                 (
@@ -313,7 +278,7 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
 
 def _dimension_targets(
     fact: GrantDimensionFact, column: str, table: str, uri: str
-) -> tuple[EntitlementTargetSpec, ...]:
+) -> tuple[GrantTargetSpec, ...]:
     """What a dimension is matched with: one target per Gold table the grant table filters.
 
     The usual case is one table, written on the dimension itself (``targetColumn``). A
@@ -355,14 +320,14 @@ def _dimension_targets(
 
 
 def _table_wildcard(
-    fact: EntitlementTableFact | GrantDimensionFact,
-    key_type: EntitlementKeyType,
+    fact: GrantDimensionFact,
+    key_type: GrantColumnType,
     policy_wildcard: str,
     uri: str,
-    term: str = "entitlementWildcard",
+    term: str = "grantWildcard",
 ) -> str:
-    """The table's own wildcard, else the policy's for a text key; an integer key has none
-    unless the table declares an integer one."""
+    """The dimension's own wildcard, else the policy's for text; an integer dimension has
+    none unless it declares an integer one."""
     own = _values(fact.wildcard)
     if len(own) > 1:
         raise _fail(
@@ -370,7 +335,7 @@ def _table_wildcard(
             f"{term} has several values {list(own)!r}",
             uri,
         )
-    if key_type is EntitlementKeyType.INTEGER:
+    if key_type is GrantColumnType.INTEGER:
         if not own:
             return ""
         if not re.fullmatch(r"-?[0-9]+", own[0]):
@@ -408,19 +373,34 @@ def _identity(fact: SecurityFact) -> IdentityExpression:
 
 
 def _refuse_retired(fact: SecurityFact) -> None:
-    """The DD-113 placeholder terms: refused, so a hub that still has them is told how."""
-    if not fact.retired_terms:
-        return
-    raise _fail(
-        "security.retired-term",
-        (
-            f"{', '.join(fact.retired_terms)} belong to the retired placeholder policy and "
-            "are no longer read. Remove them; a policy filters rows from entitlement tables "
-            "(entitlementTable, identityExpression). To keep a column from a role, exclude "
-            "it from Gold (goldExcludeColumn) or publish it in a separate product"
-        ),
-        fact.resource_uri,
-    )
+    """Terms that are no longer read: refused, so a hub that still has them is told how."""
+    if fact.retired_terms:
+        raise _fail(
+            "security.retired-term",
+            (
+                f"{', '.join(fact.retired_terms)} belong to the retired placeholder policy "
+                "and are no longer read. Remove them; a policy filters rows from grant "
+                "tables (grantTable, identityExpression). To keep a column from a role, "
+                "exclude it from Gold (goldExcludeColumn) or publish it in a separate product"
+            ),
+            fact.resource_uri,
+        )
+    if fact.retired_entitlement_terms:
+        raise _fail(
+            "security.retired-term",
+            (
+                f"{', '.join(fact.retired_entitlement_terms)} are entitlement-table terms; "
+                "grant tables replaced them (DD-265). An entitlement table is a grant table "
+                "with one dimension: declare it as kairos-ext:GrantTable with grantSchema, "
+                "grantTableName, grantUserColumn and one grantDimension [ grantColumn "
+                '"<the key column>" ; targetColumn "<Table.column>" ], move a lookup onto '
+                "that dimension, give one grantTarget per table when it filters several, "
+                "and link it from the policy with grantTable. entitlementKeyType becomes "
+                "grantColumnType and entitlementWildcard becomes grantWildcard. Put "
+                "dimensions that go together (company with mode) in one grant table"
+            ),
+            fact.resource_uri,
+        )
 
 
 def _product(fact: SecurityFact) -> str:
@@ -436,7 +416,7 @@ def _product(fact: SecurityFact) -> str:
             "security.policy-without-product",
             (
                 f"a security policy secures one Gold product, not {list(values)!r}; declare "
-                "one policy per product (they can share entitlement tables)"
+                "one policy per product (they can share grant tables)"
             ),
             fact.resource_uri,
         )
@@ -499,11 +479,11 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
     _refuse_retired(fact)
     product = _product(fact)
     _fail_closed(fact)
-    if not fact.entitlement_tables and not fact.grant_tables:
+    if not fact.grant_tables:
         raise _fail(
-            "security.entitlement-table-missing",
+            "security.grant-table-missing",
             (
-                "a security policy declares no entitlementTable, so no row filter would be "
+                "a security policy declares no grantTable, so no row filter would be "
                 "generated; add one, or waive the product in kairos.yaml "
                 "(gold.products[].security: {required: false, reason: ...})"
             ),
@@ -514,43 +494,24 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
     if len(wildcard_values) > 1:
         raise _fail(
             "security.invalid-wildcard",
-            f"entitlementWildcard has several values {list(wildcard_values)!r}",
+            f"grantWildcard has several values {list(wildcard_values)!r}",
             fact.resource_uri,
         )
     wildcard = wildcard_values[0] if wildcard_values else "*"
-    tables = tuple(_normalize_table(item, wildcard) for item in fact.entitlement_tables)
-    locations = [f"{item.schema}.{item.table_name}".casefold() for item in tables]
+    grants = tuple(_normalize_grant_table(item, wildcard) for item in fact.grant_tables)
+    locations = [f"{item.schema}.{item.table_name}".casefold() for item in grants]
     if len(set(locations)) != len(locations):
         raise _fail(
-            "security.duplicate-entitlement-table",
-            "the same warehouse entitlement table is declared twice",
+            "security.duplicate-grant-table",
+            "the same warehouse grant table is declared twice",
             fact.resource_uri,
         )
-    grant_wildcards = _values(fact.grant_wildcard)
-    if len(grant_wildcards) > 1:
-        raise _fail(
-            "security.invalid-wildcard",
-            f"grantWildcard has several values {list(grant_wildcards)!r}",
-            fact.resource_uri,
-        )
-    grant_wildcard = grant_wildcards[0] if grant_wildcards else "*"
-    grants = tuple(_normalize_grant_table(item, grant_wildcard) for item in fact.grant_tables)
-    for grant in grants:
-        location = f"{grant.schema}.{grant.table_name}".casefold()
-        if location in locations:
-            raise _fail(
-                "security.invalid-grant-table",
-                f"warehouse table {grant.schema}.{grant.table_name} is declared twice, as a "
-                "grant table or as an entitlement table",
-                fact.resource_uri,
-            )
-        locations.append(location)
     return SecurityPolicySpec(
         resource_uri=fact.resource_uri,
         product=product,
         role=_role(fact),
         identity_expression=identity,
-        entitlement_tables=tables,
+        grant_tables=grants,
         positive_tests=_values(fact.positive_tests),
         negative_tests=_values(fact.negative_tests),
         test_evidence=_values(fact.test_evidence),
@@ -558,7 +519,6 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
         wildcard=wildcard,
         protected_tables=tuple(sorted(set(_values(fact.protected_tables)))),
         public_tables=_public_tables(fact),
-        grant_tables=grants,
     )
 
 
