@@ -75,7 +75,20 @@ CALENDAR_COLUMNS: tuple[CalendarColumn, ...] = (
         "Full month name, in the calendar locale.",
         sort_by="month_number",
     ),
+    # Text that sorts chronologically, so a visual axis or slicer needs no sort column (#1206).
+    CalendarColumn("year_month", "string", "Year and month as yyyy-MM, e.g. 2026-12."),
     CalendarColumn("day_of_month", "int32", "Day of the month, 1-31."),
+    CalendarColumn(
+        "day_of_week",
+        "int32",
+        "ISO 8601 day of the week, 1 (Monday) to 7 (Sunday).",
+    ),
+    CalendarColumn(
+        "weekday_name",
+        "string",
+        "Full weekday name, in the calendar locale.",
+        sort_by="day_of_week",
+    ),
     CalendarColumn("week_number", "int32", "ISO 8601 week of the year, 1-53."),
     CalendarColumn(
         "week_start_date",
