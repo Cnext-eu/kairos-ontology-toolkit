@@ -70,6 +70,19 @@ class TestDeclaration:
         names = [item.name for item in CALENDAR_COLUMNS]
         assert len(names) == len(set(names))
 
+    def test_weekday_name_and_year_month_are_declared(self):
+        """A report asked for both (#1206); without them each report re-derived them."""
+        assert {"weekday_name", "day_of_week", "year_month"} <= CALENDAR_COLUMN_NAMES
+
+    def test_every_sort_column_is_a_declared_number(self):
+        """`weekday_name` sorts by `day_of_week` as `month_name` by `month_number`; a sort
+        column that is not declared, or not a number, would not sort the names in order."""
+        by_name = {item.name: item for item in CALENDAR_COLUMNS}
+        sorted_names = {item.name: item.sort_by for item in CALENDAR_COLUMNS if item.sort_by}
+        assert sorted_names == {"month_name": "month_number", "weekday_name": "day_of_week"}
+        for sort_by in sorted_names.values():
+            assert by_name[sort_by].kind == "int32", sort_by
+
 
 class TestEmittedSurfaces:
     """Each of these restated the column list and drifted from the dbt model and DDL."""
@@ -117,6 +130,48 @@ class TestEmittedSurfaces:
         sql = _dbt_calendar_sql(_calendar(), adapter)
         for column in CALENDAR_COLUMNS:
             assert f" as {column.name}" in sql, (adapter, column.name)
+
+    def test_the_tmdl_sorts_weekday_name_by_day_of_week(self):
+        from kairos_ontology.core.projections.dbt.gold_render import _date_tmdl
+
+        physical = SimpleNamespace(
+            semantic_mode="directLake", adapter="databricks", catalog="", schema_name=""
+        )
+        tmdl = _date_tmdl(_calendar(), physical, None)
+        block = tmdl.split("\tcolumn weekday_name", 1)[1].split("\n\n", 1)[0]
+        assert "sortByColumn: day_of_week" in block
+
+    @pytest.mark.parametrize(
+        ("adapter", "expected"),
+        [
+            # Spark's dayofweek is 1 = Sunday; shifted so Monday is 1, as ISO 8601 says.
+            ("databricks", "((dayofweek(date_day) + 5) % 7) + 1 as day_of_week"),
+            # T-SQL counts from 1900-01-01, a Monday, so @@DATEFIRST does not matter.
+            (
+                "fabric-warehouse",
+                "(((datediff(day, cast('19000101' as date), date_day) % 7) + 7) % 7) + 1"
+                " as day_of_week",
+            ),
+        ],
+    )
+    def test_day_of_week_is_iso_on_both_adapters(self, adapter, expected):
+        from kairos_ontology.core.projections.dbt.gold_render import _dbt_calendar_sql
+
+        sql = _dbt_calendar_sql(_calendar(), adapter)
+        assert expected in sql
+        assert "datepart(weekday" not in sql.lower()
+
+    @pytest.mark.parametrize(
+        ("adapter", "expected"),
+        [
+            ("databricks", "date_format(date_day, 'yyyy-MM') as year_month"),
+            ("fabric-warehouse", "convert(varchar(7), date_day, 23) as year_month"),
+        ],
+    )
+    def test_year_month_is_year_dash_month(self, adapter, expected):
+        from kairos_ontology.core.projections.dbt.gold_render import _dbt_calendar_sql
+
+        assert expected in _dbt_calendar_sql(_calendar(), adapter)
 
 
 class TestMeasureDependencies:
@@ -251,7 +306,9 @@ class TestWeekNumber:
         from kairos_ontology.core.projections.dbt.gold_render import _dbt_calendar_sql
 
         sql = _dbt_calendar_sql(_calendar(), "fabric-warehouse")
-        assert "weekday" not in sql
+        # datepart(weekday, ...) depends on @@DATEFIRST; datename(weekday, ...) for
+        # weekday_name (#1206) only names the day, so it is allowed.
+        assert "datepart(weekday" not in sql.lower()
         assert "cast('19000101' as date)" in sql
 
     def test_an_insight_slicing_by_week_resolves(self):
@@ -312,7 +369,8 @@ class TestBestPracticeByDesign:
         blocks = _column_blocks(_rendered_date_table())
         assert "sortByColumn: month_number" in blocks["month_name"]
         sorted_columns = [name for name, props in blocks.items() if any("sortByColumn" in p for p in props)]
-        assert sorted_columns == ["month_name"]
+        assert sorted_columns == ["month_name", "weekday_name"]
+        assert "sortByColumn: day_of_week" in blocks["weekday_name"]
 
     def test_the_key_is_the_datetime_column_the_relationships_join(self):
         from kairos_ontology.core.projections.dbt.gold_shape import CALENDAR_COLUMN

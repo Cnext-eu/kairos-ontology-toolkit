@@ -261,6 +261,25 @@ class TestRenderAssertions:
             assert_gold_semantics(_artifacts(dim_date=body))
         assert excinfo.value.code == "gold.calendar-unsorted"
 
+    def test_an_unsorted_weekday_name_fails(self):
+        body = (
+            "\tdataCategory: Time\n\n"
+            + _column_tmdl("full_date", "dateTime", "\t\tisKey")
+            + _column_tmdl("weekday_name")
+        )
+        with pytest.raises(GoldContractError) as excinfo:
+            assert_gold_semantics(_artifacts(dim_date=body))
+        assert excinfo.value.code == "gold.calendar-unsorted"
+        assert "weekday_name" in str(excinfo.value)
+
+    def test_a_sorted_weekday_name_passes(self):
+        body = (
+            "\tdataCategory: Time\n\n"
+            + _column_tmdl("full_date", "dateTime", "\t\tisKey")
+            + _column_tmdl("weekday_name", "string", "\t\tsortByColumn: day_of_week")
+        )
+        assert_gold_semantics(_artifacts(dim_date=body))
+
     def test_a_control_character_in_a_description_fails(self):
         artifacts = _artifacts(fact="\t/// bad\x07text\n" + _column_tmdl("name"))
         with pytest.raises(GoldContractError) as excinfo:
