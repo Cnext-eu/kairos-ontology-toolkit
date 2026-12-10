@@ -300,7 +300,27 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
             # Month name needs a dialect function rather than a date part, and the macro
             # already dispatches it (DATENAME on T-SQL, DATE_FORMAT on Spark).
             '    {{ kairos_month_name("date_day") }} as month_name,',
+            (
+                "    date_format(date_day, 'yyyy-MM') as year_month,"
+                if databricks
+                # Style 23 is yyyy-mm-dd; varchar(7) keeps the year and month.
+                else "    convert(varchar(7), date_day, 23) as year_month,"
+            ),
             f"    {_part('day')} as day_of_month,",
+            # ISO day of the week, Monday = 1 (#1206). Spark's dayofweek counts from Sunday;
+            # T-SQL's weekday part depends on @@DATEFIRST, so it counts from 1900-01-01, a
+            # Monday, as week_start_date below does.
+            (
+                "    ((dayofweek(date_day) + 5) % 7) + 1 as day_of_week,"
+                if databricks
+                else "    (((datediff(day, cast('19000101' as date), date_day) % 7) + 7) % 7) + 1"
+                " as day_of_week,"
+            ),
+            (
+                "    date_format(date_day, 'EEEE') as weekday_name,"
+                if databricks
+                else "    cast(datename(weekday, date_day) as varchar(30)) as weekday_name,"
+            ),
             # ISO 8601 weeks, the only convention a profile may declare (#833). Spark's
             # weekofyear is ISO; T-SQL's plain `week` part is not, so it needs iso_week.
             (
@@ -585,7 +605,10 @@ def _ddl(
                 "    quarter_number INT NOT NULL,",
                 "    month_number INT NOT NULL,",
                 f"    month_name {text_type} NOT NULL,",
+                f"    year_month {text_type} NOT NULL,",
                 "    day_of_month INT NOT NULL,",
+                "    day_of_week INT NOT NULL,",
+                f"    weekday_name {text_type} NOT NULL,",
                 "    week_number INT NOT NULL,",
                 "    week_start_date DATE NOT NULL,",
                 "    fiscal_year_start_month INT NOT NULL,",

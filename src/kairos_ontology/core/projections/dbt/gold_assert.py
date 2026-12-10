@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 
+from .calendar_columns import CALENDAR_COLUMNS
 from .gold_specs import GoldContractError
 
 #: One tab, then `column `, which in TMDL is a column of the table opened by the
@@ -271,15 +272,20 @@ def _assert_best_practice(artifacts: dict[str, str]) -> None:
                 ),
                 "dim_date",
             )
-        month = next(
-            (lines for kind, name, lines in _objects(date_table) if name == "month_name"), None
-        )
-        if month is not None and _property(month, "sortByColumn") is None:
-            _fail_bpa(
-                "gold.calendar-unsorted",
-                "dim_date.month_name has no sortByColumn, so months sort alphabetically",
-                "dim_date",
-            )
+        # Every calendar name column declares the number it sorts by: month_name, and
+        # weekday_name since #1206. Without it Power BI sorts the names alphabetically.
+        sorted_names = {item.name: item.sort_by for item in CALENDAR_COLUMNS if item.sort_by}
+        for kind, name, lines in _objects(date_table):
+            if kind == "column" and name in sorted_names:
+                if _property(lines, "sortByColumn") is None:
+                    _fail_bpa(
+                        "gold.calendar-unsorted",
+                        (
+                            f"dim_date.{name} has no sortByColumn ({sorted_names[name]}), "
+                            "so its values sort alphabetically"
+                        ),
+                        "dim_date",
+                    )
     for path, content in artifacts.items():
         if path.endswith("/definition/relationships.tmdl"):
             _assert_relationship_types(path, content, column_types)

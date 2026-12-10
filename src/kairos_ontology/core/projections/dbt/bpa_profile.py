@@ -747,7 +747,8 @@ PROFILE: tuple[RuleProfile, ...] = (
         "8a845326b4a6",
         _d(
             _BC,
-            "dim_date.month_name sorts by month_number; asserted on the rendered TMDL. A "
+            "dim_date.month_name sorts by month_number and weekday_name by day_of_week; "
+            "asserted on the rendered TMDL. A "
             "Silver string column whose name merely contains 'month' takes an authored "
             "bpaIgnoreRule.",
             enforced_by="gold.calendar-unsorted",
