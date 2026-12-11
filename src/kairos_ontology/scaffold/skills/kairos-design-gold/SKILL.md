@@ -46,8 +46,8 @@ business semantics.
       status: draft
   ```
 
-- Author the measures a confirmed insight needs in the owning domain's Gold extension, then
-  re-run `emit-gold`: it reports which confirmed insights the product cannot answer yet and
+- Author the measures a confirmed insight needs in the product file,
+  `model/products/<product>.ttl`, then re-run `emit-gold`: it reports which confirmed insights the product cannot answer yet and
   writes `<product>-insight-brief.md` beside the semantic model.
 - That brief plus [`report-design-inspiration.md`](report-design-inspiration.md) is the
   hand-off to whoever builds the report. The hub governs the model; page layout and visual
@@ -85,8 +85,8 @@ business semantics.
   instead.
 - It writes `model/planning/gold-harvest/<product>.md` (what changed, including what
   cannot be harvested) and `<product>-proposal.ttl` (the changes that have authoring
-  vocabulary, grouped by owning domain). **It applies nothing.** Review the proposal, paste
-  what you agree with into the owning domain's `<domain>-gold-ext.ttl`, and re-emit.
+  vocabulary). **It applies nothing.** Review the proposal, paste what you agree with into
+  `model/products/<product>.ttl`, and re-emit.
 - Harvested measures arrive at DD-113 lifecycle `provisional` with the author's own `///`
   description as the starting `measureDefinition`, and a guessed `measureDataType` marked
   `CHECK`. Confirm both before promoting the measure.
@@ -104,8 +104,33 @@ business semantics.
   process, not a domain: a fact from one domain with conformed dimensions from others.
   Declare it in `kairos.yaml` under `gold.products` with a `name` and its `domains`, and
   emit it with `emit-gold <product>`. Each participating domain still authors its own
-  `<domain>-gold-ext.ttl` for the tables it owns, and each may appear in only one product.
-  A hub that declares no product keeps one product per Gold-configured domain.
+  `<domain>-gold-ext.ttl` for the tables it owns, and each may appear in only one product
+  unless it is listed under `gold.shared_domains` (DD-228). A hub that declares no product
+  keeps one product per Gold-configured domain.
+- **Data in the domain, the semantic model in the product (DD-266).** A domain's
+  `<domain>-gold-ext.ttl` holds its data: tables, roles, sources, grain, incremental policy,
+  `goldExcludeColumn` and the calendar profile. Everything about the model is authored in one
+  self-contained file per product, `model/products/<product>.ttl` (`<domain>.ttl` for a
+  domain standing alone): measures, `rolePlayingDate` (on the domain's `CalendarProfile`
+  IRI), `goldHideColumn`, `goldPrimaryRelationship`, `goldExcludeRelationship`,
+  `goldRelationshipCrossFilter`, `perspective` (on the class IRI), parameters, calculation
+  groups, `practiceException`/`bpaIgnoreRule`, and the selection. Product-level values sit on
+  the file's own `owl:Ontology` resource. Template: `model/products/product.ttl.template` in
+  the toolkit scaffold. Any of these terms in a domain extension fails with
+  `gold.model-asset-in-domain-extension`; a hub authored before DD-266 follows
+  `docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md`.
+- A product file imports nothing and is never imported. A shared domain's measures are copied
+  into each product file that reads it, and approved per product: a measure's result depends on
+  the model it runs in. Everything a product file names must be in that product — a measure may
+  read any table the product holds, whichever domain owns it, and a value naming anything else
+  fails with that term's code. Nothing is deferred or skipped. A product with no file has every
+  table and column of its domains, and no measures and no date roles.
+- **Selecting** (DD-266 §4): `kairos-ext:goldSelectTable "dim_customer"` and
+  `kairos-ext:goldSelectColumn "fact_invoice.amount"` make the product's model an allow-list;
+  a selected table's key and the keys of the relationships kept come along, hidden. A listed
+  domain contributing no table fails with `gold.product-domain-unused`. Selection is
+  discoverability, not security: the Gold table keeps every column, and a workspace Viewer
+  reads it over the SQL endpoint. Two products reading one domain need it shared.
 - A cross-domain relationship needs a DD-138 `externalReference` in the child's
   EntityBinding; without one the compile blocks on `safety.relationship-endpoint` before
   Gold sees it. After emit, read the `unresolved_relationships` warning: it lists foreign
@@ -114,9 +139,10 @@ business semantics.
   already in the product but its class has no Gold table, the finding is
   `gold.dimension-key-without-dimension` instead: add the dimension (`goldTableName`),
   remove the key (`goldExcludeColumn`), or record a `practiceException` on the column.
-- Author the calendar and the security policy in exactly one participating domain. The
-  product inherits them, which is how one calendar serves every product that includes that
-  domain; two declarations fail closed.
+- Author the calendar profile in exactly one participating domain: it defines `dim_date`,
+  which is built once; two declarations fail closed. Its date roles belong to each product's
+  file, with no domain default. Security is authored per product in `model/security/`
+  (below).
 - Declare each fact, dimension, or bridge role, emitted name, source entity, and grain explicitly.
 - Keep history exposure consistent with the compiled entity's load contract.
 - Define measures as first-class resources with stable IDs, definitions, dependencies, result
@@ -131,7 +157,8 @@ business semantics.
   `kairos-ext:goldExcludeColumn` (DD-217) removes a column from the product entirely, and
   row-level security controls which rows a user sees. Both column terms are fail-closed:
   a value naming no emitted column blocks the compile. There is no per-role column hiding
-  (object-level security); exclude the column, or publish a separate product.
+  (object-level security); exclude the column, or select it out of one product with
+  `goldSelectColumn`, which narrows the model but not the SQL endpoint.
 - Generate row-level security only from a complete fail-closed policy with grant tables
   (see "Row-level security" below). Who is granted what, and role membership, remain
   downstream responsibilities.
@@ -275,8 +302,8 @@ per fact, one column per dimension. For the shape of the product, confirm:
   `kairos-ext:goldPrimaryRelationship`, add a `USERELATIONSHIP` measure, remove the redundant
   route with `kairos-ext:goldExcludeRelationship "Table.column -> Table.column"`, or record
   why. Excluding an edge leaves the Silver relationship and its column alone; it is a product
-  decision, not a correction of Silver. A primary, exclusion or calendar role naming another
-  domain's table is checked when the product is shaped, not in that domain's own compile.
+  decision, not a correction of Silver. These choices are the product's, in its product
+  file, and are checked when the product is shaped.
 - **Many-to-many bridges are allocated or confirmed** (`semantic-model.bridge-allocation`,
   `semantic-model.bridge-weight-used`).
 - **Measures live on facts** (`semantic-model.measures-live-on-facts`), and a balance over a
@@ -322,15 +349,16 @@ which facts share which dimensions, and which dimensions no fact uses.
 
 When a rule genuinely does not hold for one object, record it rather than working around it:
 `kairos-ext:practiceException "semantic-model.fact-to-fact on relationship
-fact_charge.consignment_id -> fact_consignment.consignment_id: <reason>"` on an
-`owl:Ontology` resource: the domain's, or the Gold extension's own (both are read). BPA rules use the same form
+fact_charge.consignment_id -> fact_consignment.consignment_id: <reason>"` on the product
+file's `owl:Ontology` resource. BPA rules use the same form
 (`"DAX_COLUMNS_FULLY_QUALIFIED on measure sales.margin: <reason>"`), and
 `kairos-ext:bpaIgnoreRule` keeps working as its original name. The reason is mandatory. An
 exception that excuses nothing fails the check that would have made the finding, so it cannot
 outlive its reason. Findings from the post-deploy run come back here as authoring, never as
 edits to the deployed model (DD-206, DD-224).
 
-Run `kairos-ontology compile <domain> --check --format json` before Gold generation. Gold consumes
+Run `kairos-ontology compile --all --check` before Gold generation: a single-domain compile
+no longer checks a product's model, the product stage does. Gold consumes
 the returned CompilePlan view through the registered projector; it never calls a legacy Silver/dbt
 projection path. Review generated dbt/DDL, TMDL, DAX, relationships, and security scaffolding, then
 validate them in the target toolchain.

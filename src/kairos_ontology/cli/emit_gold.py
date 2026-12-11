@@ -439,10 +439,10 @@ def harvest_gold_cmd(product: str, source: Path) -> None:
     `model/planning/gold-harvest/`: a Markdown diff, and a Turtle snippet of the changes
     that have authoring vocabulary.
 
-    Nothing is applied. Merging an edit straight into `model/extensions/` would make the
+    Nothing is applied. Merging an edit straight into authored input would make the
     hub's own authored inputs a downstream artifact of a report, which inverts the
     ownership the whole design depends on. Review the proposal, paste what you agree with
-    into the owning domain's Gold extension, and re-emit.
+    into the product file, `model/products/<product>.ttl` (DD-266), and re-emit.
 
     \b
     Examples:
@@ -501,14 +501,12 @@ def harvest_gold_cmd(product: str, source: Path) -> None:
         raise click.ClickException(str(exc)) from exc
 
     result = diff_models(emitted, edited, product=resolved.name)
-    domain_of_table = _table_domains(plans)
-
     output_dir = hub_root / HARVEST_RELDIR
     output_dir.mkdir(parents=True, exist_ok=True)
     report_path = output_dir / f"{resolved.name}.md"
     proposal_path = output_dir / f"{resolved.name}-proposal.ttl"
     write_text_lf(report_path, render_report(result))
-    write_text_lf(proposal_path, render_proposal(result, domain_of_table=domain_of_table))
+    write_text_lf(proposal_path, render_proposal(result))
 
     counts = (
         f"{len(result.new_measures)} new measure(s), "
@@ -521,7 +519,7 @@ def harvest_gold_cmd(product: str, source: Path) -> None:
     if result.empty:
         click.echo("   (the deployed model matches the hub; nothing to author)")
     else:
-        click.echo("   Review, then merge the proposal into the owning domain's Gold extension.")
+        click.echo(f"   Review, then merge the proposal into model/products/{resolved.name}.ttl.")
 
 
 def _model_from_artifacts(artifacts: dict[str, str], parse_tmdl_content):
@@ -536,22 +534,6 @@ def _model_from_artifacts(artifacts: dict[str, str], parse_tmdl_content):
             if hasattr(item, "columns"):
                 model.tables.append(item)
     return model
-
-
-def _table_domains(plans) -> dict[str, str]:
-    """Map each emitted Gold table name to the domain that authors it.
-
-    A multi-domain product's tables are authored across several extension files, so a
-    proposal has to say which one each item belongs in.
-    """
-    mapping: dict[str, str] = {}
-    for plan in plans:
-        contract = plan.normalized_contract
-        if contract is None:
-            continue
-        for table in contract.policy.gold.tables:
-            mapping[table.table_name.value] = plan.resolution.ontology_name
-    return mapping
 
 
 def _report_unresolved(artifacts: dict[str, str], product, logical=None) -> None:

@@ -74,6 +74,12 @@ adapter: {adapter}
 # of `name`). Every listed domain must author its own `<domain>-gold-ext.ttl`
 # declaring the tables it owns.
 #
+# The product's semantic model -- what it selects, its measures, date roles, hidden
+# columns, relationship choices, perspectives, parameters, calculation groups and
+# practice exceptions -- is authored in its own model/products/<product>.ttl (DD-266),
+# one self-contained file per product. A shared domain's measures are copied into the
+# file of each product that reads it. Template: model/products/product.ttl.template.
+#
 # A domain belongs to at most one product UNLESS it is listed under `shared_domains`
 # (issue #829, DD-228) -- a conformed dimension such as `party` that several products
 # slice by. A shared domain's tables are materialized once, by that domain's own

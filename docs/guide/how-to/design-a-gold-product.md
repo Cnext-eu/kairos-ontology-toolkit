@@ -22,25 +22,81 @@ gold:
       domains: [booking, party, reference-data]
 ```
 
-A domain belongs to at most one product. One Gold table is emitted once, in one model, so
-a report author is never asked which of two copies is authoritative.
+A domain belongs to at most one product, unless it is listed under `gold.shared_domains`
+(DD-228): a conformed dimension such as `party`, or a fact domain two products present
+differently. A shared domain's tables are built once and read by every product that lists
+it.
 
-## 2. Author each domain's tables
+## 2. Author each domain's data
 
 Every participating domain authors its own `model/extensions/<domain>-gold-ext.ttl`,
-declaring the tables it owns. A table is materialized by the compile of the domain that
-binds it, so this cannot be centralised.
+declaring the Gold tables it owns: their roles, sources, grain, incremental policy and any
+`goldExcludeColumn`. A table is materialized by the compile of the domain that binds it, so
+this cannot be centralised.
 
-Declare the calendar and the security policy in **exactly one** participating domain. The
-product inherits them, which is how one calendar serves every product that includes that
-domain. Two declarations fail closed. For row-level security generated from grant
-tables, see [Secure a Gold product](secure-a-gold-product.md).
+Declare the calendar profile in **exactly one** participating domain: it defines `dim_date`,
+which is built once. Its date roles belong to the product (step 3). Two calendar profiles
+fail closed. Row-level security is authored per product in `model/security/<product>.ttl`;
+see [Secure a Gold product](secure-a-gold-product.md).
 
 **A cross-domain relationship needs a DD-138 `externalReference`** in the child's
 EntityBinding. Without one the compiler blocks the endpoint long before Gold sees it, with
 `safety.relationship-endpoint`.
 
-## 3. Write down what people need to know
+## 3. Author the product's semantic model
+
+The semantic model is the product's, not a domain's (DD-266). Author it in one
+self-contained file, `model/products/<product>.ttl`, which imports nothing and is never
+imported: measures, date roles, hidden columns, relationship choices, perspectives,
+parameters, calculation groups, practice exceptions and, optionally, a selection. The
+template is `model/products/product.ttl.template` in the toolkit's scaffold.
+
+```turtle
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix booking: <https://example.org/ontology/booking#> .
+
+<https://example.org/products/bookings-overview> a owl:Ontology ;
+  kairos-ext:measure booking:OnTimeRate ;
+  kairos-ext:goldHideColumn "fact_departure.internal_note" ;
+  kairos-ext:goldPrimaryRelationship "fact_departure.departed_on -> dim_date.full_date" .
+
+booking:OperationsCalendar
+  kairos-ext:rolePlayingDate "DepartureDate=fact_departure.departed_on" .
+
+booking:OnTimeRate a kairos-ext:Measure ;
+  kairos-ext:measureId "booking.on-time-rate" ;
+  kairos-ext:measureDisplayName "On Time Rate" ;
+  kairos-ext:measureDefinition "Share of departures that left within the agreed window." ;
+  kairos-ext:measureExpression
+    "DIVIDE(SUM(fact_departure[on_time_count]), SUM(fact_departure[departure_count]))" ;
+  kairos-ext:measureLifecycleState "provisional" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "0.0%" .
+```
+
+- **Everything the file names must be in the product.** A measure may read any table the
+  product holds, whichever domain owns it. A value naming a table, column or measure the
+  product does not hold fails with that term's refusal code. Nothing is deferred or skipped.
+- **A shared domain's measures are copied** into the file of each product that reads it, and
+  approved per product: a measure's result depends on the model it runs in.
+- **A product with no file** has every table and column of its domains, and no measures and
+  no date roles.
+- **Selecting.** `kairos-ext:goldSelectTable "dim_customer"` and
+  `kairos-ext:goldSelectColumn "fact_invoice.amount"` make the model an allow-list: only the
+  named tables, and in a table with named columns only those, plus the keys of the
+  relationships kept, hidden. Use it for an external product that must not show cost or
+  margin. Selection is discoverability, not security: the Gold table still holds every
+  column, and a workspace Viewer can read it over the SQL endpoint.
+- These terms in a domain's Gold extension fail with `gold.model-asset-in-domain-extension`.
+  A hub authored before DD-266 follows
+  [Migrate semantic-model assets to products](migrate-semantic-model-assets-to-products.md).
+
+**A cross-domain relationship needs a DD-138 `externalReference`** in the child's
+EntityBinding. Without one the compiler blocks the endpoint long before Gold sees it, with
+`safety.relationship-endpoint`.
+
+## 4. Write down what people need to know
 
 Before authoring measures, record who needs what. If the client has a legacy Power BI
 estate, import it first — `import-tmdl` writes a usage summary that ranks measures by how
@@ -73,14 +129,16 @@ insights:
 Only `confirmed` insights are checked. Keep a proposal at `draft` until someone has agreed
 to it.
 
-## 4. Emit
+## 5. Emit
 
 ```bash
 kairos-ontology emit-gold bookings-overview --confirm-emit
 ```
 
-This compiles every participating domain, shapes them into one model, and writes the PBIP
-project under `ontology-hub-publish/powerbi/<product>/`. Read two things in the output:
+This compiles every participating domain, shapes them into one model with the product
+file, and writes the PBIP project under `ontology-hub-publish/powerbi/<product>/`.
+`compile --all --check` checks every product file the same way, without writing. Read two
+things in the output:
 
 - **Unresolved relationships.** A foreign key whose join column is emitted but whose target
   table is not in the product. The column is dead until the owning domain joins the product
@@ -93,7 +151,7 @@ last line; `kairos-ontology logs show --group-by code` lists them with counts.
 
 `<product>-insight-brief.md` lands beside the model, grouped by persona.
 
-## 5. Hand off
+## 6. Hand off
 
 Give the BI engineer the insight brief and the design guide that ships with the
 `kairos-design-gold` skill. They build the report as a **separate Fabric item with its own
@@ -101,7 +159,7 @@ name**, bound to the deployed model. The brief is the report deliverable. The ge
 `<Product>.Report` is intentionally blank (DD-236) and is republished on every hub release,
 so edits to it are lost.
 
-## 6. Harvest what they build
+## 7. Harvest what they build
 
 When the engineer has hidden columns or added measures in Desktop:
 
@@ -111,8 +169,8 @@ kairos-ontology harvest-gold bookings-overview --from ../edited/BookingsOverview
 
 This writes a diff and a ready-to-paste Turtle snippet under
 `model/planning/gold-harvest/`. It applies nothing. Review it, merge what you agree with
-into the owning domain's Gold extension, and re-emit — the edits are then governed, and the
-next harvest reports no differences.
+into `model/products/<product>.ttl`, and re-emit — the edits are then governed, and the next
+harvest reports no differences.
 
 A Direct Lake model cannot be saved as a PBIP from Desktop. Export it through Fabric git
 integration instead.
@@ -120,4 +178,5 @@ integration instead.
 ## Related
 
 - [Compile and emit](compile-and-emit.md) — the Silver artifacts Gold consumes
+- [Migrate semantic-model assets to products](migrate-semantic-model-assets-to-products.md) — upgrading a hub authored before DD-266
 - [Consume from a dataplatform](consume-from-a-dataplatform.md) — deploying the result

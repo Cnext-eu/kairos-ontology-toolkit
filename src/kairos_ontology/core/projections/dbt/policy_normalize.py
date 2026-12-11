@@ -3669,7 +3669,7 @@ def _normalize_gold(
 
 
 #: The how-to every DD-266 refusal names.
-MIGRATION_GUIDE = "docs/guide/how-to/migrate-semantic-model-assets-to-products.md"
+MIGRATION_GUIDE = "docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md"
 
 
 def check_model_asset_placement(misplaced: tuple[str, ...], ontology_uri: str) -> None:

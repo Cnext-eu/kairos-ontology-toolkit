@@ -146,8 +146,11 @@ kairos-ext:conditionalOnType a owl:AnnotationProperty ;
 # ===========================================================================
 # Annotation properties for the gold-layer projection (Power BI star schema).
 # Rules G1-G8 generate dimensional models optimised for DirectLake on Fabric
-# Warehouse.  These annotations belong in a separate gold extension file
-# (e.g. customer-gold-ext.ttl) alongside the silver extension.
+# Warehouse.  The Gold data annotations belong in a separate gold extension file
+# (e.g. customer-gold-ext.ttl) alongside the silver extension. The semantic-model
+# annotations (measures, date roles, goldHideColumn, relationship choices,
+# perspectives, parameters, calculation groups, practice exceptions, selection)
+# belong in the product file, model/products/<product>.ttl (DD-266).
 # ===========================================================================
 
 # ---------------------------------------------------------------------------

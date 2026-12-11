@@ -13,9 +13,9 @@ model, diffs it against a fresh in-memory emit, and writes two things a human re
 
 * a Markdown report of everything that changed, including what cannot be harvested, and
 * a Turtle snippet of the changes that *do* have authoring vocabulary, ready to paste into
-  the owning domain's Gold extension.
+  the product file, `model/products/<product>.ttl` (DD-266).
 
-Nothing is written into `model/extensions/`. Auto-merging an edit into authored input
+Nothing is written into `model/products/` or `model/extensions/`. Auto-merging an edit into authored input
 would make the hub's own inputs a downstream artifact of a report, which is exactly the
 ownership inversion the whole design avoids.
 
@@ -37,7 +37,7 @@ from pathlib import Path
 from .tmdl_parser import TmdlModel, TmdlTable, parse_model_folder
 
 #: Where the review artifacts land. Alongside the other planning documents a human reads
-#: before deciding, never inside `model/extensions/`.
+#: before deciding, never inside `model/products/` or `model/extensions/`.
 HARVEST_RELDIR = Path("model") / "planning" / "gold-harvest"
 
 _KAIROS_LIFECYCLE = "Kairos_Lifecycle"
@@ -188,28 +188,27 @@ def _turtle_literal(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
 
 
-def render_proposal(result: HarvestResult, *, domain_of_table: dict[str, str]) -> str:
-    """Render the Turtle a human merges into the owning domain's Gold extension.
+def render_proposal(result: HarvestResult) -> str:
+    """Render the Turtle a human merges into the product file (DD-266).
 
-    Grouped by owning domain, because a multi-domain product's tables are authored in
-    several extension files and pasting a `dim_customer` measure into the fact's domain
-    would not compile.
+    A product's measures and hidden columns are authored in its one file,
+    `model/products/<product>.ttl`, whichever domain owns the table they sit on.
     """
     lines = [
         "# Proposed authoring, harvested from an edited semantic model (#744).",
         "#",
-        "# NOT applied automatically. Review each item, then paste it into the owning",
-        "# domain's model/extensions/<domain>-gold-ext.ttl and re-emit. Measures arrive at",
+        "# NOT applied automatically. Review each item, then paste it into",
+        f"# model/products/{result.product}.ttl and re-emit. Link each measure from the",
+        "# file's owl:Ontology resource with kairos-ext:measure. Measures arrive at",
         "# DD-113 lifecycle 'provisional': they are authored but not yet validated, and",
         "# `measureDefinition` needs a real business definition before that changes.",
         "",
         "@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .",
         "",
     ]
-    by_domain: dict[str, list[str]] = {}
+    body_lines: list[str] = []
 
     for change in result.new_measures:
-        domain = domain_of_table.get(change.table, "")
         # A `///` doc comment in the edited model is the author's own description, and
         # is a far better starting definition than a placeholder. Only fall back to the
         # TODO when the measure carries none.
@@ -235,19 +234,17 @@ def render_proposal(result: HarvestResult, *, domain_of_table: dict[str, str]) -
         # DD-113 requires a real one before the measure can leave `provisional`.
         body.append('  kairos-ext:measureDataType "decimal" .  # CHECK: guessed')
         body.append("")
-        by_domain.setdefault(domain, []).extend(body)
+        body_lines.extend(body)
 
     for table, column in result.hidden_columns:
-        domain = domain_of_table.get(table, "")
-        by_domain.setdefault(domain, []).append(
+        body_lines.append(
             f'# on the owl:Ontology resource: kairos-ext:goldHideColumn "{table}.{column}" ;'
         )
 
-    for domain in sorted(by_domain):
-        lines.append(f"# ---- {domain or 'unknown domain'} ----")
-        lines.extend(by_domain[domain])
+    if body_lines:
+        lines.extend(body_lines)
         lines.append("")
-    if not by_domain:
+    else:
         lines.append("# Nothing harvestable was found.")
         lines.append("")
     return "\n".join(lines)
@@ -264,7 +261,7 @@ def render_report(result: HarvestResult) -> str:
         "",
         "Compared an edited semantic model against what this hub would emit now.",
         "Nothing here has been applied: review, then merge the companion `-proposal.ttl`",
-        "into the owning domain's Gold extension and re-emit.",
+        f"into `model/products/{result.product}.ttl` and re-emit.",
         "",
     ]
     if result.empty and not result.unmatched_tables:

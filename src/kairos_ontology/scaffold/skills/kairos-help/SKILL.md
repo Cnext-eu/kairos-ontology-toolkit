@@ -77,7 +77,10 @@ immutable CompilePlan and deterministic downstream artifacts.
 - `integration/transforms/dbt/models/`: ordinary contracted dbt SQL/YAML for complex logic
 - `decisions/` (`ontology-hub/decisions/`): OKF Decision Log for durable rationale of
   material ontology choices
-- `model/extensions/<domain>-gold-ext.ttl`: Gold product; optional
+- `model/extensions/<domain>-gold-ext.ttl`: a domain's Gold data (tables, calendar);
+  optional
+  `model/products/<product>.ttl`: a Gold product's semantic model (measures, date roles,
+  relationship choices; DD-266)
   `model/security/<product>.ttl`: a product's row-level security policy
   (`docs/toolkit/how-to/secure-a-gold-product.md`)
 - `kairos.yaml`: namespace, catalog, adapters, and selected roots

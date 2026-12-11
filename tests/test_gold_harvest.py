@@ -180,6 +180,11 @@ class TestCommand:
         assert "Customer Count" in report
         assert "kairos-ext:measureId" in proposal
         assert 'kairos-ext:measureLifecycleState "provisional"' in proposal
+        # DD-266: a product's measures are authored in its product file, not a domain's.
+        assert "model/products/party.ttl" in proposal
+        assert "gold-ext" not in proposal
+        assert "model/products/party.ttl" in report
+        assert not (hub / "model" / "products" / "party.ttl").exists()
         # The whole point: authored inputs are never rewritten behind the author's back.
         assert (hub / "model" / "extensions" / "party-gold-ext.ttl").read_text(
             encoding="utf-8"
