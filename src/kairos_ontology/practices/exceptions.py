@@ -5,7 +5,7 @@
 An exception reads ``"<RULE> on <object> [<target>]: <reason>"`` in every area:
 
 * semantic model -- ``kairos-ext:practiceException`` (or its original name,
-  ``kairos-ext:bpaIgnoreRule``) in the Gold extension. ``RULE`` is a BPA rule ID or a
+  ``kairos-ext:bpaIgnoreRule``) in the product file (DD-266). ``RULE`` is a BPA rule ID or a
   ``semantic-model.*`` practice. Parsed by ``bpa_profile.parse_bpa_ignore``, which
   resolves catalogue practices through :func:`excusable_practice` here;
 * DDD -- ``kairos-ddd:practiceException`` in an overlay or the strategic file, parsed by

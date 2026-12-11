@@ -263,8 +263,8 @@ _INTROS = {
 
 _EXCEPTION_HELP = {
     "semantic-model": (
-        "Record an exception to an excusable rule in the Gold extension, on an "
-        "`owl:Ontology` resource: the domain's, or the extension file's own. Both are read:",
+        "Record an exception to an excusable rule in the product file, "
+        "`model/products/<product>.ttl`, on its `owl:Ontology` resource (DD-266):",
         "```turtle",
         '<ontology> kairos-ext:practiceException "semantic-model.fact-to-fact on '
         "relationship fact_charge.consignment_id -> fact_consignment.consignment_id: "

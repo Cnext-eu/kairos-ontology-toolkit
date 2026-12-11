@@ -1,0 +1,157 @@
+# The semantic model of one Gold product (DD-266)
+#
+# Optional. Save as model/products/<product>.ttl, for a product declared in kairos.yaml
+# (gold.products), or as model/products/<domain>.ttl for a domain standing alone as its own
+# product. A file naming no product fails with gold.unknown-product-file.
+#
+# The domain's model/extensions/<domain>-gold-ext.ttl owns the DATA: Gold tables, their
+# roles and sources, goldExcludeColumn, and the calendar profile (dim_date). This file owns
+# the SEMANTIC MODEL built on that data: what it selects, measures, date roles, hidden
+# columns, relationship choices, perspectives, parameters, calculation groups and practice
+# exceptions. Any of those terms in a domain Gold extension fails compile with
+# gold.model-asset-in-domain-extension.
+#
+# One self-contained file per product. It imports nothing and is never imported, so no other
+# product's file can change this model. A shared domain's measures are copied into the file
+# of each product that reads it, and approved per product: a measure's result depends on the
+# model it runs in. Everything this file names must be in this product -- a table, column or
+# measure it does not hold fails with the term's own refusal code.
+#
+# A product with no file has every table and column of its domains, and no measures and no
+# date roles.
+#
+# Row-level security is not authored here: model/security/<product>.ttl (DD-263).
+# Guides: docs/toolkit/how-to/design-a-gold-product.md and
+#         docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md
+
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix domain: <https://example.org/ontology/my-domain#> .    # the domain(s) you read
+
+# ---------------------------------------------------------------------------
+# The product's own resource
+# ---------------------------------------------------------------------------
+#
+# Product-level values sit on the file's owl:Ontology resource. Its IRI is yours to choose.
+#
+# <https://example.org/products/sales> a owl:Ontology ;
+#
+#     # Selection (DD-266 §4), optional. An allow-list: without either term the model holds
+#     # every table and column of its domains. goldSelectColumn on a table keeps only those
+#     # columns, plus the table's key and the keys of kept relationships, hidden. Selection
+#     # is discoverability, not security: the Gold table still has every column, and a
+#     # workspace Viewer can read it over the SQL endpoint.
+#     kairos-ext:goldSelectTable "dim_my_entity" ;
+#     kairos-ext:goldSelectColumn "fact_my_event.amount", "fact_my_event.event_date" ;
+#
+#     # Governed measures, linked here and described below.
+#     kairos-ext:measure domain:TotalAmount ;
+#
+#     # Report parameters and calculation groups (DD-262), linked as measures are.
+#     kairos-ext:parameter domain:Breakdown ;
+#     kairos-ext:calculationGroup domain:DateBasis ;
+#
+#     # A business-looking column report users should not see.
+#     kairos-ext:goldHideColumn "fact_my_event.internal_note" ;
+#
+#     # Relationship choices (DD-112, DD-238), each "Table.column -> Table.column".
+#     kairos-ext:goldPrimaryRelationship "fact_my_event.event_date -> dim_date.full_date" ;
+#     kairos-ext:goldExcludeRelationship "fact_my_event.legacy_sk -> dim_my_entity.my_entity_sk" ;
+#     kairos-ext:goldRelationshipCrossFilter
+#         "bridge_my_relationship.my_entity_sk -> dim_my_entity.my_entity_sk = both" ;
+#
+#     # An exception to an excusable practice or BPA rule, with its reason (DD-240).
+#     # kairos-ext:bpaIgnoreRule keeps working as its original name.
+#     kairos-ext:practiceException
+#         "semantic-model.fact-to-fact on relationship fact_a.b_sk -> fact_b.b_sk: <reason>" .
+
+# ---------------------------------------------------------------------------
+# Date roles
+# ---------------------------------------------------------------------------
+#
+# The calendar profile stays in the domain that declares it. Its roles are this product's:
+# author them on the domain's CalendarProfile IRI. There is no domain default -- the model has
+# exactly the roles written here. "Role=Table.column", one per date column.
+#
+# domain:ReportingCalendar kairos-ext:rolePlayingDate "EventDate=fact_my_event.event_date" .
+
+# ---------------------------------------------------------------------------
+# Perspectives
+# ---------------------------------------------------------------------------
+#
+# On the class IRI of the Gold table. A perspective, like a selection, is not security.
+#
+# domain:MyFact kairos-ext:perspective "Finance" .
+
+# ---------------------------------------------------------------------------
+# First-class governed measures (DD-113)
+# ---------------------------------------------------------------------------
+#
+# Intent measures may capture a reviewed business definition before DAX and dependencies
+# are ready. Provisional, validated and approved measures require both. A measure may read
+# any table this product holds, whichever domain owns it. A measureId is unique in the file.
+#
+# Best practice by design (DD-238, docs/toolkit/BPA_PROFILE.md): give the measure a display
+# name report users read, qualify every column reference with its table
+# (fact_my_event[amount], not [amount]), reference other measures unqualified by their
+# display name, and prefer DIVIDE() to "/". The model-shape rules are listed in
+# docs/toolkit/practices/semantic-model.md (DD-240).
+#
+# domain:TotalAmount a kairos-ext:Measure ;
+#     kairos-ext:measureId "sales.total-amount" ;
+#     kairos-ext:measureDisplayName "Total Amount" ;
+#     kairos-ext:measureDefinition "Sum of governed amounts in the active filter context." ;
+#     kairos-ext:measureExpression "SUM(fact_my_event[amount])" ;
+#     kairos-ext:measureColumnDependency domain:amount ;
+#     kairos-ext:measureLifecycleState "approved" ;
+#     kairos-ext:measureDataType "decimal" ;
+#     kairos-ext:measureFormatString "#,##0.00" ;
+#     kairos-ext:measureFolder "Finance" ;
+#     kairos-ext:measureOwnerRole "Finance Data Owner" ;
+#     kairos-ext:measureValidationTest "total-amount-reconciliation" ;
+#     kairos-ext:measureValidationEvidence "dq-run:total-amount-v1" .
+
+# ---------------------------------------------------------------------------
+# Report parameters and calculation groups (DD-262)
+# ---------------------------------------------------------------------------
+#
+# What a report viewer switches comes from the hub: a live-connected report cannot add a
+# calculated table. Write item and value lists as one Turtle collection ( ... ) -- repeated
+# values have no order in RDF.
+#
+# domain:Breakdown a kairos-ext:Parameter ;          # which field a visual shows
+#     kairos-ext:parameterId "breakdown" ;
+#     kairos-ext:parameterKind "field" ;
+#     kairos-ext:parameterDisplayName "Breakdown" ;
+#     kairos-ext:parameterItem ( "Customer=column:dim_my_entity.name"
+#                                "Amount=measure:sales.total-amount" ) .
+#
+# domain:Unit a kairos-ext:Parameter ;               # a label measures react to
+#     kairos-ext:parameterId "unit" ;
+#     kairos-ext:parameterKind "selector" ;
+#     kairos-ext:parameterDisplayName "Unit" ;
+#     kairos-ext:parameterValue ( "Count" "Amount" ) ;
+#     kairos-ext:parameterDefault "Count" .
+#
+# domain:TopN a kairos-ext:Parameter ;               # a number measures use
+#     kairos-ext:parameterId "top_n" ;
+#     kairos-ext:parameterKind "range" ;
+#     kairos-ext:parameterDisplayName "Top N" ;
+#     kairos-ext:parameterMin 5 ; kairos-ext:parameterMax 50 ;
+#     kairos-ext:parameterStep 5 ; kairos-ext:parameterDefault 10 .
+#
+# A measure reading one declares it, and may then name 'Unit'[Unit] or [Unit Value]:
+#     kairos-ext:measureParameterDependency "unit" ;
+#     kairos-ext:measureFormatStringExpression "IF([Unit Value] = \"Amount\", \"#,0.00\", \"#,0\")" .
+#
+# domain:DateBasis a kairos-ext:CalculationGroup ;   # how every measure is evaluated
+#     kairos-ext:calculationGroupId "date_basis" ;
+#     kairos-ext:calculationGroupDisplayName "Date Basis" ;
+#     kairos-ext:calculationGroupPrecedence 20 ;     # unique; Time Intelligence holds 0
+#     kairos-ext:calculationItem domain:DateBasisEvent .
+#
+# domain:DateBasisEvent a kairos-ext:CalculationItem ;
+#     kairos-ext:calculationItemName "Event date" ;
+#     kairos-ext:calculationItemOrdinal 0 ;
+#     kairos-ext:calculationItemExpression "CALCULATE(SELECTEDMEASURE(), USERELATIONSHIP(fact_my_event[event_date], dim_date[full_date]))" ;
+#     kairos-ext:calculationItemColumnDependency "fact_my_event.event_date", "dim_date.full_date" .

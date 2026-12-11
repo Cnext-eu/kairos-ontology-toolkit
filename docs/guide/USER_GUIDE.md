@@ -25,8 +25,10 @@ ontology-hub/
 ├── model/
 │   ├── ontologies/<domain>.ttl
 │   ├── shapes/                              # optional
-│   └── extensions/                          # optional: <domain>-gold-ext.ttl,
-│                                            #   ddd-contexts-ext.ttl, <domain>-ddd-ext.ttl
+│   ├── extensions/                          # optional: <domain>-gold-ext.ttl,
+│   │                                        #   ddd-contexts-ext.ttl, <domain>-ddd-ext.ttl
+│   ├── products/<product>.ttl               # optional: a Gold product's semantic model
+│   └── security/<product>.ttl               # optional: a Gold product's row-level security
 ├── integration/
 │   ├── sources/<source>/*.ttl
 │   ├── bindings/*.binding.yaml
@@ -176,10 +178,17 @@ gold:
 `emit-gold bookings-overview` compiles each listed domain — Silver compilation stays per
 domain — and shapes them into one model, so a cross-domain foreign key resolves instead of
 leaving a dead surrogate-key column. Every participating domain authors its own
-`<domain>-gold-ext.ttl` for the tables it owns, and belongs to at most one product. Declare
-the calendar and the security policy in exactly one participating domain; the product
-inherits them. Row-level security is generated from grant tables: see
-[Secure a Gold product](how-to/secure-a-gold-product.md).
+`<domain>-gold-ext.ttl` for the data it owns: its Gold tables and, in exactly one domain, the
+calendar profile. A domain belongs to at most one product unless it is listed under
+`gold.shared_domains`.
+
+The semantic model is the product's: its measures, date roles, hidden columns, relationship
+choices, perspectives, parameters, calculation groups, practice exceptions and selection are
+authored in one self-contained file, `model/products/<product>.ttl` (DD-266). A hub authored
+before that follows
+[Migrate semantic-model assets to products](how-to/migrate-semantic-model-assets-to-products.md).
+Row-level security is generated from grant tables and authored in
+`model/security/<product>.ttl`: see [Secure a Gold product](how-to/secure-a-gold-product.md).
 
 Without a `products` block nothing changes: each Gold-configured domain is its own product
 under its own name, with the paths a hub already has.
@@ -199,8 +208,8 @@ republished on every hub release, so edits to it are lost.
 Edits made to the *model* in Power BI Desktop or Fabric come back through
 `kairos-ontology harvest-gold <product> --from <exported model>`, which diffs the edited
 model against the hub and writes a review document plus a ready-to-paste Turtle snippet
-under `model/planning/gold-harvest/`. It applies nothing: authored inputs are never
-rewritten behind the author's back. See
+under `model/planning/gold-harvest/`, to merge into `model/products/<product>.ttl`. It
+applies nothing: authored inputs are never rewritten behind the author's back. See
 [Design a Gold product](how-to/design-a-gold-product.md).
 
 ## 4. Compile

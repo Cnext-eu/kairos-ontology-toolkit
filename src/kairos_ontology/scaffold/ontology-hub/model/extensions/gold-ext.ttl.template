@@ -1,7 +1,11 @@
 # Gold product policy extension for the {DOMAIN} ontology
 #
-# Fresh hubs author an explicit v1 dimensional Power BI product profile here:
-# table roles, governed measures, calendar, incremental execution, and security.
+# The domain's Gold DATA: table roles and sources, incremental execution, excluded
+# columns and the calendar profile (dim_date). The semantic model built on it -- measures,
+# date roles, hidden columns, relationship choices, perspectives, parameters, calculation
+# groups, practice exceptions and the selection -- is authored per product in
+# model/products/<product>.ttl (DD-266; see model/products/product.ttl.template). Any of
+# those terms here fails compile with gold.model-asset-in-domain-extension.
 
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
 @prefix owl:  <http://www.w3.org/2002/07/owl#> .
@@ -12,7 +16,7 @@
 
 <{DOMAIN_EXTENSION_URI}> a owl:Ontology ;
     rdfs:label "{DOMAIN} Gold Extension"@en ;
-    rdfs:comment "Governed dimensional Power BI product policy for {DOMAIN}."@en ;
+    rdfs:comment "Governed dimensional Gold data for {DOMAIN}."@en ;
     owl:imports <{DOMAIN_ONTOLOGY_URI}> .
 
 <{DOMAIN_ONTOLOGY_URI}>
@@ -79,90 +83,11 @@
 #     kairos-ext:schemaChangePolicy "fail" .
 
 # ---------------------------------------------------------------------------
-# First-class governed measures
-# ---------------------------------------------------------------------------
-#
-# Link each Measure resource from the Gold product ontology. Intent measures may
-# capture a reviewed business definition before DAX and dependencies are ready.
-# Provisional, validated, and approved measures require both.
-#
-# Best practice by design (DD-238, docs/guide/BPA_PROFILE.md): give the measure a
-# display name report users read, qualify every column reference with its table
-# (fact_my_event[amount], not [amount]), reference other measures unqualified by
-# their display name, and prefer DIVIDE() to "/". compile --check enforces the first
-# two DAX rules; a deliberate exception is a kairos-ext:practiceException (or its
-# original name, kairos-ext:bpaIgnoreRule) with its reason. The model-shape rules --
-# facts reference dimensions only, no chain the fact also shortcuts -- are listed in
-# docs/toolkit/practices/semantic-model.md (DD-240).
-#
-# <{DOMAIN_ONTOLOGY_URI}> kairos-ext:measure domain:TotalAmount .
-#
-# domain:TotalAmount a kairos-ext:Measure ;
-#     kairos-ext:measureId "{domain}.total-amount" ;
-#     kairos-ext:measureDisplayName "Total Amount" ;
-#     kairos-ext:measureDefinition "Sum of governed amounts in the active filter context." ;
-#     kairos-ext:measureExpression "SUM(fact_my_event[amount])" ;
-#     kairos-ext:measureColumnDependency domain:amount ;
-#     kairos-ext:measureLifecycleState "approved" ;
-#     kairos-ext:measureDataType "decimal" ;
-#     kairos-ext:measureFormatString "#,##0.00" ;
-#     kairos-ext:measureFolder "Finance" ;
-#     kairos-ext:measureOwnerRole "Finance Data Owner" ;
-#     kairos-ext:measureValidationTest "total-amount-reconciliation" ;
-#     kairos-ext:measureValidationEvidence "dq-run:total-amount-v1" .
-
-# ---------------------------------------------------------------------------
-# Report parameters and calculation groups (DD-262)
-# ---------------------------------------------------------------------------
-#
-# What a report viewer switches comes from the hub: a live-connected report cannot add
-# a calculated table. Link each from the product, as measures are. Write item and value
-# lists as one Turtle collection ( ... ) -- repeated values have no order in RDF.
-#
-# <{DOMAIN_ONTOLOGY_URI}>
-#     kairos-ext:parameter domain:Breakdown, domain:Unit, domain:TopN ;
-#     kairos-ext:calculationGroup domain:DateBasis .
-#
-# domain:Breakdown a kairos-ext:Parameter ;          # which field a visual shows
-#     kairos-ext:parameterId "breakdown" ;
-#     kairos-ext:parameterKind "field" ;
-#     kairos-ext:parameterDisplayName "Breakdown" ;
-#     kairos-ext:parameterItem ( "Customer=column:dim_my_entity.name"
-#                                "Amount=measure:{domain}.total-amount" ) .
-#
-# domain:Unit a kairos-ext:Parameter ;               # a label measures react to
-#     kairos-ext:parameterId "unit" ;
-#     kairos-ext:parameterKind "selector" ;
-#     kairos-ext:parameterDisplayName "Unit" ;
-#     kairos-ext:parameterValue ( "Count" "Amount" ) ;
-#     kairos-ext:parameterDefault "Count" .
-#
-# domain:TopN a kairos-ext:Parameter ;               # a number measures use
-#     kairos-ext:parameterId "top_n" ;
-#     kairos-ext:parameterKind "range" ;
-#     kairos-ext:parameterDisplayName "Top N" ;
-#     kairos-ext:parameterMin 5 ; kairos-ext:parameterMax 50 ;
-#     kairos-ext:parameterStep 5 ; kairos-ext:parameterDefault 10 .
-#
-# A measure reading one declares it, and may then name 'Unit'[Unit] or [Unit Value]:
-#     kairos-ext:measureParameterDependency "unit" ;
-#     kairos-ext:measureFormatStringExpression "IF([Unit Value] = \"Amount\", \"#,0.00\", \"#,0\")" .
-#
-# domain:DateBasis a kairos-ext:CalculationGroup ;   # how every measure is evaluated
-#     kairos-ext:calculationGroupId "date_basis" ;
-#     kairos-ext:calculationGroupDisplayName "Date Basis" ;
-#     kairos-ext:calculationGroupPrecedence 20 ;     # unique; Time Intelligence holds 0
-#     kairos-ext:calculationItem domain:DateBasisEvent .
-#
-# domain:DateBasisEvent a kairos-ext:CalculationItem ;
-#     kairos-ext:calculationItemName "Event date" ;
-#     kairos-ext:calculationItemOrdinal 0 ;
-#     kairos-ext:calculationItemExpression "CALCULATE(SELECTEDMEASURE(), USERELATIONSHIP(fact_my_event[event_date], dim_date[full_date]))" ;
-#     kairos-ext:calculationItemColumnDependency "fact_my_event.event_date", "dim_date.full_date" .
-
-# ---------------------------------------------------------------------------
 # Calendar profile
 # ---------------------------------------------------------------------------
+#
+# The profile defines the dim_date data and stays here. Its date roles
+# (kairos-ext:rolePlayingDate) belong to each product's model/products/<product>.ttl.
 #
 # <{DOMAIN_ONTOLOGY_URI}> kairos-ext:calendarProfile domain:ReportingCalendar .
 #
@@ -175,7 +100,6 @@
 #     kairos-ext:holidaySource "none-approved" ;
 #     kairos-ext:calendarTimeZone "UTC" ;
 #     kairos-ext:periodClosurePolicy "approved-period-status" ;
-#     kairos-ext:rolePlayingDate "EventDate=MyFact.event_date" ;
 #     kairos-ext:calendarApprovalStatus "approved" .
 
 # ---------------------------------------------------------------------------

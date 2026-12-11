@@ -755,7 +755,10 @@ than drop them, so a product never ships without the filter you meant it to have
 
 There is no object-level security any more. To keep a column out of the semantic model, exclude
 it from Gold with `kairos-ext:goldExcludeColumn "Table.column"`; to give one audience columns
-another must not see, publish a separate Gold product.
+another must not see, select them out of that audience's product with
+`kairos-ext:goldSelectColumn` in `model/products/<product>.ttl` (DD-266). A selection only
+narrows the semantic model: the Gold table keeps the column, and a workspace Viewer can read it
+over the SQL endpoint.
 
 ## Where it lives in a hub (after `kairos-ontology update --upgrade`)
 
