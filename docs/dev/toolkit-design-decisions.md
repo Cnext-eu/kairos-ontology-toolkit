@@ -328,5 +328,6 @@ during cleanup.
 | [DD-263](decisions/dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md) | Dynamic row-level security is generated from entitlement tables, in an optional module | Accepted | 2026-12-05 |
 | [DD-264](decisions/dd-264-the-hub-mcp-server-is-opt-in.md) | The hub MCP server is opt-in | Accepted | 2026-12-06 |
 | [DD-265](decisions/dd-265-row-level-security-is-generated-from-grant-tables-or-across-grants-and-inside-one.md) | Row-level security is generated from grant tables: OR across grants, AND inside one | Accepted | 2026-12-08 |
+| [DD-266](decisions/dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md) | Semantic-model assets are authored per Gold product, not per domain | Proposed | 2026-12-11 |
 
 ---
