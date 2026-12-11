@@ -1,6 +1,6 @@
 # DD-112: Gold Product Profiles and Explicit Dimensional Design
 
-**Status:** Accepted
+**Status:** Accepted (semantic-model terms amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
 **Date:** 2026-07-25
 **Affects:** Gold/dbt/Power BI projection, target registry, Gold extensions, skills and
 scenario models
@@ -27,6 +27,8 @@ incremental policy. Dimensions state current-only, history-only, or dual exposur
 
 DD-001 inheritance applies only inside this dimensional profile. The actual generated
 Silver registry is mandatory profile input; Gold cannot select unavailable columns.
+
+*Amended 2026-12-11 (#1211, DD-266).* The dimensional profile's semantic-model terms -- measures, calendar roles, hidden columns, relationship choices, perspectives, parameters, calculation groups and practice exceptions -- are authored per product in `model/products/<product>.ttl`. The domain Gold extension keeps the data: tables, schema, profile, `goldExcludeColumn` and the calendar profile.
 
 ### Rationale
 

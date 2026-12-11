@@ -25,9 +25,11 @@ from pathlib import Path
 import pytest
 
 from kairos_ontology.core.compiler.kernel import build_compile_plan
+from kairos_ontology.core.projections.dbt.gold_specs import GoldContractError
 from kairos_ontology.core.projections.medallion_gold_projector import (
     generate_gold_from_compile_plan,
 )
+from tests.gold_product_files import move_model_assets
 
 _V5_HUB = Path(__file__).parent / "scenarios" / "v5-hub"
 
@@ -56,6 +58,7 @@ def _plan(tmp_path: Path, *, extra: str = ""):
     ext_dir = hub / "model" / "extensions"
     ext_dir.mkdir(parents=True, exist_ok=True)
     (ext_dir / "party-gold-ext.ttl").write_text(_GOLD_EXT.format(extra=extra), encoding="utf-8")
+    move_model_assets(hub, {"party": ["party"]})
     return build_compile_plan(hub, "party")
 
 
@@ -66,21 +69,16 @@ def _emit(tmp_path: Path, *, extra: str = "") -> str:
 
 
 def _blocking_message(tmp_path: Path, *, extra: str) -> str:
-    """Return the rendered error diagnostics of a compile blocked by *extra*.
+    """Return the message of the Gold contract failure *extra* causes.
 
-    A Gold contract failure reaches a caller as a blocked plan carrying the `gold.*` code
-    of the `GoldContractError` that fired (#752; before that it was flattened into
-    `safety.type-incompatible` with the code inside the message). Asserting on the raised
-    `GoldContractError` would test the projector in isolation and miss the path an
-    author actually hits, so this reads the plan's diagnostics as `--check` renders them.
+    DD-266: model assets such as ``goldHideColumn`` are read from the product file, so
+    they are checked when the product is shaped, not by the domain's compile.
     """
     plan = _plan(tmp_path, extra=extra)
-    assert plan.blocked, "expected the authored value to block the compile"
-    return "\n".join(
-        diagnostic.render()
-        for diagnostic in plan.diagnostics.ordered
-        if str(getattr(diagnostic, "severity", "")).lower().endswith("error")
-    )
+    assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
+    with pytest.raises(GoldContractError) as excinfo:
+        generate_gold_from_compile_plan(plan)
+    return f"{excinfo.value.code}: {excinfo.value}"
 
 
 def _hidden(*values: str) -> str:

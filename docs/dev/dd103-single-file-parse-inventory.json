@@ -192,6 +192,11 @@
     },
     {
       "module": "core/projections/dbt/policy_bind.py",
+      "function": "bind_product_model",
+      "reason": "extension"
+    },
+    {
+      "module": "core/projections/dbt/policy_bind.py",
       "function": "load_product_security",
       "reason": "extension"
     },

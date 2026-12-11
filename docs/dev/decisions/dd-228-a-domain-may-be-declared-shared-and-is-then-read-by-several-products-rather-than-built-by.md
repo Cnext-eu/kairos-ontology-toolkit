@@ -1,6 +1,6 @@
 # DD-228: A domain may be declared shared, and is then read by several products rather than built by them
 
-**Status:** Accepted
+**Status:** Accepted (model assets amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
 **Date:** 2026-09-19
 **Affects:** `core/projections/dbt/gold_connection.py` (new `gold.shared_domains` block,
 `GoldProductConfig.shared_domains`/`owns`, `parse_gold_products`, `resolve_gold_product`),
@@ -102,6 +102,8 @@ provenance sidecar is emitted once per participating domain, so a shared domain 
 function of that domain's build scope — `build_provenance_document` reads nothing about
 the product — so every product writes byte-identical content, and declaring it in
 `replace_unowned_paths` is the same treatment `parameter.yml` already gets (#664).
+
+*Amended 2026-12-11 (#1211, DD-266).* A shared domain shares data only. Its semantic-model terms are not read from its Gold extension; each product that reads the domain authors the ones it needs in its own `model/products/<product>.ttl`, copied on migration.
 
 ### Consequences
 

@@ -1,6 +1,6 @@
 # DD-113: Governed Semantic-Model Lifecycle
 
-**Status:** Accepted (security amended by [DD-263](dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md))
+**Status:** Accepted (security amended by [DD-263](dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md); measures and calendar roles amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
 **Date:** 2026-07-25
 **Affects:** DAX/TMDL, measures, calendar/time intelligence, incremental policy,
 RLS/OLS, perspectives and DirectLake readiness
@@ -30,6 +30,8 @@ entitlement source, identity mapping, role policy, filter direction, bindings, a
 positive/negative test definitions. Perspectives are discoverability metadata only and
 never security. Successful deployment and runtime enforcement remain downstream facts.
 Generated TMDL must parse/compile and DirectLake bindings/types must validate.
+
+*Amended 2026-12-11 (#1211, DD-266).* Measures and calendar roles are authored in the product file, `model/products/<product>.ttl`; the calendar profile stays with the domain that declares it. Lifecycle, owner, tests and evidence are recorded per product, on the measure in that product's file: a measure's result depends on the model it runs in.
 
 ### Rationale
 

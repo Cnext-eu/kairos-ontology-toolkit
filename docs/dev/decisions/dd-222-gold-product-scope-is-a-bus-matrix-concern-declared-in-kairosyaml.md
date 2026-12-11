@@ -1,6 +1,6 @@
 # DD-222: Gold product scope is a bus-matrix concern, declared in kairos.yaml
 
-**Status:** Accepted
+**Status:** Accepted (deferral and skip amendments withdrawn by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
 **Date:** 2026-09-05
 **Affects:** `core/projections/dbt/gold_connection.py` (new `gold.products` block,
 `GoldProductConfig`, `resolve_gold_product`), `core/projections/dbt/gold_shape.py`
@@ -121,6 +121,8 @@ only that a descriptor which *does* reach the plan can now resolve its target.
 only removes files its own manifest owns, so the superseded `<Domain>.SemanticModel` tree
 would otherwise survive on disk, be merged into the master ERD by its disk scan, and be
 deployed by fabric-cicd beside the product it was replaced by.
+
+*Amended 2026-12-11 (#1211, DD-266).* The #1003/#1012 and #1193 amendments above are withdrawn. A product's semantic-model terms are authored in its own file, which names only tables the product holds, so a single-domain compile no longer sees them and nothing is deferred or skipped: every reference resolves in the product or fails with the term's code. The machinery itself is removed in a follow-up PR of #1211.
 
 ### Consequences
 

@@ -1,6 +1,6 @@
 # DD-262: Report parameters and calculation groups are authored in the hub
 
-**Status:** Accepted
+**Status:** Accepted (placement amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
 **Date:** 2026-11-25
 **Affects:** `scaffold/kairos-ext.ttl` and its SHACL shapes (`Parameter`, `CalculationGroup`,
 `CalculationItem`, `measureParameterDependency`, `measureFormatStringExpression`),
@@ -57,6 +57,8 @@ a render assertion. A calculated partition is allowed only on a table carrying
 `Kairos_ParameterKind`, and each such table records the exception per shape in its
 `BestPracticeAnalyzer_IgnoreRules` annotation -- with `ENSURE_TABLES_HAVE_RELATIONSHIPS`, since
 a parameter is disconnected by design.
+
+*Amended 2026-12-11 (#1211, DD-266).* Parameters and calculation groups are authored in the product file, `model/products/<product>.ttl`. An item naming another domain's table is no longer deferred: the product holds every table it may name, and an unresolved item fails when the product is shaped.
 
 ### Consequences
 

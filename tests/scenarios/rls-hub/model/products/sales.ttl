@@ -1,0 +1,10 @@
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# The semantic model of Gold product `sales`, the domain standing alone (DD-266).
+
+<https://example.test/products/sales> a owl:Ontology ;
+  kairos-ext:practiceException
+    "semantic-model.connected-tables on table fact_exchange_rate: public reference rates, deliberately unrelated to any client, so row-level security leaves it unfiltered",
+    "semantic-model.snapshot-fact-shape on table fact_exchange_rate: no calendar in this security fixture; the Fabric run reads rates by key, not by date",
+    "semantic-model.star-schema on relationship dim_client.country_sk -> dim_country.country_sk: a deliberate outrigger; row-level security on dim_country must reach invoices through dim_client" .

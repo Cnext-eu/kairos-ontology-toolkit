@@ -20,6 +20,7 @@ from kairos_ontology.core.compiler.kernel import build_compile_plan
 from kairos_ontology.core.projections.dbt.gold_assert import assert_gold_semantics
 from kairos_ontology.core.projections.dbt.gold_connection import GoldProductConfig
 from kairos_ontology.core.projections.dbt.gold_specs import GoldContractError
+from tests.gold_product_files import move_model_assets
 from kairos_ontology.core.projections.medallion_gold_projector import (
     generate_gold_from_compile_plan,
     generate_gold_from_compile_plans,
@@ -149,6 +150,7 @@ def _hub(tmp_path: Path, *, links: str, body: str) -> Path:
     (extensions / "party-gold-ext.ttl").write_text(
         _HEADER.format(links=links) + body, encoding="utf-8"
     )
+    move_model_assets(hub, {"party": ["party"]})
     return hub
 
 
@@ -157,14 +159,13 @@ def _plan(tmp_path: Path, *, links: str, body: str):
 
 
 def _blocking_codes(tmp_path: Path, *, links: str, body: str) -> set[str]:
-    """The error codes of a compile *links*/*body* block, as `compile --check` reports."""
-    plan = _plan(tmp_path, links=links, body=body)
-    assert plan.blocked, "expected the authored value to block the compile"
-    return {
-        diagnostic.code
-        for diagnostic in plan.diagnostics.ordered
-        if str(getattr(diagnostic, "severity", "")).lower().endswith("error")
-    }
+    """The error codes the product reports for *links*/*body*.
+
+    DD-266: model assets are read from the product file, so they are checked when the
+    product is shaped (`compile --all`, `emit-gold`), not by one domain's compile.
+    """
+    error = _product_error(tmp_path, links=links, body=body)
+    return {item.code for item in error.findings}
 
 
 def _product_error(tmp_path: Path, *, links: str, body: str) -> GoldContractError:
@@ -510,18 +511,8 @@ class TestShaping:
         plan = _plan(tmp_path, links="  kairos-ext:calculationGroup party:Scale ;\n", body=body)
         assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
 
-    def test_an_unresolved_item_is_deferred_on_a_domain_compile(self, tmp_path):
-        """It may name another domain's table, exactly as a bridge endpoint may (#763)..."""
-        body = _BREAKDOWN.replace("dim_customer.customer_id", "dim_elsewhere.code")
-        plan = _plan(tmp_path, links="  kairos-ext:parameter party:Breakdown ;\n", body=body)
-        assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
-        assert (
-            "parameterItem",
-            "Id=column:dim_elsewhere.code",
-        ) in plan.shaped_project.gold_product.deferred_references
-
-    def test_and_fails_closed_when_the_product_is_shaped(self, tmp_path):
-        """...and at product level there is no wider union to wait for."""
+    def test_an_unresolved_item_fails_when_the_product_is_shaped(self, tmp_path):
+        """DD-266: every reference of a product file resolves in its product."""
         body = _BREAKDOWN.replace("dim_customer.customer_id", "dim_elsewhere.code")
         error = _product_error(
             tmp_path, links="  kairos-ext:parameter party:Breakdown ;\n", body=body

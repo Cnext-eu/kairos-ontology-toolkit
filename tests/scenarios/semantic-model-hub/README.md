@@ -2,13 +2,14 @@
 
 The hub that pins what every Gold product's semantic model contains. Its emitted output is
 committed under `expected/`, and `tests/test_semantic_model_baseline.py` fails when an emit
-differs from it. It exists for #1211, which moves semantic-model assets from the domain Gold
-extension (`model/extensions/<domain>-gold-ext.ttl`) to a file per product: migrating this
-hub by that issue's mechanical recipe must leave `expected/` untouched.
+differs from it. It exists for #1211 (DD-266), which moved semantic-model assets from the domain Gold
+extension (`model/extensions/<domain>-gold-ext.ttl`) to a file per product
+(`model/products/<product>.ttl`). The hub was migrated by the mechanical recipe and
+`expected/` did not change.
 
 Synthetic and anonymised; no client names. Built on `v5-product-hub` (two domains, a DD-138
-external reference, `catalog-v001.xml`). Unlike that hub, the Gold extensions are
-**committed**: they are the subject of the before and after.
+external reference, `catalog-v001.xml`). Unlike that hub, the Gold extensions and product files
+are **committed**.
 
 ## Domains, products, tables
 
@@ -21,11 +22,16 @@ external reference, `catalog-v001.xml`). Unlike that hub, the Gold extensions ar
 | Product | Domains | What it shows |
 |---|---|---|
 | `invoicing` | `billing`, `party` | every asset below |
-| `customers` | `party` | a dimension-only reader of the shared domain: party's reference to `fact_invoice` is skipped (`references_outside_product`, #1193) |
+| `customers` | `party` | a dimension-only reader of the shared domain; its product file holds party's assets except the ship-to exception, which names `fact_invoice` |
 
-## What the extensions author, and what the baseline shows for it
+## What the files author, and what the baseline shows for it
 
-| Asset | Authored in | Emitted (invoicing) |
+The domain extensions hold data: tables, schema, profile, `goldExcludeColumn` and billing's
+calendar profile. Everything else is in `model/products/invoicing.ttl` (all of it) and
+`model/products/customers.ttl` (party's part). "Came from" is the domain it was authored on
+before the migration.
+
+| Asset | Came from | Emitted (invoicing) |
 |---|---|---|
 | calendar, roles `InvoiceDate`, `DueDate`, `PaymentDate` | billing | `dim_date`; one date role active, two inactive; Time Intelligence calculation group |
 | `goldPrimaryRelationship` `fact_invoice.invoice_date -> dim_date.full_date` | billing | the invoice date is the active role (without it, the due date wins) |
@@ -39,10 +45,10 @@ external reference, `catalog-v001.xml`). Unlike that hub, the Gold extensions ar
 | calculation group `date_basis` | billing | `calculationGroups/date_basis.tmdl` |
 | `practiceException` (fact-to-fact, ambiguous path, star schema, role-playing) | both | `BestPracticeAnalyzer_IgnoreRules`; the hub emits with no findings |
 
-One thing the hub cannot hold today: a measure whose DAX names another domain's table (for
-example a distinct count of `dim_customer` filtered by `fact_invoice`). The domain compile
-refuses it with `measure.unresolved-dax-table-reference`. #1211 makes it possible in a
-product file; it is added here then, with its own expectation.
+A measure whose DAX names another domain's table (a distinct count of `dim_customer` filtered by
+`fact_invoice`) was refused before DD-266. It is now authorable; it is covered in
+`tests/test_gold_product_model_files.py` on a copy of this hub, so `expected/` stays the
+before-and-after proof.
 
 No security policy: `rls-hub` covers roles.
 
@@ -58,7 +64,7 @@ No security policy: `rls-hub` covers roles.
 
 ## Changing the hub
 
-Change the extensions, then run
+Change the extensions or product files, then run
 
 ```bash
 uv run python -m tests.semantic_baseline --update

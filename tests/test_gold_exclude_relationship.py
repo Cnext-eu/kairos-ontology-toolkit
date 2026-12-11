@@ -40,6 +40,7 @@ from kairos_ontology.core.projections.dbt.specs import (
 from kairos_ontology.core.projections.medallion_gold_projector import (
     generate_gold_from_compile_plans,
 )
+from tests.gold_product_files import move_model_assets
 
 _NS = "https://example.test/ontology/tms#"
 _STRING = CanonicalTypeSpec(CanonicalTypeKind.STRING)
@@ -222,6 +223,7 @@ def _hub(tmp_path: Path, excluded: str) -> Path:
         + f'kairos-ext:goldExcludeRelationship "{excluded}" .\n',
         encoding="utf-8",
     )
+    move_model_assets(hub, {"invoicing": ["party", "billing"]})
     return hub
 
 
@@ -240,33 +242,25 @@ _RELATIONSHIPS = "invoicing/Invoicing.SemanticModel/definition/relationships.tmd
 
 
 class TestEndToEnd:
-    def test_a_bridge_edge_in_scope_is_excluded_per_domain_and_in_the_product(self, tmp_path):
-        value = "bridge_customer_invoice.code -> dim_customer.customer_sk"
-        hub = _hub(tmp_path, value)
-        plan = build_compile_plan(hub, "party")
-        assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
-        assert plan.shaped_project.gold_product.excluded_relationships == (value,)
+    """DD-266: the exclusion is in the product file, applied when the product is shaped."""
 
-        artifacts = _product(hub)
+    def test_a_bridge_edge_is_excluded_in_the_product(self, tmp_path):
+        value = "bridge_customer_invoice.code -> dim_customer.customer_sk"
+        artifacts = _product(_hub(tmp_path, value))
         assert "fromColumn: bridge_customer_invoice.code" not in artifacts[_RELATIONSHIPS]
         assert "fromColumn: bridge_customer_invoice.country_name" in artifacts[_RELATIONSHIPS]
         assert _report(artifacts)["excluded_relationships"] == [value]
 
-    def test_an_edge_to_another_domain_is_deferred_then_applied(self, tmp_path):
+    def test_an_edge_to_another_domain_is_excluded(self, tmp_path):
         value = "bridge_customer_invoice.country_name -> fact_invoice.invoice_sk"
-        hub = _hub(tmp_path, value)
-        product = build_compile_plan(hub, "party").shaped_project.gold_product
-        assert ("goldExcludeRelationship", value) in product.deferred_references
-
-        artifacts = _product(hub)
+        artifacts = _product(_hub(tmp_path, value))
         assert "fromColumn: bridge_customer_invoice.country_name" not in artifacts[_RELATIONSHIPS]
         assert not _report(artifacts).get("deferred_references")
 
-    def test_a_malformed_value_fails_the_domain_compile(self, tmp_path):
-        plan = build_compile_plan(_hub(tmp_path, "bridge_customer_invoice.code"), "party")
-        assert "gold.unknown-excluded-relationship" in {
-            item.code for item in plan.diagnostics.items
-        }
+    def test_a_malformed_value_fails_the_product(self, tmp_path):
+        with pytest.raises(GoldContractError) as excinfo:
+            _product(_hub(tmp_path, "bridge_customer_invoice.code"))
+        assert excinfo.value.code == "gold.unknown-excluded-relationship"
 
     def test_a_stale_value_fails_the_product(self, tmp_path):
         hub = _hub(tmp_path, "bridge_customer_invoice.code -> fact_invoice.nope")

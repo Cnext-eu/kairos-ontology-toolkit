@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from ..adapters import FABRIC_WAREHOUSE
 
+from dataclasses import replace
 from pathlib import Path
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Mapping
@@ -37,14 +38,18 @@ from .dbt.gold_shape import (
 )
 from .dbt.gold_specs import DimensionalGoldSpec, GoldContractError
 from .dbt.capabilities import negotiate_capabilities
-from .dbt.policy_bind import load_product_security
+from .dbt.policy_bind import bind_product_model, load_product_security
+from .dbt.policy_common import PolicyNormalizationError
+from .dbt.policy_normalize import normalize_product_model
 from .dbt.policy_specs import (
     AdapterCapability,
     CapabilityRequirementSpec,
     CapabilityResultSpec,
     MedallionPolicySpec,
+    ProductModelSpec,
     SecurityPolicySpec,
 )
+from .dbt.specs import ForeignKeyPolicy, SilverRegistry
 from ..determinism import resolve_generated_at
 from .shared import mermaid_frontmatter, mermaid_provenance_comment, strip_mermaid_header
 from .dbt.gold_specs import GoldProductLogicalSpec, GoldProductPhysicalSpec
@@ -83,6 +88,123 @@ def _domain_input(compile_plan: "CompilePlan", *, shared: bool = False) -> GoldD
         ontology_name=compile_plan.resolution.ontology_name,
         ontology_version=compile_plan.resolution.ontology_version,
         shared=shared,
+    )
+
+
+def product_model_path(hub_root: str | Path, product_name: str) -> Path:
+    """``model/products/<product>.ttl``: one product's semantic-model assets (DD-266)."""
+    return Path(hub_root) / "model" / "products" / f"{product_name}.ttl"
+
+
+def load_product_model(hub_root: str | Path | None, product_name: str) -> ProductModelSpec | None:
+    """The product's normalized semantic-model file, or None when it has none.
+
+    A product without a file has no measures, date roles or other model assets: that is a
+    valid product (DD-266), not an error.
+    """
+    if hub_root is None:
+        return None
+    path = product_model_path(hub_root, product_name)
+    if not path.is_file():
+        return None
+    try:
+        return normalize_product_model(bind_product_model(path, product_name))
+    except PolicyNormalizationError as error:
+        raise GoldContractError(
+            error.code,
+            f"{error} ({path.as_posix()})",
+            rule_id=error.rule_id,
+            resource_uri=error.resource_uri,
+        ) from error
+    except SyntaxError as error:  # rdflib reports Turtle errors as BadSyntax
+        raise GoldContractError(
+            "gold.product-file-unparseable",
+            f"{path.as_posix()} is not valid Turtle: {error}",
+            rule_id="DD-266-product-model",
+        ) from error
+
+
+def with_product_model(
+    members: tuple[GoldDomainInput, ...], model: ProductModelSpec | None, product_name: str
+) -> tuple[GoldDomainInput, ...]:
+    """Add the product's semantic-model assets to its domains (DD-266).
+
+    The assets become one more member, which holds no tables and is not a domain. Two
+    things are table-level and go to the domain that owns them: each ``goldHideColumn``
+    value, to the domain authoring its table, and each date role, to the domain declaring
+    its calendar profile. A value naming no table stays on the product member, where
+    shaping fails it as unknown. A date role on a calendar no domain of the product
+    declares fails here.
+    """
+    gold = model.gold if model is not None else None
+    roles = dict(model.calendar_roles) if model is not None else {}
+    calendars = {
+        member.policy.gold.calendar.resource_uri
+        for member in members
+        if member.policy.gold.calendar is not None
+    }
+    unknown = sorted(set(roles) - calendars)
+    if unknown:
+        raise GoldContractError(
+            "gold.product-calendar-unknown",
+            (
+                f"Gold product {product_name!r} authors rolePlayingDate on {', '.join(unknown)}, "
+                "which no domain of the product declares as its calendarProfile"
+            ),
+            rule_id="DD-266-product-model",
+            resource_uri=unknown[0],
+        )
+    hidden = tuple(gold.hidden_columns) if gold is not None else ()
+    owners: dict[str, int] = {}
+    for index, member in enumerate(members):
+        for table in member.policy.gold.tables:
+            owners.setdefault(table.table_name.value.casefold(), index)
+    routed: dict[int, list[str]] = {}
+    unresolved: list[str] = []
+    for value in hidden:
+        index = owners.get(value.split(".", 1)[0].casefold()) if "." in value else None
+        if index is None:
+            unresolved.append(value)
+        else:
+            routed.setdefault(index, []).append(value)
+
+    def domain(index: int, member: GoldDomainInput) -> GoldDomainInput:
+        policy_gold = member.policy.gold
+        calendar = policy_gold.calendar
+        if calendar is not None:
+            calendar = replace(
+                calendar,
+                role_playing_dates=replace(
+                    calendar.role_playing_dates, value=roles.get(calendar.resource_uri, ())
+                ),
+            )
+        policy_gold = replace(
+            policy_gold,
+            calendar=calendar,
+            hidden_columns=tuple(policy_gold.hidden_columns) + tuple(routed.get(index, ())),
+        )
+        return replace(member, policy=replace(member.policy, gold=policy_gold))
+
+    updated = tuple(domain(index, member) for index, member in enumerate(members))
+    if gold is None:
+        return updated
+    primary = members[0]
+    product_gold = replace(
+        gold,
+        profile=primary.policy.gold.profile,
+        schema=primary.policy.gold.schema,
+        hidden_columns=tuple(unresolved),
+    )
+    return updated + (
+        GoldDomainInput(
+            policy=replace(primary.policy, gold=product_gold),
+            registry=SilverRegistry(names=(), columns=()),
+            silver_models=(),
+            foreign_keys=ForeignKeyPolicy((), (), ()),
+            ontology_name=product_name,
+            ontology_version=primary.ontology_version,
+            product_model=True,
+        ),
     )
 
 
@@ -154,15 +276,25 @@ def plan_gold_from_compile_plan(
     """Build optional Gold logical/physical plans from canonical Stage 3 Silver."""
     member = _domain_input(compile_plan)
     materialized = compile_plan.materialization_plan
-    logical = shape_gold_product(
-        member.policy,
-        member.registry,
-        member.silver_models,
-        member.foreign_keys,
-        ontology_name=member.ontology_name,
-        ontology_version=member.ontology_version,
-        required=True,
-    )
+    # DD-266: the domain standing alone is a product of its own name, whose semantic model
+    # is ``model/products/<domain>.ttl``.
+    model = load_product_model(compile_plan.scope.hub_root, member.ontology_name)
+    if model is not None:
+        logical = shape_gold_products(
+            with_product_model((member,), model, member.ontology_name),
+            product_name=member.ontology_name,
+            required=True,
+        )
+    else:
+        logical = shape_gold_product(
+            member.policy,
+            member.registry,
+            member.silver_models,
+            member.foreign_keys,
+            ontology_name=member.ontology_name,
+            ontology_version=member.ontology_version,
+            required=True,
+        )
     assert logical is not None
     physical = materialize_gold_product(
         logical,
@@ -195,6 +327,9 @@ def plan_gold_from_compile_plans(
         )
         for plan in compile_plans
     )
+    # The product's domains are compiled from one hub, which holds its product file.
+    hub_root = product.hub_root or compile_plans[0].scope.hub_root
+    members = with_product_model(members, load_product_model(hub_root, product.name), product.name)
     logical = shape_gold_products(members, product_name=product.name, required=True)
     assert logical is not None
     policy = product_security_policy(product.hub_root, product.name)
