@@ -230,14 +230,13 @@ class TestResolveIgnores:
         ),
     )
 
-    def _resolve(self, *values: str, defer: bool = False, has_calendar: bool = False):
+    def _resolve(self, *values: str, has_calendar: bool = False):
         return _shape_bpa_ignores(
             (_member(*values),),
             self._tables,
             self._measures,
             self._relationships,
             has_calendar=has_calendar,
-            defer=defer,
         )
 
     def test_targets_resolve_to_emitted_spelling(self):
@@ -260,9 +259,11 @@ class TestResolveIgnores:
             self._resolve("OBJECTS_WITH_NO_DESCRIPTION on measure sales.nope: x")
         assert excinfo.value.code == "gold.bpa-ignore-unknown-target"
 
-    def test_an_unknown_target_is_deferred_on_a_single_domain_compile(self):
-        """Another domain of the product may own it, exactly as for a bridge (#763)."""
-        assert self._resolve("OBJECTS_WITH_NO_DESCRIPTION on table dim_other: x", defer=True) == ()
+    def test_a_table_outside_the_product_fails(self):
+        """DD-266: the product file names only tables its product holds; nothing is deferred."""
+        with pytest.raises(GoldContractError) as excinfo:
+            self._resolve("OBJECTS_WITH_NO_DESCRIPTION on table dim_other: x")
+        assert excinfo.value.code == "gold.bpa-ignore-unknown-target"
 
     def test_a_calendar_column_is_a_valid_target_only_with_a_calendar(self):
         value = "MONTH_(AS_A_STRING)_MUST_BE_SORTED on column dim_date.month_name: x"

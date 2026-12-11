@@ -114,19 +114,6 @@ def _deferred_bridges(result) -> list[dict[str, str]]:
     return [{"bridge": bridge, "endpoint": endpoint} for bridge, endpoint in unresolved]
 
 
-def _deferred_references(result) -> list[dict[str, str]]:
-    """Gold references to another domain's table, left to the product check (#1003, #1012).
-
-    The same contract as `_deferred_bridges`: a calendar role, primary relationship,
-    cross-filter or exception naming a table this domain does not shape is not an error
-    here, but `emit-gold` checks it fail-closed, so the author is told now.
-    """
-    shaped = result.plan.shaped_project if result.plan is not None else None
-    product = getattr(shaped, "gold_product", None)
-    deferred = getattr(product, "deferred_references", ()) or ()
-    return [{"term": term, "value": value} for term, value in deferred]
-
-
 def _note(code: str, severity: str, message: str, *, rule_id: str = "", location: str = ""):
     """A diagnostic-shaped record for a finding the console prints as a plain line."""
     from types import SimpleNamespace
@@ -137,7 +124,7 @@ def _note(code: str, severity: str, message: str, *, rule_id: str = "", location
 
 
 def _log_deferred(domain: str, result) -> None:
-    """Log the deferred-bridge and deferred-reference notes a check prints (#1011)."""
+    """Log the deferred-bridge notes a check prints (#1011)."""
     for item in _deferred_bridges(result):
         events.log_diagnostic(
             _note(
@@ -146,19 +133,6 @@ def _log_deferred(domain: str, result) -> None:
                 f"bridge {item['bridge']} endpoint {item['endpoint']} is outside this "
                 "domain's scope; emit-gold needs the owning domain in the same product",
                 rule_id="#763",
-            ),
-            command="compile",
-            domain=domain,
-            gate="compile",
-        )
-    for item in _deferred_references(result):
-        events.log_diagnostic(
-            _note(
-                "compile.deferred-reference",
-                "info",
-                f"Gold reference {item['term']} {item['value']} names another domain's "
-                "table; it is checked when the product is shaped",
-                rule_id="#1012",
             ),
             command="compile",
             domain=domain,
@@ -176,14 +150,6 @@ def _report_deferred_bridges(domain: str, result) -> None:
         )
         for item in deferred:
             click.echo(f"      {item['bridge']} -> {item['endpoint']}")
-    references = _deferred_references(result)
-    if references:
-        click.echo(
-            f"  ℹ {domain}: {len(references)} Gold reference(s) name another domain's table; "
-            "they are checked when the product is shaped (compile --all --check, emit-gold):"
-        )
-        for item in references:
-            click.echo(f"      {item['term']} {item['value']}")
 
 
 def _gold_product_checks(
@@ -370,9 +336,7 @@ def _gold_product_checks(
             entry = check(product)
             _log_gold_product_check(entry)
         checked.append(entry)
-    stale = _exclusions_applied_nowhere(gold_plans, products, shaped)
-    stale += _references_applied_nowhere(gold_plans, products, shaped)
-    stale += _policies_for_unknown_products(hub, declared)
+    stale = _policies_for_unknown_products(hub, declared)
     stale += _product_files_for_unknown_products(hub, declared)
     if stale:
         entry = ("hub", stale, "")
@@ -486,142 +450,6 @@ def _emit_product_security(hub: Path, shaped: dict[str, Any]) -> None:
     emit_artifact_batch([EmitPart(rendered, _SECURITY_MANIFEST_NAME)], target)
 
 
-def _exclusions_applied_nowhere(
-    gold_plans: dict[str, Any], products: list, shaped: dict[str, Any]
-) -> list:
-    """Fail a ``goldExcludeRelationship`` that no product reading it applies (#1168).
-
-    A product skips an exclusion with a table outside it, so a domain read by several
-    products can exclude an edge only one of them holds. The price is that no single
-    product can tell a misspelled table from another product's table; across the whole
-    hub it can: a value that every product including its domain skipped names nothing.
-    Judged only when every such product shaped in this run, so a product that failed
-    for another reason never turns into a second, misleading error.
-    """
-    from ..core.compiler.result import (
-        CompileDiagnostic,
-        DiagnosticSeverity,
-        SourceLocation,
-    )
-
-    diagnostics = []
-    for domain, plan in sorted(gold_plans.items()):
-        authored = tuple(
-            getattr(plan.normalized_contract.policy.gold, "excluded_relationships", ()) or ()
-        )
-        if not authored:
-            continue
-        readers = [product.name for product in products if domain in product.domains]
-        if not readers or any(name not in shaped for name in readers):
-            continue
-        applied = {
-            value
-            for name in readers
-            for value in getattr(shaped[name], "excluded_relationships", ()) or ()
-        }
-        for value in authored:
-            if value.strip() in applied:
-                continue
-            diagnostics.append(
-                CompileDiagnostic(
-                    code="gold.unknown-excluded-relationship",
-                    message=(
-                        f"goldExcludeRelationship {value.strip()!r} of domain {domain!r} "
-                        "names no Silver relationship of any Gold product that includes "
-                        f"the domain ({', '.join(sorted(readers))})"
-                    ),
-                    severity=DiagnosticSeverity.ERROR,
-                    location=SourceLocation(path=f"gold domain {domain}"),
-                    rule_id="DD-112-relationship-activation",
-                )
-            )
-    return diagnostics
-
-
-#: The refusal each term already has when it names nothing (#1193).
-_REFERENCE_CODES = {
-    "rolePlayingDate": ("calendar.missing-role-column", "DD-113-calendar"),
-    "goldPrimaryRelationship": (
-        "gold.unknown-primary-relationship",
-        "DD-112-relationship-activation",
-    ),
-    "goldRelationshipCrossFilter": (
-        "gold.unknown-relationship-cross-filter",
-        "DD-238-relationship-direction",
-    ),
-    "bpaIgnoreRule": ("gold.bpa-ignore-unknown-target", "DD-238-bpa-profile"),
-    "parameterItem": ("gold.parameter-item-unresolved", "DD-262-parameter"),
-}
-
-
-def _authored_references(plan) -> set[tuple[str, str]]:
-    """``(term, value)`` for every reference a domain authors that a product may skip."""
-    gold = plan.normalized_contract.policy.gold
-    found: set[tuple[str, str]] = set()
-    calendar = getattr(gold, "calendar", None)
-    roles = getattr(getattr(calendar, "role_playing_dates", None), "value", ()) or ()
-    found.update(("rolePlayingDate", value) for value in roles)
-    for term, attribute in (
-        ("goldPrimaryRelationship", "primary_relationships"),
-        ("goldRelationshipCrossFilter", "relationship_cross_filters"),
-        ("bpaIgnoreRule", "bpa_ignore_rules"),
-    ):
-        found.update((term, value) for value in getattr(gold, attribute, ()) or ())
-    for parameter in getattr(gold, "parameters", ()) or ():
-        found.update(
-            ("parameterItem", f"{label}={kind}:{target}")
-            for label, kind, target in getattr(parameter, "items", ()) or ()
-        )
-    return found
-
-
-def _references_applied_nowhere(
-    gold_plans: dict[str, Any], products: list, shaped: dict[str, Any]
-) -> list:
-    """Fail a shared domain's reference that no product reading the domain applies (#1193).
-
-    The #1168 contract for the other authored references: a product records, and does not
-    refuse, a calendar role, primary relationship, cross-filter, practice exception or
-    parameter item of a shared domain that names a table it does not hold. No single
-    product can tell another product's table from a misspelled one; across the hub it
-    can: a value every reader left out names nothing. Judged only when every product
-    reading the domain shaped in this run.
-    """
-    from ..core.compiler.result import (
-        CompileDiagnostic,
-        DiagnosticSeverity,
-        SourceLocation,
-    )
-
-    diagnostics = []
-    for domain, plan in sorted(gold_plans.items()):
-        readers = [product.name for product in products if domain in product.domains]
-        if not readers or any(name not in shaped for name in readers):
-            continue
-        skipped = [
-            set(getattr(shaped[name], "outside_references", ()) or ()) for name in readers
-        ]
-        nowhere = set.intersection(*skipped) & _authored_references(plan)
-        for term, value in sorted(nowhere):
-            code, rule_id = _REFERENCE_CODES[term]
-            diagnostics.append(
-                CompileDiagnostic(
-                    code=code,
-                    message=(
-                        f"{term} {value!r} of shared domain {domain!r} names a table or "
-                        "measure that no Gold product including the domain holds "
-                        f"({', '.join(sorted(readers))}); a reference to a table outside "
-                        "a product is skipped there, so one that applies nowhere is a "
-                        "misspelling or a leftover"
-                    ),
-                    severity=DiagnosticSeverity.ERROR,
-                    location=SourceLocation(path=f"gold domain {domain}"),
-                    rule_id=rule_id,
-                )
-            )
-    return diagnostics
-
-
 def _log_gold_product_check(entry: tuple[str, list, str]) -> None:
     """Log one product's shape findings, or the note saying why it was not checked."""
     name, diagnostics, note = entry
@@ -677,7 +505,6 @@ def _payload(result) -> dict:
         "explain": asdict(result.explain) if result.explain is not None else None,
         "artifacts": [path for path, _ in result.artifacts],
         "unresolved_bridges": _deferred_bridges(result),
-        "deferred_references": _deferred_references(result),
     }
 
 

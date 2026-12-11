@@ -374,18 +374,12 @@ class TestEndToEnd:
             harness._generate("invoice", gold_path=harness._write_gold(tmp_path, "invoice", text))
         assert excinfo.value.code == "gold.unknown-primary-relationship"
 
-    def test_an_override_to_another_domains_table_is_deferred_and_reported(self, tmp_path):
-        """#1012: the edge only exists once the product is shaped, so the domain compiles."""
+    def test_an_override_to_a_table_outside_the_shaping_fails(self, tmp_path):
+        """DD-266: nothing is deferred; a value naming a table not shaped here fails."""
         text = self._with_primary("fact_invoice.carrier_sk -> dim_carrier.carrier_sk")
-        artifacts = harness._generate(
-            "invoice", gold_path=harness._write_gold(tmp_path, "invoice", text)
-        )
-        assert harness._report(artifacts, "invoice")["deferred_references"] == [
-            {
-                "term": "goldPrimaryRelationship",
-                "value": "fact_invoice.carrier_sk -> dim_carrier.carrier_sk",
-            }
-        ]
+        with pytest.raises(GoldContractError) as excinfo:
+            harness._generate("invoice", gold_path=harness._write_gold(tmp_path, "invoice", text))
+        assert excinfo.value.code == "gold.unknown-primary-relationship"
 
 
 def test_the_vocabulary_declares_the_term():
