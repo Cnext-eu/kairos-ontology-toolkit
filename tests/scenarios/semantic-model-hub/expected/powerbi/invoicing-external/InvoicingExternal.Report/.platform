@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "config": {
+    "logicalId": "626fd75a-b886-879a-0ca2-d83f2d62a005",
+    "version": "2.0"
+  },
+  "metadata": {
+    "displayName": "InvoicingExternal",
+    "type": "Report"
+  }
+}

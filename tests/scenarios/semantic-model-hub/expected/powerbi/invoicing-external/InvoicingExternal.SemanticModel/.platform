@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "config": {
+    "logicalId": "ad2e0906-d113-6b7a-16cd-1091a7389bbe",
+    "version": "2.0"
+  },
+  "metadata": {
+    "displayName": "InvoicingExternal",
+    "type": "SemanticModel"
+  }
+}

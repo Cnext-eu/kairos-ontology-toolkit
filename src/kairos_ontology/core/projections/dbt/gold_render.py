@@ -543,8 +543,15 @@ def _ddl(
             # where a table is built. Still declared rather than omitted -- the DDL
             # documents the shape this product reads, as it already does for dim_date --
             # but never presented as something this product's emit creates.
+            # DD-266: a shared fact domain is read by several products too, so the comment
+            # names what the table is rather than assuming a dimension.
+            kind = (
+                "Conformed dimension"
+                if logical.role.value == "dimension"
+                else f"Shared {logical.role.value}"
+            )
             lines.append(
-                f"-- Conformed dimension owned by domain {logical.owner_domain!r}; "
+                f"-- {kind} owned by domain {logical.owner_domain!r}; "
                 "built once there, read here."
             )
         if logical.fact_grain:

@@ -1,0 +1,51 @@
+table dim_customer
+	lineageTag: 796463f9-64d8-1917-27cb-1126593e42a4
+	annotation Kairos_TableRole = "dimension"
+	annotation Kairos_SilverBinding = "customer@1.0.0"
+
+	/// Number of distinct customers in the filter context.
+	measure 'Customer Count' = DISTINCTCOUNT(dim_customer[customer_id])
+		dataType: int64
+		formatString: #,##0
+		displayFolder: Customers
+		lineageTag: ca80d195-10db-f5a0-e077-a2390476d12c
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Physical surrogate join key; not business identity
+	column customer_sk
+		dataType: String
+		isKey
+		isHidden
+		lineageTag: 5f9e6857-3868-8c86-6c5f-95bebad29b39
+		sourceColumn: customer_sk
+		summarizeBy: none
+
+	/// Business key of the customer.
+	column customer_id
+		dataType: String
+		lineageTag: d6961081-e9ba-9f49-c3d1-dd3265a3201b
+		sourceColumn: customer_id
+		summarizeBy: none
+
+	/// Registered name of the customer.
+	column customer_name
+		dataType: String
+		lineageTag: 89450655-9982-2939-af63-0dea38e1c3a4
+		sourceColumn: customer_name
+		summarizeBy: none
+
+	/// Surrogate reference to Country
+	column country_country_sk
+		dataType: String
+		isHidden
+		lineageTag: 040cd9cb-0e16-073b-7fa2-c8bb49f46f1e
+		sourceColumn: country_country_sk
+		summarizeBy: none
+
+	partition dim_customer = entity
+		mode: directLake
+		source
+			entityName: "dim_customer"
+			schemaName: "gold_party"
+			expressionSource: 'DirectLake - Kairos Gold'

@@ -1,0 +1,58 @@
+table 'Time Intelligence'
+	lineageTag: 75dae9b2-4748-b543-0920-a6e1850531f6
+	annotation Kairos_CalendarProfile = "approved"
+
+	calculationGroup
+		calculationItem Current = SELECTEDMEASURE()
+			ordinal: 0
+
+		calculationItem YTD = CALCULATE(SELECTEDMEASURE(), DATESYTD('dim_date'[full_date]))
+			ordinal: 1
+
+		calculationItem QTD = CALCULATE(SELECTEDMEASURE(), DATESQTD('dim_date'[full_date]))
+			ordinal: 2
+
+		calculationItem MTD = CALCULATE(SELECTEDMEASURE(), DATESMTD('dim_date'[full_date]))
+			ordinal: 3
+
+		calculationItem PM = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, MONTH))
+			ordinal: 4
+
+		calculationItem PY = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR))
+			ordinal: 5
+
+		calculationItem 'MoM %' = VAR _current = SELECTEDMEASURE() VAR _prior = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, MONTH)) RETURN DIVIDE(_current - _prior, ABS(_prior))
+			ordinal: 6
+			formatStringDefinition = "0.0%"
+
+		calculationItem 'YoY %' = VAR _current = SELECTEDMEASURE() VAR _prior = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR)) RETURN DIVIDE(_current - _prior, ABS(_prior))
+			ordinal: 7
+			formatStringDefinition = "0.0%"
+
+		calculationItem 'PY-2' = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -2, YEAR))
+			ordinal: 8
+
+		calculationItem 'QoQ %' = VAR _current = SELECTEDMEASURE() VAR _prior = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, QUARTER)) RETURN DIVIDE(_current - _prior, ABS(_prior))
+			ordinal: 9
+			formatStringDefinition = "0.0%"
+
+		calculationItem 'YoY Δ' = VAR _current = SELECTEDMEASURE() VAR _prior = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR)) RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)
+			ordinal: 10
+
+	column 'Time Calculation'
+		dataType: string
+		lineageTag: 3a7ea69b-08cc-6805-566b-7a67a6a8828e
+		sourceColumn: Name
+		sortByColumn: Ordinal
+		summarizeBy: none
+
+	column Ordinal
+		dataType: int64
+		formatString: 0
+		isHidden
+		lineageTag: bd9b5b70-a621-146a-6856-127a7d1b407f
+		sourceColumn: Ordinal
+		summarizeBy: sum
+
+	partition 'Time Intelligence' = calculationGroup
+		mode: import

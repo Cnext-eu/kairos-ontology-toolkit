@@ -136,8 +136,10 @@ hub-wide "no product applied this reference" pass (#1092, #1168, #1193), and the
 `references_outside_product` and `deferred_references` keys leave the product report.
 
 **9. Row-level security** is checked on the tables the product holds after selection, as today
-(DD-263, DD-265). Keeping a fact while leaving out the dimension its grant filters fails with
-`security.uncovered-table`. The `security_lookup_*` copies are built whatever the selection.
+(DD-263, DD-265). Leaving out the dimension a grant filters fails closed: the grant's target
+names no table of the product (`security.unknown-target-column`), and a fact no kept route
+reaches is `security.uncovered-table`. The `security_lookup_*` copies are built whatever the
+selection.
 
 **10. Migration is by hand, following a guide.** The toolkit ships no migration code. A how-to,
 `docs/guide/how-to/migrate-semantic-model-assets-to-products.md`, mirrored in
@@ -165,7 +167,10 @@ baseline must not change.
   (see the business KPI below).
 - Two products on one shared domain can differ. An external product selects away cost columns
   and authors its own measures, and an internal one keeps them, with no extra domain and no
-  extra Gold table.
+  extra Gold table. Two products may read one domain only when it is declared in
+  `gold.shared_domains` (DD-228), so the fact domain of such a pair is declared shared too.
+  The product DDL then says "Shared fact owned by domain ..." where it said "Conformed
+  dimension" of every shared table.
 - A measure that reads two domains is authorable in the product that holds both.
 - The product's model assets are no longer checked by a single-domain `compile <domain>
   --check`. They are checked by the product stage that already exists: `compile --all --check`

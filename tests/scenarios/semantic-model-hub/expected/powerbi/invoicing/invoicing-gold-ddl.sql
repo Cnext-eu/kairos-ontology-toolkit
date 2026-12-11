@@ -33,6 +33,7 @@ CREATE TABLE gold_party.dim_customer (
 
 -- FACT: fact_invoice
 -- Silver: invoice@1.0.0
+-- Shared fact owned by domain 'billing'; built once there, read here.
 -- Grain: one row per invoice
 -- Fact type: transaction
 CREATE TABLE gold_billing.fact_invoice (
@@ -52,6 +53,7 @@ CREATE TABLE gold_billing.fact_invoice (
 
 -- FACT: fact_payment
 -- Silver: payment@1.0.0
+-- Shared fact owned by domain 'billing'; built once there, read here.
 -- Grain: one row per payment
 -- Fact type: transaction
 CREATE TABLE gold_billing.fact_payment (

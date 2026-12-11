@@ -3739,6 +3739,8 @@ def normalize_product_model(fact: ProductModelFact) -> ProductModelSpec:
                 gold.bpa_ignore_rules,
                 gold.practice_exceptions,
                 gold.relationship_cross_filters,
+                gold.selected_tables,
+                gold.selected_columns,
                 gold.parameter_refs,
                 gold.calculation_group_refs,
             )
@@ -3790,6 +3792,8 @@ def normalize_product_model(fact: ProductModelFact) -> ProductModelSpec:
         excluded_relationships=values(gold.excluded_relationships),
         bpa_ignore_rules=values(gold.bpa_ignore_rules) + values(gold.practice_exceptions),
         relationship_cross_filters=values(gold.relationship_cross_filters),
+        selected_tables=values(gold.selected_tables),
+        selected_columns=values(gold.selected_columns),
         ontology_uri=gold.ontology_uri,
         parameters=parameters,
         calculation_groups=calculation_groups,

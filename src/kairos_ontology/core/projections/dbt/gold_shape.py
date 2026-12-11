@@ -2575,6 +2575,173 @@ def _shape_bpa_ignores(
     return tuple(resolved[key] for key in sorted(resolved))
 
 
+def _product_selection(members) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The product file's ``goldSelectTable`` and ``goldSelectColumn`` values (DD-266 §4)."""
+    tables: list[str] = []
+    columns: list[str] = []
+    for member in members:
+        if member.product_model:
+            tables.extend(getattr(member.policy.gold, "selected_tables", ()) or ())
+            columns.extend(getattr(member.policy.gold, "selected_columns", ()) or ())
+    return tuple(tables), tuple(columns)
+
+
+def _select_tables(ordered, selected_tables, selected_columns, members):
+    """Keep the tables the product selects; return (kept, left out, keep the calendar).
+
+    No selection keeps every table and the calendar. Once anything is selected, a table is
+    kept when ``goldSelectTable`` names it or a ``goldSelectColumn`` value names one of its
+    columns, and ``dim_date`` when it is named so or a date role is authored.
+    """
+    has_roles = any(
+        member.policy.gold.calendar is not None
+        and member.policy.gold.calendar.role_playing_dates.value
+        for member in members
+    )
+    if not selected_tables and not selected_columns:
+        return ordered, (), True
+    names = {table.name.casefold() for table in ordered}
+    calendar = CALENDAR_TABLE.casefold()
+    unknown = sorted(
+        value for value in selected_tables if value.casefold() not in names | {calendar}
+    )
+    if unknown:
+        _fail(
+            "gold.unknown-selected-table",
+            (
+                f"goldSelectTable {', '.join(repr(value) for value in unknown)} names no Gold "
+                f"table of this product (its tables: {', '.join(sorted(names))})"
+            ),
+            rule_id="DD-266-product-model",
+        )
+    malformed = sorted(value for value in selected_columns if "." not in value)
+    if malformed:
+        _fail(
+            "gold.unknown-selected-column",
+            (
+                f"goldSelectColumn {', '.join(repr(value) for value in malformed)} must be "
+                '"Table.column"'
+            ),
+            rule_id="DD-266-product-model",
+        )
+    wanted = {value.casefold() for value in selected_tables} | {
+        value.split(".", 1)[0].casefold() for value in selected_columns
+    }
+    stray = sorted(
+        value
+        for value in selected_columns
+        if value.split(".", 1)[0].casefold() not in names | {calendar}
+    )
+    if stray:
+        _fail(
+            "gold.unknown-selected-column",
+            (
+                f"goldSelectColumn {', '.join(repr(value) for value in stray)} names no Gold "
+                "table of this product"
+            ),
+            rule_id="DD-266-product-model",
+        )
+    columns_of = {
+        table.name.casefold(): {column.name.casefold() for column in table.columns}
+        for table in ordered
+    }
+    missing = sorted(
+        value
+        for value in selected_columns
+        if value.split(".", 1)[0].casefold() != calendar
+        and value.split(".", 1)[1].casefold() not in columns_of[value.split(".", 1)[0].casefold()]
+    )
+    if missing:
+        _fail(
+            "gold.unknown-selected-column",
+            f"goldSelectColumn {', '.join(repr(value) for value in missing)} names no column",
+            rule_id="DD-266-product-model",
+        )
+    kept = tuple(table for table in ordered if table.name.casefold() in wanted)
+    left_out = tuple(table for table in ordered if table.name.casefold() not in wanted)
+    return kept, left_out, calendar in wanted or has_roles
+
+
+def _check_domains_used(members, ordered, owner_of, keep_calendar) -> None:
+    """Fail a domain the product lists that contributes no table (DD-266 §7).
+
+    A domain whose only contribution is the calendar it declares counts as used.
+    """
+    contributing = {owner_of[table.name.casefold()] for table in ordered}
+    unused = sorted(
+        member.ontology_name
+        for member in members
+        if not member.product_model
+        and member.ontology_name not in contributing
+        and not (keep_calendar and member.policy.gold.calendar is not None)
+    )
+    if unused:
+        _fail(
+            "gold.product-domain-unused",
+            (
+                f"domain(s) {', '.join(unused)} contribute no table to this Gold product: "
+                "select one of their tables in the product file, or take the domain out of "
+                "the product's kairos.yaml entry"
+            ),
+            rule_id="DD-266-product-model",
+        )
+
+
+def _select_columns(ordered, selected_columns, relationships, members):
+    """Keep the columns ``goldSelectColumn`` names, plus the keys the model needs, hidden.
+
+    Applies to the tables a value names; the others keep every column. A table keeps its
+    primary key, the columns of every relationship the model keeps, its bridge weight and
+    the columns a kept ``goldHideColumn`` names. A ``goldHideColumn`` value whose column
+    the selection left out fails; an unknown column already failed in `_select_tables`.
+    """
+    chosen: dict[str, set[str]] = {}
+    for value in selected_columns:
+        table, column = value.split(".", 1)
+        chosen.setdefault(table.casefold(), set()).add(column.casefold())
+    related: dict[str, set[str]] = {}
+    for item in relationships:
+        related.setdefault(item.source_table.casefold(), set()).add(item.source_column.casefold())
+        related.setdefault(item.target_table.casefold(), set()).add(item.target_column.casefold())
+    result: list[GoldTableSpec] = []
+    removed: set[tuple[str, str]] = set()
+    for table in ordered:
+        wanted = chosen.get(table.name.casefold())
+        if wanted is None:
+            result.append(table)
+            continue
+        needed = related.get(table.name.casefold(), set()) | {
+            (table.primary_key or "").casefold(),
+            (table.bridge_weight_column or "").casefold(),
+        }
+        columns = []
+        for column in table.columns:
+            name = column.name.casefold()
+            if name in wanted:
+                columns.append(column)
+            elif name in needed:
+                columns.append(replace(column, hidden=True))
+            else:
+                removed.add((table.name.casefold(), name))
+        result.append(replace(table, columns=tuple(columns)))
+    hidden = sorted(
+        value
+        for member in members
+        for value in getattr(member.policy.gold, "hidden_columns", ()) or ()
+        if "." in value and tuple(part.casefold() for part in value.split(".", 1)) in removed
+    )
+    if hidden:
+        _fail(
+            "gold.unknown-hidden-column",
+            (
+                f"goldHideColumn {', '.join(repr(value) for value in hidden)} names a column "
+                "this product's selection leaves out"
+            ),
+            rule_id="DD-266-product-model",
+        )
+    return tuple(result)
+
+
 def _shape_dimensional_product(
     members: tuple["GoldDomainInput", ...],
     product_name: str,
@@ -2630,6 +2797,15 @@ def _shape_dimensional_product(
                 else replace(table, shared=True, owner_domain=member.ontology_name)
             )
     ordered = tuple(sorted(tables, key=lambda item: (item.role.value, item.name)))
+    # DD-266 §4: the product file's allow-list. Tables first, so that relationships,
+    # bridges, the calendar and every reference are judged on what the model holds.
+    selected_tables, selected_columns = _product_selection(members)
+    ordered, deselected, keep_calendar = _select_tables(
+        ordered, selected_tables, selected_columns, members
+    )
+    deselected_uris = frozenset(table.resource_uri for table in deselected)
+    if not defer_bridges:
+        _check_domains_used(members, ordered, owner_of, keep_calendar)
 
     # Checked over the union, not per domain: a bridge may span two domains' tables.
     # `defer_bridges` is the single-domain compile, where the union is a union of one and
@@ -2687,6 +2863,8 @@ def _shape_dimensional_product(
     # this product reads has no other product to mean, and still fails closed.
     outside: list[tuple[str, str]] | None = None if defer_bridges else []
     calendar_policy, contributing = _product_calendar(members)
+    if not keep_calendar:
+        calendar_policy, contributing = None, ()
     # DD-266: with a product file the roles are the product's own, never skippable.
     product_mode = any(member.product_model for member in members)
     shared_roles = frozenset(
@@ -2723,6 +2901,10 @@ def _shape_dimensional_product(
         excluded_columns=excluded_columns,
         dead_keys=dead_keys,
     )
+    if deselected_uris:
+        # A key to a table the selection left out is a choice, not a missing domain.
+        unresolved = tuple(item for item in unresolved if item[2] not in deselected_uris)
+        dead_keys = [item for item in dead_keys if item[3] not in deselected_uris]
     # #1142: a dead key whose target class a domain of this product binds in Silver is
     # not a missing domain -- the domain is here, and nobody decided whether the class
     # is a dimension. That is a design question with its own practice; the rest stay
@@ -2764,6 +2946,8 @@ def _shape_dimensional_product(
     # Again with the directions just decided: an edge that filters both ways reaches
     # further, so it can make a route ambiguous that was not before (#1012).
     relationships = _resolve_ambiguous_paths(relationships, declared_primary)
+    if selected_columns:
+        ordered = _select_columns(ordered, selected_columns, relationships, members)
 
     base_parameters = _product_parameters(members)
     parameter_map = {item.parameter_id.casefold(): item for item in base_parameters}

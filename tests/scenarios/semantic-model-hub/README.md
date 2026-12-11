@@ -15,14 +15,18 @@ are **committed**.
 
 | Domain | Gold table | Role |
 |---|---|---|
-| `party` (shared: `gold.shared_domains`) | `dim_customer`, `dim_country` | dimensions; `dim_customer` reaches `dim_country` twice (residence, head office) |
-| `billing` | `fact_invoice` | fact; billed-to and ship-to customer, invoice and due date |
-| `billing` | `fact_payment` | fact; settles an invoice (fact to fact), paid by a customer, payment date |
+| `party` (shared) | `dim_customer`, `dim_country` | dimensions; `dim_customer` reaches `dim_country` twice (residence, head office) |
+| `billing` (shared) | `fact_invoice` | fact; billed-to and ship-to customer, invoice and due date |
+| `billing` (shared) | `fact_payment` | fact; settles an invoice (fact to fact), paid by a customer, payment date |
 
 | Product | Domains | What it shows |
 |---|---|---|
 | `invoicing` | `billing`, `party` | every asset below |
 | `customers` | `party` | a dimension-only reader of the shared domain; its product file holds party's assets except the ship-to exception, which names `fact_invoice` |
+| `invoicing-external` | `billing`, `party` | a selection (DD-266 §4): `fact_invoice` with `invoice_id`, `amount` and `invoice_date` only, two `dim_customer` columns, `dim_country`; no payments, cost or margin; its own `Invoice Count` measure. Kept keys come along hidden |
+
+Both domains are declared shared (`gold.shared_domains`): two products may read one domain only
+then (DD-228).
 
 ## What the files author, and what the baseline shows for it
 
