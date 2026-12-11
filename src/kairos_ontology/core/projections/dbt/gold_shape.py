@@ -478,67 +478,6 @@ def _check_measure_names(
         seen[key] = measure.measure_id
 
 
-_AUTHORED_REFERENCE_FIELDS = (
-    "primary_relationships",
-    "excluded_relationships",
-    "relationship_cross_filters",
-    "bpa_ignore_rules",
-)
-
-
-def _without_omitted(
-    member: "GoldDomainInput",
-    omitted: set[str],
-    tables: tuple[GoldTableSpec, ...],
-) -> "GoldDomainInput":
-    """*member* without what reads a bridge this product left out (#1092).
-
-    Only a shared domain is trimmed: it is read for its conformed dimensions, and a bridge
-    it also owns may join a fact only the building product has. What goes with the bridge:
-    the measures that read it (directly or through another measure), and every authored
-    relationship choice or practice exception that names the bridge or one of those
-    measures. Each of those fails closed when its target is missing, which is right in the
-    building product and wrong here, where the target is absent by design.
-    """
-    policy = member.policy
-    measures = tuple(policy.gold.measures)
-    dropped: set[str] = set()
-    for measure in measures:
-        for dependency in measure.dependencies.columns.value:
-            resolved = _column_by_property(tables, dependency, has_calendar=True)
-            if resolved is not None and resolved[0] in omitted:
-                dropped.add(measure.resource_uri)
-                break
-    changed = True
-    while changed:
-        changed = False
-        for measure in measures:
-            if measure.resource_uri not in dropped and any(
-                item in dropped for item in measure.dependencies.measures.value
-            ):
-                dropped.add(measure.resource_uri)
-                changed = True
-    names = set(omitted) | {
-        measure.measure_id.value for measure in measures if measure.resource_uri in dropped
-    }
-    pattern = re.compile(
-        r"(?<![A-Za-z0-9_])(?:" + "|".join(re.escape(name) for name in sorted(names)) + r")"
-        r"(?![A-Za-z0-9_])"
-    )
-
-    def keeps(value: str) -> bool:
-        # The target is everything before the reason; a relationship value has no reason.
-        return pattern.search(value.split(": ", 1)[0]) is None
-
-    changes: dict[str, object] = {
-        "measures": tuple(item for item in measures if item.resource_uri not in dropped)
-    }
-    for field in _AUTHORED_REFERENCE_FIELDS:
-        values = tuple(getattr(policy.gold, field, ()) or ())
-        changes[field] = tuple(value for value in values if keeps(value))
-    return replace(member, policy=replace(policy, gold=replace(policy.gold, **changes)))
-
-
 def _shape_measures(
     policy: MedallionPolicySpec,
     tables: tuple[GoldTableSpec, ...],
@@ -799,29 +738,16 @@ def _resolve_parameter_items(
     measures: tuple[GoldMeasureSpec, ...],
     *,
     has_calendar: bool,
-    defer: bool,
-    deferred: list[tuple[str, str]] | None,
-    outside: list[tuple[str, str]] | None = None,
 ) -> tuple[GoldParameterSpec, ...]:
     """Resolve each field parameter's items to emitted columns and measures.
 
     Fail-closed, like ``goldHideColumn``: an item naming nothing would render a NAMEOF
-    the engine refuses at refresh. On a single-domain compile (*defer*) an item may name
-    another domain's table or measure, so it is left out of this domain's render and
-    checked when the product is shaped -- the same contract as a bridge endpoint (#763).
-    At product level an item of a shared domain that names a table or measure outside
-    the product is left out and recorded in *outside* (#1193).
+    the engine refuses at refresh. The product file names only what its product holds
+    (DD-266), so an item is never deferred or skipped.
     """
     table_names = {table.name.casefold() for table in tables}
     if has_calendar:
         table_names.add(CALENDAR_TABLE.casefold())
-    declared_measures = _declared_measure_ids(members)
-    shared_parameters = {
-        item.resource_uri
-        for member in members
-        if member.shared
-        for item in getattr(member.policy.gold, "parameters", ()) or ()
-    }
     columns = {
         f"{table.name}.{column.name}".casefold(): (table.name, column.name)
         for table in tables
@@ -861,18 +787,6 @@ def _resolve_parameter_items(
                 items.append(item)
                 continue
             value = f"{label}={kind}:{target}"
-            if defer:
-                if deferred is not None:
-                    deferred.append(("parameterItem", value))
-                continue
-            foreign = (
-                target.split(".", 1)[0].casefold() not in table_names
-                if kind == "column"
-                else target.casefold() not in declared_measures
-            )
-            if outside is not None and foreign and parameter.resource_uri in shared_parameters:
-                outside.append(("parameterItem", value))
-                continue
             _fail(
                 "gold.parameter-item-unresolved",
                 (
@@ -1110,23 +1024,13 @@ def _table_aliases(tables: tuple[GoldTableSpec, ...]) -> dict[str, GoldTableSpec
 def _shape_calendar(
     policy: MedallionPolicySpec,
     tables: tuple[GoldTableSpec, ...],
-    *,
-    deferred: list[tuple[str, str]] | None = None,
-    skippable: frozenset[str] = frozenset(),
-    outside: list[tuple[str, str]] | None = None,
 ) -> GoldCalendarSpec | None:
     """Shape the product calendar and its role-playing dates (DD-113).
 
-    A product has one calendar, authored in one of its domains, and a role may bind a fact
-    from any of them (#1003). On a single-domain compile (*deferred* is a list) a role
-    whose table is not in this shaping is recorded there and skipped, the way a bridge
-    endpoint is (#763); at product level it fails. A role whose table *is* here but whose
-    column is not still fails on both paths. Every such role is named, not just the first.
-
-    At product level a role a *shared* domain authored (*skippable*) whose table is not
-    in the product does not apply to it (#1193): the domain is read by several products,
-    and a role on a fact only one of them holds must not fail the others. It is recorded
-    in *outside*; ``compile --all --check`` fails a role no product reading it applied.
+    A product has one calendar, declared in one of its domains, and a role may bind a fact
+    from any of them (#1003). The roles are the product file's (DD-266), so a role whose
+    table or column the product does not hold fails. Every such role is named, not just
+    the first.
     """
     source = policy.gold.calendar
     if source is None:
@@ -1154,12 +1058,6 @@ def _shape_calendar(
             )
         names.add(role_name.casefold())
         table = aliases.get(match.group("table").casefold())
-        if table is None and deferred is not None:
-            deferred.append(("rolePlayingDate", value))
-            continue
-        if table is None and outside is not None and value in skippable:
-            outside.append(("rolePlayingDate", value))
-            continue
         column_name = match.group("column")
         column = (
             next(
@@ -1680,29 +1578,16 @@ def _excluded_relationship_keys(
 def _check_excluded_relationships(
     excluded: dict[tuple[str, str, str, str], tuple[str, str]],
     matched: set[tuple[str, str, str, str]],
-    *,
-    table_names: frozenset[str],
-    deferred: list[tuple[str, str]] | None,
 ) -> None:
     """Reject a ``goldExcludeRelationship`` that removed nothing (#1012).
 
     Fail-closed like ``goldExcludeColumn`` (DD-217): the value of the term is that an edge
     is gone, so a stale one -- after a Silver rename, or a typo -- must not read as
-    success while the edge is back. An edge to another domain's table is deferred on the
-    single-domain compile, like ``goldPrimaryRelationship``.
-
-    At product level an edge with an endpoint table outside the product does not apply
-    (#1168): a shared domain is read by every product that includes it (#829), and an
-    exclusion meant for the product that holds both tables must not fail the products
-    that hold only one. An edge between two tables of the product that names nothing
-    still fails.
+    success while the edge is back. The product file names only edges its product holds
+    (DD-266), so an edge with a table outside the product fails too.
     """
     for key in sorted(set(excluded) - matched):
         value, ontology_uri = excluded[key]
-        if not {key[0], key[2]} <= table_names:
-            if deferred is not None:
-                deferred.append(("goldExcludeRelationship", value))
-            continue
         hint = (
             "; a calendar role is removed by dropping its kairos-ext:rolePlayingDate"
             if key[2] == CALENDAR_TABLE
@@ -1751,23 +1636,14 @@ def _calendar_relationships(
 def _primary_relationship_keys(
     policy: MedallionPolicySpec,
     relationships: tuple[GoldRelationshipSpec, ...],
-    *,
-    table_names: frozenset[str] = frozenset(),
-    deferred: list[tuple[str, str]] | None = None,
-    outside: list[tuple[str, str]] | None = None,
 ) -> frozenset[tuple[str, str, str, str]]:
     """Return the endpoints the author declared primary, failing closed on a stale one.
 
     Mirrors `goldExcludeColumn` (DD-217): the whole value of the term is that a specific
     relationship stays active, so a value matching nothing must not read as success.
 
-    On a single-domain compile (*deferred* is a list) an edge with an endpoint table
-    outside this shaping -- a dimension of another domain, or a bridge whose far end is
-    deferred -- cannot exist yet, so it is recorded and checked at product level (#1012).
-    An edge between two tables of this shaping that names nothing still fails here.
-
-    At product level (*outside* is a list, given for a shared domain only) an edge with
-    an endpoint table outside the product does not apply to it and is recorded (#1193).
+    The product file names only edges its product holds (DD-266), so nothing is deferred
+    or skipped.
     """
     declared = tuple(getattr(policy.gold, "primary_relationships", ()) or ())
     if not declared:
@@ -1798,12 +1674,6 @@ def _primary_relationship_keys(
             match.group("to_column").casefold(),
         )
         if key not in available:
-            if deferred is not None and not {key[0], key[2]} <= table_names:
-                deferred.append(("goldPrimaryRelationship", value))
-                continue
-            if outside is not None and not {key[0], key[2]} <= table_names:
-                outside.append(("goldPrimaryRelationship", value))
-                continue
             _fail(
                 "gold.unknown-primary-relationship",
                 f"goldPrimaryRelationship {value!r} names no emitted relationship",
@@ -2323,11 +2193,6 @@ def _bridge_cross_filters(
     members: tuple["GoldDomainInput", ...],
     tables: tuple[GoldTableSpec, ...],
     relationships: tuple[GoldRelationshipSpec, ...],
-    *,
-    defer: bool = False,
-    deferred: list[tuple[str, str]] | None = None,
-    outside: list[tuple[str, str]] | None = None,
-    table_names: frozenset[str] = frozenset(),
 ) -> tuple[tuple[GoldRelationshipSpec, ...], tuple[str, ...]]:
     """Decide which edges filter both ways, and name the bridges left undecided (DD-238).
 
@@ -2339,9 +2204,7 @@ def _bridge_cross_filters(
     An endpoint is fact-side when it is a fact, or the target of an active relationship
     from a fact. Exactly one fact-side endpoint decides the default; none or two leave it
     undecided, because guessing a direction changes numbers. The author decides it with
-    ``goldRelationshipCrossFilter``, fail-closed like ``goldPrimaryRelationship`` -- except
-    on a single-domain compile (*defer*), where the edge may join another domain's table
-    and is checked at product level instead (#763).
+    ``goldRelationshipCrossFilter``, fail-closed like ``goldPrimaryRelationship``.
 
     A direction chosen here can make a route ambiguous that was not -- a filter crossing
     the bridge both ways reaches further -- so the product resolves the paths again once
@@ -2400,15 +2263,6 @@ def _bridge_cross_filters(
                 )
             )
             if target is None:
-                if defer:
-                    if deferred is not None:
-                        deferred.append(("goldRelationshipCrossFilter", value))
-                    continue
-                ends = {edge.group("from_table").casefold(), edge.group("to_table").casefold()}
-                if outside is not None and member.shared and not ends <= table_names:
-                    # A shared domain's choice for an edge this product does not hold (#1193).
-                    outside.append(("goldRelationshipCrossFilter", value))
-                    continue
                 _fail(
                     "gold.unknown-relationship-cross-filter",
                     f"goldRelationshipCrossFilter {value!r} names no emitted relationship",
@@ -2427,35 +2281,6 @@ def _bridge_cross_filters(
     return shaped, tuple(sorted(set(undecided) - authored_bridges))
 
 
-def _declared_measure_ids(members: tuple["GoldDomainInput", ...]) -> frozenset[str]:
-    """Every measure a domain of the product authors, emitted or not, case-folded."""
-    return frozenset(
-        str(getattr(item.measure_id, "value", item.measure_id)).casefold()
-        for member in members
-        for item in getattr(member.policy.gold, "measures", ()) or ()
-    )
-
-
-def _bpa_target_outside(item: BpaIgnore, table_names: set[str], measures: frozenset[str]) -> bool:
-    """Whether an unresolved exception target lies outside the product (#1193).
-
-    A table, column or relationship is outside when a table it names is not in the
-    product; a measure when no domain of the product authors it. A target on a table the
-    product does hold is a stale exception and still fails.
-    """
-    if item.kind == "table":
-        return item.target.casefold() not in table_names
-    if item.kind == "column":
-        return item.target.split(".", 1)[0].casefold() not in table_names
-    if item.kind == "measure":
-        return item.target.casefold() not in measures
-    match = _PRIMARY_RELATIONSHIP.fullmatch(item.target)
-    if match is None:
-        return False
-    ends = {match.group("from_table").casefold(), match.group("to_table").casefold()}
-    return not ends <= table_names
-
-
 def _relationship_key(item: GoldRelationshipSpec) -> tuple[str, str, str, str]:
     return (
         item.source_table.casefold(),
@@ -2472,22 +2297,15 @@ def _shape_bpa_ignores(
     relationships: tuple[GoldRelationshipSpec, ...],
     *,
     has_calendar: bool,
-    defer: bool,
-    deferred: list[tuple[str, str]] | None = None,
     parameters: tuple[GoldParameterSpec, ...] = (),
     calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
-    outside: list[tuple[str, str]] | None = None,
 ) -> tuple[BpaIgnore, ...]:
     """Resolve every authored ``bpaIgnoreRule`` to an emitted object (DD-238).
 
     Fail-closed, like ``goldExcludeColumn`` (DD-217): an exception naming nothing must
-    not read as a recorded decision. On a single-domain compile (*defer*) a target may
-    belong to another domain of the product, exactly as a bridge endpoint may (#763), so
-    an unresolved target is skipped there and fails only at product level. There, an
-    exception of a shared domain whose target is on a table, or is a measure, outside
-    the product does not apply to it and is recorded in *outside* (#1193).
+    not read as a recorded decision. The product file names only what its product holds
+    (DD-266), so nothing is deferred or skipped.
     """
-    declared_measures = _declared_measure_ids(members)
     table_names = {table.name.casefold(): table.name for table in tables}
     columns = {
         f"{table.name}.{column.name}".casefold(): f"{table.name}.{column.name}"
@@ -2551,17 +2369,6 @@ def _shape_bpa_ignores(
                     else None
                 )
             if target is None:
-                if defer:
-                    if deferred is not None:
-                        deferred.append(("bpaIgnoreRule", value))
-                    continue
-                if (
-                    outside is not None
-                    and member.shared
-                    and _bpa_target_outside(item, set(table_names), declared_measures)
-                ):
-                    outside.append(("bpaIgnoreRule", value))
-                    continue
                 _fail(
                     "gold.bpa-ignore-unknown-target",
                     (
@@ -2840,10 +2647,6 @@ def _shape_dimensional_product(
             )
 
     if omitted_bridges:
-        members = tuple(
-            _without_omitted(member, omitted_bridges, ordered) if member.shared else member
-            for member in members
-        )
         ordered = tuple(table for table in ordered if table.name not in omitted_bridges)
 
     models: dict[str, SilverModelSpec] = {}
@@ -2854,29 +2657,11 @@ def _shape_dimensional_product(
     # The calendar is shaped *before* the relationships it contributes edges to: each
     # role-playing date is a path between its fact and `dim_date`, and the path
     # resolution below cannot resolve ambiguity it cannot see (#792).
-    # What this single-domain compile could not check because it names another domain's
-    # table; checked for real when the product is shaped (#763, #1003, #1012).
-    deferred: list[tuple[str, str]] | None = [] if defer_bridges else None
-    # What a shared domain authored for a table this product does not hold (#1193): a
-    # shared domain is read by several products, so the reference applies in the ones
-    # that hold the table and is recorded, not refused, in the others. A domain only
-    # this product reads has no other product to mean, and still fails closed.
-    outside: list[tuple[str, str]] | None = None if defer_bridges else []
     calendar_policy, contributing = _product_calendar(members)
     if not keep_calendar:
         calendar_policy, contributing = None, ()
-    # DD-266: with a product file the roles are the product's own, never skippable.
-    product_mode = any(member.product_model for member in members)
-    shared_roles = frozenset(
-        value
-        for member in members
-        if member.shared and not product_mode and member.policy.gold.calendar is not None
-        for value in member.policy.gold.calendar.role_playing_dates.value
-    )
     calendar = (
-        _shape_calendar(
-            calendar_policy, ordered, deferred=deferred, skippable=shared_roles, outside=outside
-        )
+        _shape_calendar(calendar_policy, ordered)
         if calendar_policy is not None
         else None
     )
@@ -2915,33 +2700,13 @@ def _shape_dimensional_product(
     dimension_keys = tuple(sorted(set(item for item in dead_keys if item[3] in bound_here)))
     absent_keys = tuple(sorted(set(item for item in dead_keys if item[3] not in bound_here)))
     relationships = relationships + _calendar_relationships(calendar)
-    shaped_table_names = frozenset(table.name.casefold() for table in ordered) | (
-        {CALENDAR_TABLE.casefold()} if calendar is not None else frozenset()
-    )
-    _check_excluded_relationships(
-        excluded_relationships,
-        matched_exclusions,
-        table_names=shaped_table_names,
-        deferred=deferred,
-    )
+    _check_excluded_relationships(excluded_relationships, matched_exclusions)
     declared_primary: frozenset[tuple[str, str, str, str]] = frozenset()
     for member in members:
-        declared_primary |= _primary_relationship_keys(
-            member.policy,
-            relationships,
-            table_names=shaped_table_names,
-            deferred=deferred,
-            outside=outside if member.shared else None,
-        )
+        declared_primary |= _primary_relationship_keys(member.policy, relationships)
     relationships = _resolve_ambiguous_paths(relationships, declared_primary)
     relationships, undecided_bridge_filters = _bridge_cross_filters(
-        members,
-        ordered,
-        relationships,
-        defer=defer_bridges,
-        deferred=deferred,
-        outside=outside,
-        table_names=shaped_table_names,
+        members, ordered, relationships
     )
     # Again with the directions just decided: an edge that filters both ways reaches
     # further, so it can make a route ambiguous that was not before (#1012).
@@ -3039,9 +2804,6 @@ def _shape_dimensional_product(
         ordered,
         ordered_measures,
         has_calendar=time_intelligence,
-        defer=defer_bridges,
-        deferred=deferred,
-        outside=outside,
     )
     calculation_groups = _shape_calculation_groups(
         members,
@@ -3057,11 +2819,8 @@ def _shape_dimensional_product(
         ordered_measures,
         relationships,
         has_calendar=calendar is not None and calendar.approved,
-        defer=defer_bridges,
-        deferred=deferred,
         parameters=parameters,
         calculation_groups=calculation_groups,
-        outside=outside,
     )
     advisories = check_product(ordered, ordered_measures, bpa_ignores)
     if not defer_bridges:
@@ -3101,8 +2860,6 @@ def _shape_dimensional_product(
         unresolved_relationships=unresolved,
         dimension_keys=dimension_keys,
         unresolved_bridges=tuple(sorted(set(unresolved_bridges))),
-        deferred_references=tuple(sorted(set(deferred or ()))),
-        outside_references=tuple(sorted(set(outside or ()))),
         excluded_relationships=tuple(
             sorted(
                 excluded_relationships[key][0]

@@ -118,12 +118,10 @@ class TestCalendarRoleOnAnotherDomainsFact:
         plan = build_compile_plan(_hub(tmp_path), "party")
         assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
         product = plan.shaped_project.gold_product
-        assert product.deferred_references == ()
         assert product.calendar.roles == ()
 
     def test_the_product_binds_both_roles(self, tmp_path):
         artifacts = _product(_hub(tmp_path))
-        assert not _report(artifacts).get("deferred_references")
         relationships = artifacts["invoicing/Invoicing.SemanticModel/definition/relationships.tmdl"]
         assert "fromColumn: fact_invoice.invoice_date" in relationships
         assert "fromColumn: dim_customer.signed_up_on" in relationships
@@ -162,7 +160,8 @@ class TestPrimaryRelationshipToAnotherDomainsTable:
 
     def test_the_product_accepts_it(self, tmp_path):
         artifacts = _product(_hub(tmp_path, primary=_CROSS_PRIMARY))
-        assert not _report(artifacts).get("deferred_references")
+        relationships = artifacts["invoicing/Invoicing.SemanticModel/definition/relationships.tmdl"]
+        assert "dim_date" in relationships
 
     def test_a_stale_value_fails_at_product_level(self, tmp_path):
         hub = _hub(tmp_path, primary="fact_invoice.nope -> dim_date.full_date")
