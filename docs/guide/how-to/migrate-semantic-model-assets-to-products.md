@@ -1,8 +1,8 @@
-# Migrate semantic-model assets to products
+# Migrate semantic-model assets to data products
 
-**Skill:** `kairos-design-gold`
+**Skill:** `kairos-design-data-product`
 
-From this release a Gold product's semantic model is authored in its own file,
+From this release a data product's semantic model is authored in its own file,
 `model/products/<product>.ttl`, and no longer in the domains' Gold extensions (DD-266). A
 domain extension that still carries a measure, a date role or another semantic-model term
 fails `compile` and `emit-gold` with `gold.model-asset-in-domain-extension`. There is no
@@ -185,6 +185,6 @@ shared too.
 
 ## Related
 
-- [Design a Gold product](design-a-gold-product.md)
-- [Secure a Gold product](secure-a-gold-product.md)
+- [Design a data product](design-a-data-product.md)
+- [Secure a data product](secure-a-data-product.md)
 - [Upgrade the toolkit](upgrade-the-toolkit.md)

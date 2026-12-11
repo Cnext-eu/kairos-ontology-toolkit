@@ -45,7 +45,7 @@ begins (DD-149).
    context: the dimensions access depends on, AND or OR between them, the wildcard ("all"),
    what a user with no grant sees, the audiences (internal Viewers, portal users) and any
    per-report scope. Never capture who is entitled to what: that is dataplatform data.
-   `kairos-design-gold` turns the rules into a security policy (DD-263).
+   `kairos-design-data-product` turns the rules into a security policy (DD-263).
 
 Discovery artifacts are authored inputs, not execution authority. Source relations live under
 `integration/sources/`; canonical meaning lives in OWL; source-to-canonical execution lives only in

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""A conformed dimension can be shared across Gold products (#829, DD-228).
+"""A conformed dimension can be shared across data products (#829, DD-228).
 
 `parse_gold_products` failed closed when two products claimed one domain:
 
     domain 'party' is claimed by both 'invoicing' and 'crm'; a domain belongs to
-    exactly one Gold product
+    exactly one data product
 
 DD-222's reasoning for that rule was sound -- two products over one domain would emit its
 tables twice under two model names, with no way for a report author to tell which is
@@ -154,7 +154,7 @@ class TestConfig:
             parse_gold_products(_config("[]", _TWO_PRODUCTS_OVER_PARTY))
 
         message = str(excinfo.value)
-        assert "belongs to exactly one Gold product" in message
+        assert "belongs to exactly one data product" in message
         assert "gold.shared_domains" in message
 
     def test_declaring_no_shared_domains_at_all_is_unchanged(self):
@@ -163,7 +163,7 @@ class TestConfig:
         config = yaml.safe_load(f"gold:\n  products:\n{_TWO_PRODUCTS_OVER_PARTY}")
         with pytest.raises(GoldContractError) as excinfo:
             parse_gold_products(config)
-        assert "belongs to exactly one Gold product" in str(excinfo.value)
+        assert "belongs to exactly one data product" in str(excinfo.value)
 
     def test_a_shared_domain_nothing_references_yet_is_accepted(self):
         """Declaring the conformed dimension before adding the second product is the
@@ -212,7 +212,7 @@ class TestResolution:
         with pytest.raises(GoldContractError) as excinfo:
             resolve_gold_product(hub, "billing", hub_domains=("party", "billing"))
 
-        assert "is part of the Gold product 'invoicing'" in str(excinfo.value)
+        assert "is part of the data product 'invoicing'" in str(excinfo.value)
 
 
 class TestEmit:

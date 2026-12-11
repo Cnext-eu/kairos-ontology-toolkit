@@ -148,7 +148,7 @@ def with_product_model(
         raise GoldContractError(
             "gold.product-calendar-unknown",
             (
-                f"Gold product {product_name!r} authors rolePlayingDate on {', '.join(unknown)}, "
+                f"Data product {product_name!r} authors rolePlayingDate on {', '.join(unknown)}, "
                 "which no domain of the product declares as its calendarProfile"
             ),
             rule_id="DD-266-product-model",
@@ -209,7 +209,7 @@ def with_product_model(
 
 
 def security_folder(hub_root: str | Path) -> Path:
-    """``model/security/``: every Gold product's security policy (DD-263)."""
+    """``model/security/``: every data product's security policy (DD-263)."""
     return Path(hub_root) / "model" / "security"
 
 
@@ -256,7 +256,7 @@ def secure_product(
     if not isinstance(logical, DimensionalGoldSpec):
         raise GoldContractError(
             "security.unsupported-profile",
-            "row-level security is generated for dimensional Gold products only",
+            "row-level security is generated for dimensional data products only",
             rule_id="DD-263-security",
             resource_uri=policy.resource_uri,
         )
@@ -308,7 +308,7 @@ def plan_gold_from_compile_plans(
     compile_plans: "Sequence[CompilePlan]",
     product: GoldProductConfig,
 ) -> tuple[GoldProductLogicalSpec, GoldProductPhysicalSpec]:
-    """Build one Gold product from every participating domain's compile plan (#744).
+    """Build one data product from every participating domain's compile plan (#744).
 
     Silver compilation stays per domain -- each plan is built exactly as before -- and only
     Gold shaping spans them, which is what lets a fact in one domain join a conformed
@@ -318,7 +318,7 @@ def plan_gold_from_compile_plans(
     if not compile_plans:
         raise GoldContractError(
             "gold.product-without-domains",
-            f"Gold product {product.name!r} has no participating domain",
+            f"Data product {product.name!r} has no participating domain",
             rule_id="DD-222-gold-product-scope",
         )
     members = tuple(
@@ -363,7 +363,7 @@ def generate_gold_from_compile_plans(
     compile_plans: "Sequence[CompilePlan]",
     product: GoldProductConfig,
 ) -> dict[str, str]:
-    """Render one Gold product's artifacts from every participating domain (#744)."""
+    """Render one data product's artifacts from every participating domain (#744)."""
     logical, physical = plan_gold_from_compile_plans(compile_plans, product)
     return render_gold_product(logical, compile_plans, product, physical=physical)
 
@@ -552,7 +552,7 @@ def generate_gold_artifacts(
     contract_registry: Mapping[str, object] | None = None,
     hub_root: Path | None = None,
 ) -> dict[str, str]:
-    """Generate one registered Gold product from typed Silver and Gold plans.
+    """Generate one registered data product from typed Silver and Gold plans.
 
     ``hub_root`` locates the ``kairos.yaml`` that authors the per-environment
     Databricks connection required by a ``directQuery`` product (issue #283), and the

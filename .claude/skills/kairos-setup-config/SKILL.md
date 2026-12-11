@@ -33,8 +33,8 @@ Validate ontology inputs, then run `compile --check` before emission.
 ## Row-level security switch (`gold.security`, DD-263)
 
 Row-level security is optional. A hub enables it with `gold.security: required` in
-`kairos.yaml`, or by adding any `model/security/*.ttl`. From then on every Gold product must
-declare a security policy (authored with `kairos-design-gold`) or record why it needs none:
+`kairos.yaml`, or by adding any `model/security/*.ttl`. From then on every data product must
+declare a security policy (authored with `kairos-design-data-product`) or record why it needs none:
 `security: {required: false, reason: "..."}` on the product under `gold.products`. A domain
 standing alone is declared there as a product to carry a waiver. A missing declaration fails
 `compile --check` and `emit-gold` with `security.product-undeclared`. Ask who approved a waiver and put that in the reason; never

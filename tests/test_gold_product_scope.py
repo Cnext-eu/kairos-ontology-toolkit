@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Gold product scope spans ontology domains (issue #744, DD-222).
+"""Data product scope spans ontology domains (issue #744, DD-222).
 
-A Gold product was hard-wired to exactly one ontology domain. Product identity came from
+A data product was hard-wired to exactly one ontology domain. Product identity came from
 a single `CompilePlan`'s `ontology_name`, every emitted path was derived from it, and
 `_shape_relationships` dropped any foreign key whose target class lived in another
 domain -- silently, with no diagnostic, leaving a dead surrogate-key column on the fact.

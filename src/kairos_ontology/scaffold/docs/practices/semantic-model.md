@@ -190,7 +190,7 @@ A fact that joins dimension history (as of an event, invoice or effective date) 
 
 ### `semantic-model.parameter-belongs-to-the-product`
 
-A report parameter or authored calculation group is named for the Gold product it belongs to, not for the one report that asked for it.
+A report parameter or authored calculation group is named for the data product it belongs to, not for the one report that asked for it.
 
 - **Why:** A kairos-ext:Parameter or kairos-ext:CalculationGroup is a table of the semantic model, so every report on the product sees it in its field list (#1113, DD-262). One named for a single report ("Sales page breakdown") confuses every other author, and a second report needing the same switch authors a near-duplicate instead of reusing it. Name it for what it switches ("Breakdown", "Date Basis").
 - **Enforcement:** advisory (design guidance)

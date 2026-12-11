@@ -30,12 +30,13 @@ kairos.yaml
 ../ontology-hub-publish/
 ```
 
-- Row-level security is authored per Gold product in `model/security/<product>.ttl` through
-  `kairos-design-gold`, never as a role in the Power BI service or in a domain file; how-to:
-  `docs/toolkit/how-to/secure-a-gold-product.md`. An upgrade does not create it.
-- A Gold product's semantic model (measures, date roles, hidden columns, relationship
+- Row-level security is authored per data product in `model/security/<product>.ttl` through
+  `kairos-design-data-product`, never as a role in the Power BI service or in a domain file;
+  how-to:
+  `docs/toolkit/how-to/secure-a-data-product.md`. An upgrade does not create it.
+- A data product's semantic model (measures, date roles, hidden columns, relationship
   choices, perspectives, parameters, calculation groups, practice exceptions, selection)
-  is authored in `model/products/<product>.ttl` through `kairos-design-gold`, never in a
+  is authored in `model/products/<product>.ttl` through `kairos-design-data-product`, never in a
   domain's Gold extension; how-to:
   `docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md`.
 
@@ -103,7 +104,8 @@ copy; Copilot resolves the same tree.
 | Author source-to-canonical EntityBinding YAML | `kairos-design-mapping` |
 | Business validation / sign-off document for a domain's model | `kairos-design-business-validation` |
 | Create a complex contracted dbt model | `kairos-develop-dbt-transformation` |
-| Design Gold/Power BI products | `kairos-design-gold` |
+| Design a domain's Gold tables (facts, dimensions, calendar) | `kairos-design-gold` |
+| Design a data product (Power BI semantic model, measures, row-level security) | `kairos-design-data-product` |
 | Validate ontology and compile diagnostics | `kairos-execute-validate` |
 | Compile or generate artifacts | `kairos-execute-project` |
 | Review bindings and compiler explanation | `kairos-execute-report` |

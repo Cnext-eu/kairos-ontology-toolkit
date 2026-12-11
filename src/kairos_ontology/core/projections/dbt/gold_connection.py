@@ -426,7 +426,7 @@ def load_gold_direct_lake_connection(
 
 
 # --------------------------------------------------------------------------------------
-# Gold product scope (issue #744)
+# Data product scope (issue #744)
 # --------------------------------------------------------------------------------------
 
 #: Governance rule for product scope.
@@ -445,7 +445,7 @@ _PRODUCT_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 class GoldProductConfig:
     """One analytical product and the ontology domains it is built from.
 
-    A Gold product follows a business process, not a modelling boundary: facts from one
+    A data product follows a business process, not a modelling boundary: facts from one
     domain joined to conformed dimensions from several others. Domains stay the unit of
     ontology design and of Silver compilation; the product is the unit of *delivery*.
     """
@@ -548,7 +548,7 @@ def parse_gold_products(config: object) -> tuple[GoldProductConfig, ...]:
                 # author would have no way to tell which copy is authoritative.
                 raise _product_invalid(
                     f"domain {domain!r} is claimed by both {owner!r} and {name!r}; "
-                    "a domain belongs to exactly one Gold product "
+                    "a domain belongs to exactly one data product "
                     f"(declare it under {_SHARED_DOMAINS_CONFIG_PATH} if it is a "
                     "conformed dimension both products read)"
                 )
@@ -671,7 +671,7 @@ def _shared_domains_invalid(detail: str) -> GoldContractError:
 
 
 def load_gold_products(hub_root: Path | None) -> tuple[GoldProductConfig, ...]:
-    """Load the hub's declared Gold products, or ``()`` when none are declared."""
+    """Load the hub's declared data products, or ``()`` when none are declared."""
     if hub_root is None:
         return ()
     config_path = Path(hub_root) / "kairos.yaml"
@@ -690,7 +690,7 @@ def load_gold_products(hub_root: Path | None) -> tuple[GoldProductConfig, ...]:
 def all_gold_products(
     hub_root: Path | None, gold_domains: tuple[str, ...]
 ) -> tuple[GoldProductConfig, ...]:
-    """Every Gold product of the hub: the declared ones, then each Gold domain no declared
+    """Every data product of the hub: the declared ones, then each Gold domain no declared
     product claims, standing alone under its own name."""
     declared = load_gold_products(hub_root)
     claimed = {domain for product in declared for domain in product.domains}
@@ -726,7 +726,7 @@ def resolve_gold_product(
             raise GoldContractError(
                 "gold.product-shadows-domain",
                 (
-                    f"Gold product {product.name!r} is named after the hub domain "
+                    f"Data product {product.name!r} is named after the hub domain "
                     f"{product.name!r}, which it does not include. Rename the product: "
                     "a product name it shares with an unrelated domain would hide that "
                     "domain's own Gold output and overwrite its emitted tree"
@@ -755,7 +755,7 @@ def resolve_gold_product(
         raise GoldContractError(
             "gold.domain-belongs-to-product",
             (
-                f"domain {requested!r} is part of the Gold product {owner.name!r}; "
+                f"domain {requested!r} is part of the data product {owner.name!r}; "
                 f"emit the product instead: `emit-gold {owner.name}` "
                 f"(domains: {', '.join(owner.domains)})"
             ),
@@ -767,7 +767,7 @@ def resolve_gold_product(
     raise GoldContractError(
         "gold.unknown-product",
         (
-            f"{requested!r} is neither a declared Gold product nor a domain in this hub. "
+            f"{requested!r} is neither a declared data product nor a domain in this hub. "
             f"Known: {', '.join(known) if known else '(none)'}"
         ),
         rule_id=GOLD_PRODUCT_RULE_ID,

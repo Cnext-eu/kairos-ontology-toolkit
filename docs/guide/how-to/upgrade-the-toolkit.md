@@ -60,7 +60,7 @@ fails `update --check` until it is refreshed or declared.
 feature you have not used yet. A new optional feature names, in its how-to, the file it reads
 and where it goes, and `kairos-ontology next` starts observing it once the file exists. For
 example, row-level security (DD-263) reads `model/security/<product>.ttl`; see
-[Secure a Gold product](secure-a-gold-product.md#where-it-lives-in-a-hub-after-kairos-ontology-update---upgrade).
+[Secure a data product](secure-a-data-product.md#where-it-lives-in-a-hub-after-kairos-ontology-update---upgrade).
 
 ## What the toolkit owns, and what stays yours
 

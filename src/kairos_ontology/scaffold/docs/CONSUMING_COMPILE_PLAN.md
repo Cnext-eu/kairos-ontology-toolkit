@@ -29,7 +29,7 @@ Gold semantic-model and MDM profile generation consume the same plan as Silver/d
 toolchains validate TMDL/DAX, relationships, security, physical deployment, and runtime MDM
 integration separately. Consumer configuration cannot alter canonical binding semantics.
 
-A `databricks` Gold product is emitted as a `directQuery` semantic model, so it also emits
+A `databricks` data product is emitted as a `directQuery` semantic model, so it also emits
 `parameter.yml` at the root of the Gold artifact set. Keep it at the root of the directory
 fabric-cicd is pointed at (`FabricWorkspace(repository_directory=...)`): its `find_replace`
 entries rewrite the emitted warehouse hostname and HTTP path for the deployed
@@ -40,7 +40,7 @@ unresolved connection is not a publishable artifact.
 ## Provenance
 
 Every emit writes `metadata/<domain>.provenance.json` beside the models, and
-`metadata/<domain>-gold.provenance.json` for a Gold product (DD-218). It records the
+`metadata/<domain>-gold.provenance.json` for a data product (DD-218). It records the
 schema id `kairos.eu/compile-provenance/v1`, the domain, `apiVersion`, namespace, adapter,
 toolkit version, the compile provenance hash, and one `{name, sha256}` entry for every
 authored input that went into the build -- ontology closure, bindings, contracts,

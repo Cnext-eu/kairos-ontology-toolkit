@@ -78,7 +78,7 @@ relationships:
 | DDD context diagram (`project --target ddd`) | OWL | same derivation as the class diagram | same derivation as the class diagram |
 | Contract ERD (`compile --emit`, `project --target contract-erd`) | OWL, because a contract declares no relationship cardinality | `\|\|` when OWL requires the property, else `\|o` | `o\|` when OWL bounds the inverse to one, else `o{` |
 | Silver domain and master ERD (`compile --emit`) | The binding, through Silver | `\|\|` when the foreign key is NOT NULL (`missingParent: error`), else `\|o` | `o\|` for `cardinality: one-to-one`, else `o{` |
-| Gold ERD and Power BI relationships (`emit-gold`) | The Gold product | `\|\|` when the fact's key column is NOT NULL, else `\|o` | the relationship's own cardinality |
+| Gold ERD and Power BI relationships (`emit-gold`) | The data product | `\|\|` when the fact's key column is NOT NULL, else `\|o` | the relationship's own cardinality |
 | dbt `not_null` test on the foreign key | The binding | `missingParent: error` | — |
 
 When the class diagram and the Silver ERD draw the same relationship differently, the

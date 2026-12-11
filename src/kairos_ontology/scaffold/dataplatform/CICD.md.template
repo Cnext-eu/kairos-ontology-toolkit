@@ -251,7 +251,7 @@ field-list tooltip. Do not reintroduce a sanitizer.
 
 ### Grant tables (row-level security)
 
-When the hub's Gold product has a security policy, the semantic model reads its grant tables
+When the hub's data product has a security policy, the semantic model reads its grant tables
 directly from the warehouse; dbt does not build them. This repository loads them.
 
 - **Where:** in the same Fabric item as Gold (the Warehouse the model's Direct Lake expression

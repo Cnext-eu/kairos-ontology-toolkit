@@ -1,4 +1,4 @@
-# The semantic model of one Gold product (DD-266)
+# The semantic model of one data product (DD-266)
 #
 # Optional. Save as model/products/<product>.ttl, for a product declared in kairos.yaml
 # (gold.products), or as model/products/<domain>.ttl for a domain standing alone as its own
@@ -21,7 +21,7 @@
 # date roles.
 #
 # Row-level security is not authored here: model/security/<product>.ttl (DD-263).
-# Guides: docs/toolkit/how-to/design-a-gold-product.md and
+# Guides: docs/toolkit/how-to/design-a-data-product.md and
 #         docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md
 
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .

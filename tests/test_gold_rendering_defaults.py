@@ -63,7 +63,7 @@ def _plan(tmp_path: Path, *, extra: str = ""):
 
 
 def _emit(tmp_path: Path, *, extra: str = "") -> str:
-    """Return the concatenated TMDL of the `party` Gold product."""
+    """Return the concatenated TMDL of the `party` data product."""
     artifacts = generate_gold_from_compile_plan(_plan(tmp_path, extra=extra))
     return "\n".join(content for name, content in artifacts.items() if name.endswith(".tmdl"))
 

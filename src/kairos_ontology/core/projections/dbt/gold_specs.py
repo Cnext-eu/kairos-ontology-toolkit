@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Immutable Gold product specifications and physical plans (DD-112/DD-113)."""
+"""Immutable data product specifications and physical plans (DD-112/DD-113)."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from .policy_specs import (
 
 
 class GoldContractError(ValueError):
-    """An authored Gold product cannot be bound to actual Silver materialization.
+    """An authored data product cannot be bound to actual Silver materialization.
 
     ``findings`` holds every error a check collected before raising (DD-263: a product's
     security findings are reported together, not one per run). For a single error it is
@@ -309,7 +309,7 @@ class GoldCalendarSpec:
 
 @dataclass(frozen=True, slots=True)
 class GoldSecuritySpec:
-    """A security policy resolved against one shaped Gold product (DD-263, DD-265)."""
+    """A security policy resolved against one shaped data product (DD-263, DD-265)."""
 
     resource_uri: str
     identity_expression: str

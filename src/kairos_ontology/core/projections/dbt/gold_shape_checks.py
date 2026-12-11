@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Model-shape checks over a shaped Gold product (DD-240, issue #996).
+"""Model-shape checks over a shaped data product (DD-240, issue #996).
 
 The BPA checks in ``gold_bpa_checks`` judge objects one at a time. These judge how the
 tables fit together, against a Kimball dimensional design: facts reference dimensions

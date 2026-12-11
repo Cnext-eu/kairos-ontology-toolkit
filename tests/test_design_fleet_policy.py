@@ -21,6 +21,7 @@ DESIGN_SKILLS = [
     "kairos-design-mapping",
     "kairos-design-silver",
     "kairos-design-gold",
+    "kairos-design-data-product",
     "kairos-design-mdm",
     "kairos-develop-dbt-transformation",
     "kairos-design-architecture",

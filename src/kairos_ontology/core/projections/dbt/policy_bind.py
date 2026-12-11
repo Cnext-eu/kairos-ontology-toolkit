@@ -360,7 +360,7 @@ def _data_quality_rules(
 
 
 def load_product_security(folder: Path) -> ProductSecurity:
-    """Every Gold product's security policy, from ``model/security/*.ttl`` (DD-263).
+    """Every data product's security policy, from ``model/security/*.ttl`` (DD-263).
 
     The files are read as one graph, so a policy can link a ``GrantTable`` declared
     in another file. Every policy is normalized, so each authoring error is reported, not

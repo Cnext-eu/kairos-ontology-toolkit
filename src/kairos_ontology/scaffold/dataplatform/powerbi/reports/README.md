@@ -32,7 +32,7 @@ powerbi/reports/
    reports:
      - folder: Finance.JobProfitability.Report
        model: Finance                 # the semantic model's display name in Fabric
-       product: finance               # optional: the hub's Gold product
+       product: finance               # optional: the hub's data product
        insights: [ins-001, ins-004]   # optional: the confirmed insights it answers
    ```
 

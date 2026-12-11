@@ -60,7 +60,7 @@ adapter: {adapter}
 #         workspace_id: <prod workspace GUID>
 #         item_id: <prod Warehouse GUID>
 
-# Gold products (issue #744). Optional. An analytical product follows a business
+# Data products (issue #744). Optional. An analytical product follows a business
 # process, not a modelling boundary: a fact from one domain joined to conformed
 # dimensions from several others. Declare one here and `emit-gold <product>`
 # compiles every listed domain and shapes them into ONE semantic model, so a
@@ -108,7 +108,7 @@ adapter: {adapter}
 # needs none: `security: {required: false, reason: "..."}` on the product here. Declare a
 # domain standing alone as a product to waive it. Otherwise compile and emit-gold fail
 # with security.product-undeclared. `security: {required: true}` asks it of one product.
-# Guide: docs/toolkit/how-to/secure-a-gold-product.md
+# Guide: docs/toolkit/how-to/secure-a-data-product.md
 # gold:
 #   security: required
 #   products:

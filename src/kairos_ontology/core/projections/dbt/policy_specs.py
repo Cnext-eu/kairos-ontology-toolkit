@@ -876,7 +876,7 @@ class MeasureFact:
 
 
 class ParameterKind(str, Enum):
-    """The three report-parameter shapes a Gold product can author (#1113, DD-262)."""
+    """The three report-parameter shapes a data product can author (#1113, DD-262)."""
 
     #: The viewer picks which column or measure a visual shows.
     FIELD = "field"
@@ -995,7 +995,7 @@ class SecurityFact:
     negative_tests: AuthoredValuesFact | None = None
     test_evidence: AuthoredValuesFact | None = None
     fail_closed: AuthoredValuesFact | None = None
-    #: ``kairos-ext:securesProduct``: the Gold product the policy secures.
+    #: ``kairos-ext:securesProduct``: the data product the policy secures.
     products: AuthoredValuesFact | None = None
     #: The ``model/security/`` file that declares the policy, for diagnostics.
     source_path: str = ""
@@ -1065,7 +1065,7 @@ class GoldProductFact:
 
 @dataclass(frozen=True, slots=True)
 class ProductModelFact:
-    """One Gold product's semantic-model assets, as ``model/products/<product>.ttl`` authors
+    """One data product's semantic-model assets, as ``model/products/<product>.ttl`` authors
     them (DD-266). Graph-free; normalized by ``normalize_product_model``."""
 
     product_name: str
@@ -1083,7 +1083,7 @@ class ProductModelFact:
 
 @dataclass(frozen=True, slots=True)
 class ProductModelSpec:
-    """A Gold product's normalized semantic-model assets (DD-266).
+    """A data product's normalized semantic-model assets (DD-266).
 
     ``gold`` carries only model assets: no profile, schema, tables or calendar.
     ``calendar_roles`` pairs a calendar profile IRI with the role-playing dates the product
@@ -1287,7 +1287,7 @@ class GrantTableSpec:
 
 @dataclass(frozen=True, slots=True)
 class SecurityPolicySpec:
-    """A normalized policy for one Gold product: row filters from grant tables (DD-265)."""
+    """A normalized policy for one data product: row filters from grant tables (DD-265)."""
 
     resource_uri: str
     product: str

@@ -1,6 +1,6 @@
 # `semantic-model-hub`: the semantic-model baseline (Refs #1211)
 
-The hub that pins what every Gold product's semantic model contains. Its emitted output is
+The hub that pins what every data product's semantic model contains. Its emitted output is
 committed under `expected/`, and `tests/test_semantic_model_baseline.py` fails when an emit
 differs from it. It exists for #1211 (DD-266), which moved semantic-model assets from the domain Gold
 extension (`model/extensions/<domain>-gold-ext.ttl`) to a file per product

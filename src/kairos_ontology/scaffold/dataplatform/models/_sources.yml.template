@@ -18,7 +18,7 @@
 # the binding take effect today, and `validate-source-bindings` is what proves it is
 # present and correct. It now fails when a source shadows a package source without one.
 #
-# Row-level security (DD-263, DD-265): a hub Gold product with grant tables also declares a
+# Row-level security (DD-263, DD-265): a hub data product with grant tables also declares a
 # `<product>_grants` source (models/gold/security/_<product>_grants__sources.yml in the hub
 # package). Bind it here like a bronze source, with `overrides:` and the schema that holds
 # the grant tables, which is the same in every environment.

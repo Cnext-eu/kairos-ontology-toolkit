@@ -8,7 +8,7 @@
 
 <https://kairos.cnext.eu/ext/shapes> a owl:Ontology ;
     rdfs:label "Kairos Medallion Extension SHACL Shapes"@en ;
-    rdfs:comment "Fail-closed identity, lineage, conformance, incremental, temporal, quality, Gold product, measure, calendar and security constraints."@en ;
+    rdfs:comment "Fail-closed identity, lineage, conformance, incremental, temporal, quality, data product, measure, calendar and security constraints."@en ;
     owl:imports <https://kairos.cnext.eu/ext> ;
     owl:versionInfo "2.0.0" .
 
@@ -709,7 +709,7 @@ kairos-ext:CalendarProfileShape a sh:NodeShape ;
         """ ;
     ] .
 
-# DD-263, DD-265: a policy in model/security/ secures one Gold product and generates its
+# DD-263, DD-265: a policy in model/security/ secures one data product and generates its
 # row filters from grant tables. Role, test labels, evidence and failClosed are optional.
 # The retired terms (the DD-113 placeholder terms, the domain links and the DD-263
 # entitlement-table terms) are refused by the normalizer.

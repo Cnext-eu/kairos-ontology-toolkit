@@ -39,7 +39,7 @@ deployment configuration, and runtime tests.
    surfaces only as an opaque SQL error on the first real run — the hub's emitted SQL is
    written for the hub's adapter, not this project's.
 4. Bind physical databases, schemas, and source relations in the downstream dbt project.
-   If the hub's Gold product has row-level security with grant tables (DD-263, DD-265), bind
+   If the hub's data product has row-level security with grant tables (DD-263, DD-265), bind
    its `<product>_grants` source to the schema that holds them, the same name in every
    environment and in the Gold Warehouse (or behind a shortcut there); `CICD.md` "Grant
    tables" says who loads them and how to test. Never author grant rows from the hub.

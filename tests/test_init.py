@@ -1326,8 +1326,8 @@ def test_update_installs_the_files_a_skill_links_to(tmp_path):
         result = runner.invoke(cli, ["update"])
         assert result.exit_code == 0, result.output
 
-        gold = Path(td) / ".claude/skills/kairos-design-gold"
-        inspiration = gold / "report-design-inspiration.md"
+        product = Path(td) / ".claude/skills/kairos-design-data-product"
+        inspiration = product / "report-design-inspiration.md"
         assert inspiration.is_file()
         assert _get_managed_version(inspiration.read_text(encoding="utf-8")) == ver
         for rel_path, scaffold_src in _managed_skill_assets().items():
@@ -1351,8 +1351,66 @@ def test_update_check_reports_a_missing_skill_sibling(tmp_path):
         result = runner.invoke(cli, ["update", "--check"])
 
     assert result.exit_code == 1, result.output
-    assert ".claude/skills/kairos-design-gold/report-design-inspiration.md" in result.output
+    assert (
+        ".claude/skills/kairos-design-data-product/report-design-inspiration.md"
+        in result.output
+    )
     assert ".claude/skills/kairos-design-mapping/exemplar-binding.yaml" in result.output
+
+
+_RENAMED_FOR_DATA_PRODUCTS = {
+    # old managed path -> where its content lives now
+    "docs/toolkit/how-to/design-a-gold-product.md": "docs/toolkit/how-to/design-a-data-product.md",
+    "docs/toolkit/how-to/secure-a-gold-product.md": "docs/toolkit/how-to/secure-a-data-product.md",
+    ".claude/skills/kairos-design-gold/report-design-inspiration.md": (
+        ".claude/skills/kairos-design-data-product/report-design-inspiration.md"
+    ),
+    ".claude/skills/kairos-design-gold/row-level-security.md": (
+        ".claude/skills/kairos-design-data-product/row-level-security.md"
+    ),
+}
+
+
+def test_update_retires_the_files_renamed_for_data_products(tmp_path):
+    """The Gold skill split moved two how-tos and two skill siblings; `update` must not
+    leave the old managed copies behind beside the new ones."""
+    from kairos_ontology import __version__ as ver
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path) as td:
+        _stage_hub_with_skill_md_only(td, ver, siblings=True)
+        for old in _RENAMED_FOR_DATA_PRODUCTS:
+            path = Path(td) / old
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                "<!-- kairos-ontology-toolkit:managed v5.36.0 -->\n# old\n", encoding="utf-8"
+            )
+
+        check = runner.invoke(cli, ["update", "--check"])
+        assert check.exit_code == 1, check.output
+        result = runner.invoke(cli, ["update"])
+        assert result.exit_code == 0, result.output
+
+        for old, new in _RENAMED_FOR_DATA_PRODUCTS.items():
+            assert not (Path(td) / old).exists(), old
+            assert (Path(td) / new).is_file(), new
+        assert (Path(td) / ".claude/skills/kairos-design-data-product/SKILL.md").is_file()
+
+
+def test_update_keeps_an_unmanaged_file_at_a_retired_path(tmp_path):
+    """A hub's own file that happens to sit at a retired path carries no managed marker."""
+    from kairos_ontology import __version__ as ver
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path) as td:
+        _stage_hub_with_skill_md_only(td, ver, siblings=True)
+        own = Path(td) / "docs/toolkit/how-to/secure-a-gold-product.md"
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.write_text("# Our own notes\n", encoding="utf-8")
+
+        result = runner.invoke(cli, ["update"])
+        assert result.exit_code == 0, result.output
+        assert own.read_text(encoding="utf-8") == "# Our own notes\n"
 
 
 def test_update_restores_an_edited_skill_asset_and_ignores_line_endings(tmp_path):

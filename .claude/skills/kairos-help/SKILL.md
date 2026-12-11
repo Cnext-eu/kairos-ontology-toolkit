@@ -46,7 +46,8 @@ keeps all downstream systems consistent with it, automatically.
 | `fit-report` | Inspect property coverage before mapping | "Show me which Invoice properties my data already populates." |
 | `inverse-scan` | Find candidate source tables for a class | "Which source tables have columns matching Invoice properties?" |
 | `kairos-develop-dbt-transformation` | Complex contracted dbt SQL | "Write a dbt model to dedupe invoice line items." |
-| `kairos-design-gold` | Design Gold/BI products | "Create a Gold model for monthly invoice summaries." |
+| `kairos-design-gold` | Design a domain's Gold tables (facts, dimensions, calendar) | "Add an invoice fact to the billing domain's Gold tables." |
+| `kairos-design-data-product` | Design a data product: a Power BI semantic model, its measures and row-level security | "Create a data product for monthly invoice summaries." |
 | `kairos-design-mdm` | Author MDM policy — *MDM is not live; not installed in a hub* | "Define survivorship rules for duplicate customers." |
 | `kairos-execute-validate` | Validate syntax/SHACL/bindings | "Check my ontology and bindings for errors." |
 | `kairos-execute-project` | Compile check/explain/emit | "Compile the billing domain and show diagnostics." |
@@ -79,10 +80,10 @@ immutable CompilePlan and deterministic downstream artifacts.
   material ontology choices
 - `model/extensions/<domain>-gold-ext.ttl`: a domain's Gold data (tables, calendar);
   optional
-  `model/products/<product>.ttl`: a Gold product's semantic model (measures, date roles,
+  `model/products/<product>.ttl`: a data product's semantic model (measures, date roles,
   relationship choices; DD-266)
   `model/security/<product>.ttl`: a product's row-level security policy
-  (`docs/toolkit/how-to/secure-a-gold-product.md`)
+  (`docs/toolkit/how-to/secure-a-data-product.md`)
 - `kairos.yaml`: namespace, catalog, adapters, and selected roots
 - `../ontology-hub-publish/`: derived artifacts only (sibling of the hub)
 - Promotion (dataplatform): `promote.yml` carries one commit through dev -> uat -> prod;
@@ -119,7 +120,7 @@ Use `kairos-design-source`, `kairos-design-domain`, and `kairos-design-mapping` 
 ubiquitous language and the class ledger — `project --target ddd` writes the context diagrams,
 `ubiquitous-language.ttl` and `concept-guide.md` under `ontology-hub-publish/architecture/ddd/`);
 `kairos-design-business-validation` for the per-domain sign-off document (`business-doc`);
-`kairos-develop-dbt-transformation` for ordinary contracted dbt models; `kairos-design-gold` and
+`kairos-develop-dbt-transformation` for ordinary contracted dbt models; `kairos-design-gold`, `kairos-design-data-product` and
 `kairos-design-mdm` (toolkit repository only, while MDM is not live) for optional consumers; `kairos-execute-validate` for validation; and
 `kairos-toolkit-ops` for managed files, versions, and reference models. Use
 `kairos-ontology decision new` for material ontology-decision rationale; `validate` lints an

@@ -28,7 +28,7 @@ _TARGET = "dim_client.city"
 
 
 def _with_exclusions(tmp_path: Path, *values: str):
-    """Regenerate the client Gold product with `goldExcludeColumn` values authored."""
+    """Regenerate the client data product with `goldExcludeColumn` values authored."""
     lines = "".join(f'    kairos-ext:goldExcludeColumn "{value}" ;\n' for value in values)
     text = harness._gold_text("client").replace(
         '    kairos-ext:goldSchema "gold" ;\n',

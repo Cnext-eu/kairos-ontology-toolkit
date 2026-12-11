@@ -1626,6 +1626,13 @@ _V5_OUTPUT_DIRECTORIES = (
 # remove these files, then prune only directories that are empty; user content
 # in any retired directory is therefore preserved.
 _RETIRED_MANAGED_SCAFFOLD_FILES = {
+    # Moved when the Gold skill was split into domain Gold tables and data products: the
+    # how-tos were renamed and the semantic-model siblings moved to kairos-design-data-product.
+    # Each carries the managed marker, which is what `update` matches on.
+    "docs/toolkit/how-to/design-a-gold-product.md": (),
+    "docs/toolkit/how-to/secure-a-gold-product.md": (),
+    ".claude/skills/kairos-design-gold/report-design-inspiration.md": (),
+    ".claude/skills/kairos-design-gold/row-level-security.md": (),
     "ontology-hub/update-referencemodels.ps1": (
         "61b4f1c8584365c1b1805afa8eeb7ef958f5ae7a222fa1a07432cc85b499b25e",
     ),
@@ -1897,7 +1904,7 @@ def _managed_scaffold_map() -> dict[str, Path]:
 def _skill_documents(skill_dir: Path) -> dict[str, Path]:
     """The stamped Markdown files of one scaffold skill: ``SKILL.md`` and its siblings.
 
-    A sibling a skill links to -- ``kairos-design-gold/report-design-inspiration.md`` --
+    A sibling a skill links to -- ``kairos-design-data-product/report-design-inspiration.md`` --
     used to reach a hub only through ``init``, which copies the whole folder; ``update``
     refreshed ``SKILL.md`` alone, so an older hub got the link without the file (#1102).
     """

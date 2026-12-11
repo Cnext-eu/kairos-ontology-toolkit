@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Secure by design: an enabled hub's every Gold product declares its security (DD-263).
+"""Secure by design: an enabled hub's every data product declares its security (DD-263).
 
 The module is enabled by any ``model/security/*.ttl``, or by ``gold.security: required``
 in ``kairos.yaml``. Then a product either has a security policy in ``model/security/``
@@ -32,7 +32,7 @@ def check_security_declared(
         _fail(
             "security.conflicting-declaration",
             (
-                f"Gold product {product_name!r} has a security policy "
+                f"Data product {product_name!r} has a security policy "
                 f"({security.source_path or security.resource_uri}) and kairos.yaml says it "
                 "needs none; remove one"
             ),
@@ -42,7 +42,7 @@ def check_security_declared(
     _fail(
         "security.product-undeclared",
         (
-            f"this hub enables row-level security, and Gold product {product_name!r} declares "
+            f"this hub enables row-level security, and data product {product_name!r} declares "
             "no security policy. Add one in model/security/ "
             f'(kairos-ext:securesProduct "{product_name}"), or record why every user may '
             "see all of its rows: security: {required: false, reason: ...} on the product "

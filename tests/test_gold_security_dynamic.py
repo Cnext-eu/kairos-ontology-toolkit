@@ -762,7 +762,7 @@ def test_case_collision_macro_ships_in_every_emit(tmp_path: Path, monkeypatch):
     assert "having count(distinct" in text
 
 
-# --- #1178 review 1: security is scoped to the Gold product, not the domain ------------
+# --- #1178 review 1: security is scoped to the data product, not the domain ------------
 
 
 def _two_products(tmp_path: Path) -> Path:

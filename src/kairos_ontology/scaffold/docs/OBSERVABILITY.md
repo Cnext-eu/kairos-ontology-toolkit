@@ -45,7 +45,7 @@ Findings the console prints as plain lines are logged too, under these codes:
 | `gold.unresolved-relationship` | warning | a relationship with no target table in the product |
 | `gold.unresolved-bridge` | warning | a bridge endpoint outside the product |
 | `gold.insight-unanswerable` | warning | a confirmed insight the product cannot answer |
-| `compile.gold-note` | warning | a Gold product `compile --check` could not shape-check |
+| `compile.gold-note` | warning | a data product `compile --check` could not shape-check |
 | `compile.deferred-bridge` | warning | a bridge endpoint outside a single-domain compile |
 | `compile.deferred-reference` | info | a Gold reference to another domain's table |
 | `compile.stale-dependent` | warning | another domain's committed output is stale after a partial emit |

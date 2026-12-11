@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Compile-time BPA checks over a shaped Gold product (DD-238, issue #980).
+"""Compile-time BPA checks over a shaped data product (DD-238, issue #980).
 
 The only semantic gate on the model used to be ``gold_assert``, which runs at render
 time, in ``emit-gold`` and ``package-powerbi-release``. ``compile --check`` shapes Gold

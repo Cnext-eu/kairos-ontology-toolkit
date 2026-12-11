@@ -1,4 +1,4 @@
-# `v5-product-hub` — a Gold product that spans two domains
+# `v5-product-hub` — a data product that spans two domains
 
 The fixture behind issue #744. Two domains, one analytical product:
 
