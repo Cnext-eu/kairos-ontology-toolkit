@@ -1,0 +1,15 @@
+version: 2
+exposures:
+- name: party_gold_powerbi_report
+  label: Party (Power BI)
+  type: dashboard
+  maturity: medium
+  url: https://app.powerbi.com/groups/me/reports/066b8b59-a880-2926-7e03-86824ae0b0a4
+  description: Power BI dimensional-powerbi-v1/1.0 report for the party Gold domain,
+    built from 2 Gold model(s) on the fabric-warehouse adapter.
+  depends_on:
+  - ref('dim_country')
+  - ref('dim_customer')
+  owner:
+    name: party Gold owner
+    email: party-gold-owner@example.invalid

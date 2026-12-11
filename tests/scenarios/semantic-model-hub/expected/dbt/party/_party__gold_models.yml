@@ -1,0 +1,90 @@
+version: 2
+models:
+- name: dim_country
+  description: dimension product table sourced from country@1.0.0
+  meta:
+    gold_profile: dimensional-powerbi-v1
+    gold_profile_version: '1.0'
+    table_role: dimension
+    source_model: country
+    source_version: 1.0.0
+  columns:
+  - name: country_sk
+    description: Physical surrogate join key; not business identity
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+    - unique
+  - name: code
+    description: ISO code of the country.
+    data_type: VARCHAR(2)
+    tests: []
+  - name: country_name
+    description: English name of the country.
+    data_type: VARCHAR(100)
+    tests: []
+  - name: _source_identity_ref
+    description: Prepared source-identity policy reference
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _loaded_at
+    description: DD-108 loaded-at lineage timestamp
+    data_type: DATETIME2(6)
+    tests:
+    - not_null
+- name: dim_customer
+  description: dimension product table sourced from customer@1.0.0
+  meta:
+    gold_profile: dimensional-powerbi-v1
+    gold_profile_version: '1.0'
+    table_role: dimension
+    source_model: customer
+    source_version: 1.0.0
+  columns:
+  - name: customer_sk
+    description: Physical surrogate join key; not business identity
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+    - unique
+  - name: customer_id
+    description: Business key of the customer.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: customer_name
+    description: Registered name of the customer.
+    data_type: VARCHAR(8000)
+    tests: []
+  - name: country_code
+    description: ISO code of the customer's country of residence.
+    data_type: VARCHAR(2)
+    tests: []
+  - name: head_office_country_code
+    description: ISO code of the country of the customer's head office.
+    data_type: VARCHAR(2)
+    tests: []
+  - name: signed_up_on
+    description: Calendar date the customer signed up on.
+    data_type: DATE
+    tests: []
+  - name: country_country_sk
+    description: Surrogate reference to Country
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: head_office_country_country_sk
+    description: Surrogate reference to Country
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _source_identity_ref
+    description: Prepared source-identity policy reference
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _loaded_at
+    description: DD-108 loaded-at lineage timestamp
+    data_type: DATETIME2(6)
+    tests:
+    - not_null

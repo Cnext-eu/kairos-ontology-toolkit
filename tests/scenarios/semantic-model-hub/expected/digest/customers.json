@@ -1,0 +1,163 @@
+{
+  "calculation_groups": {},
+  "model_tables": [
+    "dim_country",
+    "dim_customer"
+  ],
+  "parameters": {},
+  "perspectives": {
+    "Customers": {
+      "dim_country": {
+        "columns": [
+          "country_sk",
+          "code",
+          "country_name",
+          "_source_identity_ref",
+          "_loaded_at"
+        ],
+        "measures": []
+      },
+      "dim_customer": {
+        "columns": [
+          "customer_sk",
+          "customer_id",
+          "customer_name",
+          "country_code",
+          "head_office_country_code",
+          "signed_up_on",
+          "country_country_sk",
+          "head_office_country_country_sk",
+          "_source_identity_ref",
+          "_loaded_at"
+        ],
+        "measures": [
+          "Customer Count"
+        ]
+      }
+    }
+  },
+  "relationships": [
+    {
+      "active": true,
+      "cross_filter": "bothDirections",
+      "from": "dim_customer.country_country_sk",
+      "from_cardinality": "many",
+      "to": "dim_country.country_sk",
+      "to_cardinality": "one"
+    }
+  ],
+  "roles": [],
+  "tables": {
+    "dim_country": {
+      "columns": {
+        "_loaded_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "_source_identity_ref": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "country_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "country_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": true
+        }
+      },
+      "hidden": false,
+      "measures": {}
+    },
+    "dim_customer": {
+      "columns": {
+        "_loaded_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "_source_identity_ref": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "country_code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "country_country_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "customer_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "customer_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "customer_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": true
+        },
+        "head_office_country_code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "head_office_country_country_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "signed_up_on": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {
+        "Customer Count": {
+          "description": "Number of distinct customers in the filter context.",
+          "expression": "DISTINCTCOUNT(dim_customer[customer_id])\ndataType: int64",
+          "folder": "Customers",
+          "format": "#,##0",
+          "hidden": false,
+          "lifecycle": "approved"
+        }
+      }
+    }
+  }
+}

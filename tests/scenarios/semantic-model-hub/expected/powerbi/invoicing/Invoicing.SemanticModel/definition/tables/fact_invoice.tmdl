@@ -1,0 +1,137 @@
+table fact_invoice
+	lineageTag: d136c454-b326-34a1-d28d-f01983324671
+	annotation Kairos_TableRole = "fact"
+	annotation Kairos_SilverBinding = "invoice@1.0.0"
+
+	/// Invoiced amount filtered by the due date instead of the invoice date.
+	measure 'Amount by Due Date' = CALCULATE([Total Invoice Amount], USERELATIONSHIP(fact_invoice[due_date], dim_date[full_date]))
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Finance
+		lineageTag: a31d690f-629b-0407-54c4-9faa5b9bbb63
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Invoiced amount less cost.
+	measure 'Margin' = [Total Invoice Amount] - [Total Cost]
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Finance\Cost
+		lineageTag: 53111884-0fcc-200a-d1d8-0278b521b343
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Sum of invoiced cost in the filter context.
+	measure 'Total Cost' = SUM(fact_invoice[cost])
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Finance\Cost
+		lineageTag: 7736cf85-f9a9-088d-87dd-99bf875909cb
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Sum of invoiced amounts in the filter context.
+	measure 'Total Invoice Amount' = SUM(fact_invoice[amount])
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Finance
+		lineageTag: b3e3e213-b54f-eb3b-2ba7-0fa0f16430fb
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Physical surrogate join key; not business identity
+	column invoice_sk
+		dataType: String
+		isHidden
+		lineageTag: 09cda7cd-65bc-ebf8-789d-97e79a083911
+		sourceColumn: invoice_sk
+		summarizeBy: none
+
+	/// Business key of the invoice.
+	column invoice_id
+		dataType: String
+		lineageTag: 70607ca6-9ccd-4821-561b-1e7b858b73c5
+		sourceColumn: invoice_id
+		summarizeBy: none
+
+	/// Invoiced amount in contract currency.
+	column amount
+		dataType: Decimal
+		lineageTag: ccb5872f-e400-2892-866a-76198d22728a
+		sourceColumn: amount
+		summarizeBy: none
+
+	/// Cost of the goods and services invoiced.
+	column cost
+		dataType: Decimal
+		isHidden
+		lineageTag: 855b843b-ad06-4089-d862-4be5682ed647
+		sourceColumn: cost
+		summarizeBy: none
+
+	/// Customer business key the invoice is billed to.
+	column customer_id
+		dataType: String
+		lineageTag: 3460218e-9e0b-8561-9dcb-376eef0baf2a
+		sourceColumn: customer_id
+		summarizeBy: none
+
+	/// Customer business key the goods were shipped to.
+	column ship_to_id
+		dataType: String
+		lineageTag: a9c0fa4a-419f-a37b-28c6-8f1e5823f056
+		sourceColumn: ship_to_id
+		summarizeBy: none
+
+	/// Calendar date the invoice was issued on.
+	column invoice_date
+		dataType: DateTime
+		lineageTag: 35e6a3df-ad5a-b0c6-c5b0-c4893dcb051c
+		sourceColumn: invoice_date
+		summarizeBy: none
+
+	/// Calendar date the invoice must be paid by.
+	column due_date
+		dataType: DateTime
+		lineageTag: 7067e4b2-ea4f-3209-b912-0305c0af2a06
+		sourceColumn: due_date
+		summarizeBy: none
+
+	/// Surrogate reference to external party.customer
+	column billed_to_customer_sk
+		dataType: String
+		isHidden
+		lineageTag: 42bf05d4-d076-925f-ad8b-637263969cb3
+		sourceColumn: billed_to_customer_sk
+		summarizeBy: none
+
+	/// Surrogate reference to external party.customer
+	column ship_to_customer_sk
+		dataType: String
+		isHidden
+		lineageTag: e8cf775c-8028-688a-de8f-42c8304ed37d
+		sourceColumn: ship_to_customer_sk
+		summarizeBy: none
+
+	/// Prepared source-identity policy reference
+	column _source_identity_ref
+		dataType: String
+		isHidden
+		lineageTag: 7632c201-20da-3aba-af8b-a256597850b9
+		sourceColumn: _source_identity_ref
+		summarizeBy: none
+
+	/// DD-108 loaded-at lineage timestamp
+	column _loaded_at
+		dataType: DateTime
+		isHidden
+		lineageTag: 56da9ae8-84b3-2a99-3c95-7219ff3f0f9b
+		sourceColumn: _loaded_at
+		summarizeBy: none
+
+	partition fact_invoice = entity
+		mode: directLake
+		source
+			entityName: "fact_invoice"
+			schemaName: "gold_billing"
+			expressionSource: 'DirectLake - Kairos Gold'

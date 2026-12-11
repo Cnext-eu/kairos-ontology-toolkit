@@ -1,0 +1,7 @@
+// Gold measures: dimensional-powerbi-v1/1.0
+// Lifecycle is authored governance; syntax rendering is not data validation.
+
+// Lifecycle: approved
+// Home table: dim_customer
+[Customer Count] = DISTINCTCOUNT(dim_customer[customer_id])
+// Format: #,##0

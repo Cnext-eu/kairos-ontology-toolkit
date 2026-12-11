@@ -1,0 +1,22 @@
+perspective 'Customers'
+	annotation Kairos_SecurityBoundary = false
+
+	perspectiveTable dim_country
+		perspectiveColumn country_sk
+		perspectiveColumn code
+		perspectiveColumn country_name
+		perspectiveColumn _source_identity_ref
+		perspectiveColumn _loaded_at
+
+	perspectiveTable dim_customer
+		perspectiveColumn customer_sk
+		perspectiveColumn customer_id
+		perspectiveColumn customer_name
+		perspectiveColumn country_code
+		perspectiveColumn head_office_country_code
+		perspectiveColumn signed_up_on
+		perspectiveColumn country_country_sk
+		perspectiveColumn head_office_country_country_sk
+		perspectiveColumn _source_identity_ref
+		perspectiveColumn _loaded_at
+		perspectiveMeasure 'Customer Count'

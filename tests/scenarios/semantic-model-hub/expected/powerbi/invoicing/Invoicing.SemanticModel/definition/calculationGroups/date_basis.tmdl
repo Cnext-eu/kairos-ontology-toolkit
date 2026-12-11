@@ -1,0 +1,36 @@
+table 'Date Basis'
+	lineageTag: 5f055b17-d9e3-0f11-712c-4ef598de3030
+	annotation Kairos_CalculationGroup = "date_basis"
+
+	calculationGroup
+		precedence: 20
+
+		calculationItem Calendar = SELECTEDMEASURE()
+			ordinal: 0
+
+		calculationItem 'Invoice date' = ```
+				VAR _from = MIN(dim_date[full_date])
+				VAR _to = MAX(dim_date[full_date]) + 1
+				RETURN
+				    CALCULATE(SELECTEDMEASURE(), REMOVEFILTERS(dim_date),
+				        fact_invoice[invoice_date] >= _from, fact_invoice[invoice_date] < _to)
+				```
+			ordinal: 1
+
+	column 'Date Basis'
+		dataType: string
+		lineageTag: 663f5379-6a28-71f9-9d5b-d60fc6ad74d4
+		sourceColumn: Name
+		sortByColumn: Ordinal
+		summarizeBy: none
+
+	column Ordinal
+		dataType: int64
+		formatString: 0
+		isHidden
+		lineageTag: fbf50424-82f9-cf6c-5661-d8d0abcdd2aa
+		sourceColumn: Ordinal
+		summarizeBy: sum
+
+	partition 'Date Basis' = calculationGroup
+		mode: import

@@ -1,0 +1,46 @@
+/// Field parameter: pick which field a visual shows.
+table 'Finance measure'
+	lineageTag: 80de5856-8ee8-c26e-16c0-33154f08b915
+	annotation Kairos_ParameterKind = "field"
+	annotation BestPracticeAnalyzer_IgnoreRules = {"RuleIDs":["ENSURE_TABLES_HAVE_RELATIONSHIPS","REDUCE_USAGE_OF_CALCULATED_TABLES"]}
+
+	/// The field the visual shows.
+	column 'Finance measure'
+		dataType: string
+		isDataTypeInferred
+		lineageTag: 0543b186-d164-c02a-21ca-954c6baf6b88
+		sourceColumn: [Value1]
+		sortByColumn: 'Finance measure Order'
+		summarizeBy: none
+
+		relatedColumnDetails
+			groupByColumn: 'Finance measure Fields'
+
+	column 'Finance measure Fields'
+		dataType: string
+		isHidden
+		isDataTypeInferred
+		lineageTag: 1e5dcb2b-bc28-9cdc-9128-abaa700ed827
+		sourceColumn: [Value2]
+		sortByColumn: 'Finance measure Order'
+		summarizeBy: none
+
+		extendedProperty ParameterMetadata = {"version":3,"kind":2}
+
+	column 'Finance measure Order'
+		dataType: int64
+		formatString: 0
+		isHidden
+		isDataTypeInferred
+		lineageTag: 9ff574d1-3d16-8af7-e31c-92f987e06f41
+		sourceColumn: [Value3]
+		summarizeBy: none
+
+	partition 'Finance measure' = calculated
+		mode: import
+		source =
+				{
+				    ("Invoiced", NAMEOF('fact_invoice'[Total Invoice Amount]), 0),
+				    ("Paid", NAMEOF('fact_payment'[Paid Amount]), 1),
+				    ("Customers", NAMEOF('dim_customer'[Customer Count]), 2)
+				}

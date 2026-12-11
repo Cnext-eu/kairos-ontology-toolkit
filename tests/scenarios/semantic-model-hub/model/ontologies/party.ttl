@@ -1,0 +1,41 @@
+@prefix party: <https://example.test/ontology/party#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.test/ontology/party> a owl:Ontology ;
+  owl:versionInfo "1.0.0" ;
+  rdfs:label "Synthetic party slice" .
+
+party:Customer a owl:Class ; rdfs:label "Customer" ;
+  rdfs:comment "A party that is billed for goods or services." .
+party:Country a owl:Class ; rdfs:label "Country" ;
+  rdfs:comment "A country customers reside in or have their head office in." .
+
+party:customer_id a owl:DatatypeProperty ;
+  rdfs:domain party:Customer ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the customer." .
+party:customer_name a owl:DatatypeProperty ;
+  rdfs:domain party:Customer ; rdfs:range xsd:string ;
+  rdfs:comment "Registered name of the customer." .
+party:country_code a owl:DatatypeProperty ;
+  rdfs:domain party:Customer ; rdfs:range xsd:string ;
+  rdfs:comment "ISO code of the customer's country of residence." .
+party:signed_up_on a owl:DatatypeProperty ;
+  rdfs:domain party:Customer ; rdfs:range xsd:date ;
+  rdfs:comment "Calendar date the customer signed up on." .
+party:code a owl:DatatypeProperty ;
+  rdfs:domain party:Country ; rdfs:range xsd:string ;
+  rdfs:comment "ISO code of the country." .
+party:country_name a owl:DatatypeProperty ;
+  rdfs:domain party:Country ; rdfs:range xsd:string ;
+  rdfs:comment "English name of the country." .
+party:head_office_country_code a owl:DatatypeProperty ;
+  rdfs:domain party:Customer ; rdfs:range xsd:string ;
+  rdfs:comment "ISO code of the country of the customer's head office." .
+party:country a owl:ObjectProperty ;
+  rdfs:domain party:Customer ; rdfs:range party:Country ;
+  rdfs:comment "The customer's country of residence." .
+party:headOfficeCountry a owl:ObjectProperty ;
+  rdfs:domain party:Customer ; rdfs:range party:Country ;
+  rdfs:comment "The country of the customer's head office." .

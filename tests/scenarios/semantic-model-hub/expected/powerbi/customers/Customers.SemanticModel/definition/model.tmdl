@@ -1,0 +1,16 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+	annotation Kairos_GoldProfile = "dimensional-powerbi-v1"
+	annotation Kairos_GoldProfileVersion = "1.0"
+	annotation Kairos_Adapter = "fabric-warehouse"
+	annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table dim_country
+ref table dim_customer
+ref expression 'DirectLake - Kairos Gold'
