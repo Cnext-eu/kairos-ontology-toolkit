@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from ..uri_utils import camel_to_snake
-from .calendar_columns import ISO_WEEK_PATTERNS
+from .calendar_columns import ISO_WEEK_PATTERNS, holiday_seed_name
 from .diagnostics import (
     Diagnostic,
     DiagnosticCollector,
@@ -3209,6 +3209,16 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             rule_id="DD-113-calendar",
             resource_uri=fact.resource_uri,
         )
+    holiday_source = _text(fact.holiday_source, "calendar holiday source", "DD-113-calendar")
+    try:
+        holiday_seed_name(holiday_source.value)
+    except ValueError as error:
+        raise PolicyNormalizationError(
+            "calendar.invalid-holiday-source",
+            str(error),
+            rule_id="DD-113-calendar",
+            resource_uri=fact.resource_uri,
+        ) from error
     return CalendarProfileSpec(
         resource_uri=fact.resource_uri,
         start_date=start,
@@ -3220,11 +3230,7 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         ),
         week_pattern=week_pattern,
         locale=_text(fact.locale, "calendar locale", "DD-113-calendar"),
-        holiday_source=_text(
-            fact.holiday_source,
-            "calendar holiday source",
-            "DD-113-calendar",
-        ),
+        holiday_source=holiday_source,
         time_zone=_text(
             fact.time_zone,
             "calendar time zone",

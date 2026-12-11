@@ -1005,7 +1005,7 @@ kairos-ext:calendarLocale a owl:AnnotationProperty ;
 
 kairos-ext:holidaySource a owl:AnnotationProperty ;
     rdfs:label "holiday source"@en ;
-    rdfs:comment "Governed holiday source or explicit no-holiday policy."@en ;
+    rdfs:comment "Governed holiday source or explicit no-holiday policy. \"seed:<name>\" fills dim_date.is_holiday from the hub dbt seed of that name (a holiday_date column): true on every listed date, false on every other day. A value starting \"none-\" declares no holidays (false on every day); any other value names a source the generator cannot read, and is_holiday stays null."@en ;
     rdfs:domain kairos-ext:CalendarProfile .
 
 kairos-ext:calendarTimeZone a owl:AnnotationProperty ;
