@@ -65,7 +65,7 @@ Stop for ambiguous semantics, low confidence, secrets, PII, proprietary data, or
     export that carries its `.Report` folders — a report-usage summary under
     `integration/discovery/bi/`. The usage file ranks measures by how often a report
     actually places them on a visual, and fields by how often they are sliced on; it is the
-    starting evidence `kairos-design-gold` uses to propose insights. Never place it under `integration/sources/` or bind it as a source
+    starting evidence `kairos-design-data-product` uses to propose insights. Never place it under `integration/sources/` or bind it as a source
     relation — it informs ontology and Gold design only. Fold each imported or skipped BI input into
     the same report from step 9.
 11. When semantic source analysis is requested, select and disclose the AI provider immediately

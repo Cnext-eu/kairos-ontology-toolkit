@@ -2,7 +2,7 @@
 # Copyright 2026 Cnext.eu
 """Move a test hub's semantic-model terms into product files (DD-266).
 
-Tests author a Gold product the way they always did, in the domains' Gold extensions, and
+Tests author a data product the way they always did, in the domains' Gold extensions, and
 call :func:`move_model_assets` before compiling. It applies the migration recipe of
 ``docs/guide/how-to/migrate-semantic-model-assets-to-products.md``: every semantic-model
 term leaves the domain file, and a domain's terms are copied into the file of every product

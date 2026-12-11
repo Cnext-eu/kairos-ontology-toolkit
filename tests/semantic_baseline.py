@@ -4,7 +4,7 @@
 
 The hub authors every semantic-model asset (measures, calendar roles, primary, excluded and
 cross-filtered relationships, hidden and excluded columns, perspectives, a field parameter,
-a calculation group, practice exceptions) over two Gold products that share a domain. Its
+a calculation group, practice exceptions) over two data products that share a domain. Its
 emitted output is committed under ``expected/``, so a change to where those assets are
 authored (#1211 moves them from the domain extension to a product file) can be shown to
 leave every semantic model as it was.

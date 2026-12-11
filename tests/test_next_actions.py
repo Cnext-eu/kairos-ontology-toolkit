@@ -577,6 +577,6 @@ def test_a_security_policy_makes_security_review_optional():
     )
     (action,) = [a for a in proposal.actions if a.kind == "review-security"]
     assert action.status is ActionStatus.OPTIONAL
-    assert action.skill == "kairos-design-gold"
+    assert action.skill == "kairos-design-data-product"
     assert action.domain is None
     assert "model/security/sales.ttl" in action.rationale

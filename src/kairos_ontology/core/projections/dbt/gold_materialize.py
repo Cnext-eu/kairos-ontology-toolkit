@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Adapter-aware physical planning for governed Gold products."""
+"""Adapter-aware physical planning for governed data products."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _materialize_dimensional_powerbi(
     adapter_version: str,
     capability_results: tuple[CapabilityResultSpec, ...],
 ) -> GoldPhysicalPlan:
-    """Map one logical Gold product to an exact supported/deviated adapter plan."""
+    """Map one logical data product to an exact supported/deviated adapter plan."""
     blockers = tuple(
         result
         for result in capability_results

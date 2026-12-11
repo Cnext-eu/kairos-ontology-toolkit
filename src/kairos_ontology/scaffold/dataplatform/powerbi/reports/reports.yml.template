@@ -7,7 +7,7 @@
 # reports:
 #   - folder: Finance.JobProfitability.Report
 #     model: Finance
-#     product: finance                # optional: the hub's Gold product
+#     product: finance                # optional: the hub's data product
 #     insights: [ins-001, ins-004]    # optional: the confirmed insights it answers
 #     theme: false                    # optional: keep this report's own theme
 schema_version: "1"

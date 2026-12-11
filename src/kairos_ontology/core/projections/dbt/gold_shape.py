@@ -57,9 +57,9 @@ from .specs import (
 
 @dataclass(frozen=True, slots=True)
 class GoldDomainInput:
-    """One participating domain's compiled inputs for a Gold product (#744).
+    """One participating domain's compiled inputs for a data product (#744).
 
-    A Gold product is assembled from one compile plan per participating domain, because
+    A data product is assembled from one compile plan per participating domain, because
     Silver compilation stays per domain -- only Gold shaping spans them.
     """
 
@@ -516,7 +516,7 @@ def _shape_measures(
         if source is None:
             _fail(
                 "measure.unknown-dependency",
-                f"measure dependency {resource_uri!r} is not part of this Gold product",
+                f"measure dependency {resource_uri!r} is not part of this data product",
                 rule_id="DD-113-measure-dependencies",
                 resource_uri=resource_uri,
             )
@@ -545,7 +545,7 @@ def _shape_measures(
                     (
                         f"measure {source.measure_id.value!r} declares "
                         f"measureParameterDependency {parameter_id!r}, which names no "
-                        "parameter of this Gold product"
+                        "parameter of this data product"
                     ),
                     rule_id="DD-262-parameter",
                     resource_uri=source.resource_uri,
@@ -651,7 +651,7 @@ def _shape_measures(
                     "measure.unresolved-dax-table-reference",
                     (
                         f"measure {source.measure_id.value!r} DAX references table(s) "
-                        f"{unknown_tables!r} that are not emitted in this Gold product "
+                        f"{unknown_tables!r} that are not emitted in this data product "
                         "(check for a stale prefix such as 'dim_' on an entity whose "
                         "goldTableName does not use one)"
                     ),
@@ -791,7 +791,7 @@ def _resolve_parameter_items(
                 "gold.parameter-item-unresolved",
                 (
                     f"parameter {parameter.parameter_id!r} item {value!r} names a {kind} "
-                    "this Gold product does not emit"
+                    "this data product does not emit"
                     + (
                         " (only emitted measures can be shown, not intent ones)"
                         if kind == "measure"
@@ -905,7 +905,7 @@ def _shape_calculation_groups(
                         "calculation-group.unresolved-dax-table-reference",
                         (
                             f"calculation item {group.group_id}/{item.name} DAX references "
-                            f"table(s) {tuple(unknown)!r} that this Gold product does not emit"
+                            f"table(s) {tuple(unknown)!r} that this data product does not emit"
                         ),
                         rule_id="DD-262-calculation-group",
                         resource_uri=item.resource_uri,
@@ -1816,7 +1816,7 @@ def _shape_tables(
 ) -> tuple[GoldTableSpec, ...]:
     """Shape one domain's authored Gold tables against its own compiled Silver registry.
 
-    Split out of the product assembly for #744. Tables are the only part of a Gold product
+    Split out of the product assembly for #744. Tables are the only part of a data product
     that is genuinely per-domain: a table is materialized by the compile of the domain that
     binds it, so this runs once per participating domain. Everything that *spans* tables --
     relationships, measures, the calendar, security, perspectives -- is assembled afterwards
@@ -1882,7 +1882,7 @@ def _shape_tables(
                     "domain's classes but does not carry its compiled Silver bindings. If "
                     "this table belongs to another domain, author it in a separate Gold "
                     f"extension on that domain (model/extensions/<domain>-gold-ext.ttl) and "
-                    "emit it with its own `emit-gold <domain>`; a Gold product spanning a "
+                    "emit it with its own `emit-gold <domain>`; a data product spanning a "
                     "cross-domain relationship needs one extension per owning domain."
                 ),
                 rule_id="DD-112-silver-binding",
@@ -2109,7 +2109,7 @@ _CALENDAR_IDENTITY = (
 def _product_calendar(members):
     """The product's one calendar policy, and the other profiles merged into it (#859).
 
-    DD-112 allows one calendar per Gold product. DD-228 lets a shared conformed domain --
+    DD-112 allows one calendar per data product. DD-228 lets a shared conformed domain --
     typically party -- carry a calendar several products read, while a fact domain in the
     same product declares one too. When the two are identical in every setting they are
     one calendar with two contributors, exactly as the dbt lane already treats them
@@ -2164,7 +2164,7 @@ def _sole(
 ) -> "GoldDomainInput | None":
     """Return the one member that declares *what*, or fail if several do.
 
-    A Gold product has exactly one calendar and one security policy. Both are naturally
+    A data product has exactly one calendar and one security policy. Both are naturally
     hub-wide concerns that happen to be authored per domain, so the rule is that one
     participating domain declares it and the product inherits it -- which is what makes a
     hub-wide calendar possible at all (#744). Two competing declarations have no defensible
@@ -2176,7 +2176,7 @@ def _sole(
         _fail(
             code,
             (
-                f"{len(declaring)} domains declare a {what} for this Gold product "
+                f"{len(declaring)} domains declare a {what} for this data product "
                 f"({names}); exactly one participating domain may declare it"
             ),
             rule_id="DD-112-profile",
@@ -2373,7 +2373,7 @@ def _shape_bpa_ignores(
                     "gold.bpa-ignore-unknown-target",
                     (
                         f"bpaIgnoreRule {value!r} names {item.kind} {item.target!r}, which "
-                        "this Gold product does not emit"
+                        "this data product does not emit"
                     ),
                     rule_id="DD-238-bpa-profile",
                     resource_uri=member.policy.gold.ontology_uri,
@@ -2486,7 +2486,7 @@ def _check_domains_used(members, ordered, owner_of, keep_calendar) -> None:
         _fail(
             "gold.product-domain-unused",
             (
-                f"domain(s) {', '.join(unused)} contribute no table to this Gold product: "
+                f"domain(s) {', '.join(unused)} contribute no table to this data product: "
                 "select one of their tables in the product file, or take the domain out of "
                 "the product's kairos.yaml entry"
             ),
@@ -2555,7 +2555,7 @@ def _shape_dimensional_product(
     *,
     defer_bridges: bool = False,
 ) -> DimensionalGoldSpec:
-    """Assemble one Gold product from one or more compiled domains (#744).
+    """Assemble one data product from one or more compiled domains (#744).
 
     A single-domain product is the N=1 case of this rather than a separate path, so a hub
     that declares no product keeps emitting exactly what it emitted before.
@@ -2752,7 +2752,7 @@ def _shape_dimensional_product(
                     "gold.perspective-unknown-table",
                     (
                         f"perspective {item.name!r} is set on {', '.join(unknown)}, which "
-                        "this Gold product holds no table for"
+                        "this data product holds no table for"
                     ),
                     rule_id="DD-266-product-model",
                     resource_uri=unknown[0],
@@ -2971,7 +2971,7 @@ def shape_gold_products(
     if not members:
         _fail(
             "gold.product-without-domains",
-            f"Gold product {product_name!r} has no participating domain",
+            f"Data product {product_name!r} has no participating domain",
             rule_id="DD-222-gold-product-scope",
         )
     unprofiled = [member.ontology_name for member in members if member.policy.gold.profile is None]
@@ -2980,7 +2980,7 @@ def shape_gold_products(
             _fail(
                 "gold.profile-missing",
                 (
-                    f"Gold product {product_name!r} includes domain(s) "
+                    f"Data product {product_name!r} includes domain(s) "
                     f"{', '.join(sorted(unprofiled))} that author no goldProductProfile; "
                     "every participating domain must author its own Gold extension"
                 ),
@@ -2992,7 +2992,7 @@ def shape_gold_products(
         _fail(
             "gold.product-profile-conflict",
             (
-                f"Gold product {product_name!r} spans domains authoring different product "
+                f"Data product {product_name!r} spans domains authoring different product "
                 f"profiles ({', '.join(sorted(str(item) for item in profiles))}); one "
                 "product is one semantic model and takes one profile"
             ),

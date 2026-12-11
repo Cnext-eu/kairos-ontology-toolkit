@@ -2,7 +2,7 @@
 # Copyright 2026 Cnext.eu
 """Personas, questions and KPI coverage (issue #744).
 
-A Gold product could be described completely -- tables, grains, relationships, measures --
+A data product could be described completely -- tables, grains, relationships, measures --
 without recording what anyone wanted to know. Report design then started from the data
 that happened to be modelled instead of from the decision someone needs to make.
 

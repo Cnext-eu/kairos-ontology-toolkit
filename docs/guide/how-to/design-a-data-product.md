@@ -1,11 +1,20 @@
-# Design a Gold product
+# Design a data product
 
-**Skill:** `kairos-design-gold`
+**Skills:** `kairos-design-gold` (step 2), `kairos-design-data-product` (the rest)
 
-A Gold product is one Power BI semantic model. It follows a business process, not an
+A data product is one Power BI semantic model. It follows a business process, not an
 ontology domain: facts from one domain joined to conformed dimensions from several others.
-Domains stay the unit of modelling and of Silver compilation; the product is the unit of
-delivery.
+Domains stay the unit of modelling, of Silver compilation and of the Gold tables; the data
+product is the unit of delivery.
+
+Gold has two parts, designed by two skills:
+
+| | Domain Gold tables | Data product |
+|---|---|---|
+| What it is | the star-schema tables one domain builds in the Gold layer | one Power BI semantic model a business process reads |
+| Authored in | `model/extensions/<domain>-gold-ext.ttl` | `kairos.yaml` (`gold.products`), `model/products/<product>.ttl`, `model/security/<product>.ttl` |
+| Emitted as | Gold dbt models, `dim_date` | TMDL, the product report, the insight brief |
+| Skill | `kairos-design-gold` | `kairos-design-data-product` |
 
 Gold is optional. A hub that never authors a Gold extension emits nothing here.
 
@@ -27,7 +36,7 @@ A domain belongs to at most one product, unless it is listed under `gold.shared_
 differently. A shared domain's tables are built once and read by every product that lists
 it.
 
-## 2. Author each domain's data
+## 2. Author each domain's Gold tables
 
 Every participating domain authors its own `model/extensions/<domain>-gold-ext.ttl`,
 declaring the Gold tables it owns: their roles, sources, grain, incremental policy and any
@@ -37,7 +46,7 @@ this cannot be centralised.
 Declare the calendar profile in **exactly one** participating domain: it defines `dim_date`,
 which is built once. Its date roles belong to the product (step 3). Two calendar profiles
 fail closed. Row-level security is authored per product in `model/security/<product>.ttl`;
-see [Secure a Gold product](secure-a-gold-product.md).
+see [Secure a data product](secure-a-data-product.md).
 
 **A cross-domain relationship needs a DD-138 `externalReference`** in the child's
 EntityBinding. Without one the compiler blocks the endpoint long before Gold sees it, with
@@ -90,7 +99,7 @@ booking:OnTimeRate a kairos-ext:Measure ;
   column, and a workspace Viewer can read it over the SQL endpoint.
 - These terms in a domain's Gold extension fail with `gold.model-asset-in-domain-extension`.
   A hub authored before DD-266 follows
-  [Migrate semantic-model assets to products](migrate-semantic-model-assets-to-products.md).
+  [Migrate semantic-model assets to data products](migrate-semantic-model-assets-to-products.md).
 
 **A cross-domain relationship needs a DD-138 `externalReference`** in the child's
 EntityBinding. Without one the compiler blocks the endpoint long before Gold sees it, with
@@ -154,7 +163,7 @@ last line; `kairos-ontology logs show --group-by code` lists them with counts.
 ## 6. Hand off
 
 Give the BI engineer the insight brief and the design guide that ships with the
-`kairos-design-gold` skill. They build the report as a **separate Fabric item with its own
+`kairos-design-data-product` skill. They build the report as a **separate Fabric item with its own
 name**, bound to the deployed model. The brief is the report deliverable. The generated
 `<Product>.Report` is intentionally blank (DD-236) and is republished on every hub release,
 so edits to it are lost.
@@ -178,5 +187,5 @@ integration instead.
 ## Related
 
 - [Compile and emit](compile-and-emit.md) — the Silver artifacts Gold consumes
-- [Migrate semantic-model assets to products](migrate-semantic-model-assets-to-products.md) — upgrading a hub authored before DD-266
+- [Migrate semantic-model assets to data products](migrate-semantic-model-assets-to-products.md) — upgrading a hub authored before DD-266
 - [Consume from a dataplatform](consume-from-a-dataplatform.md) — deploying the result

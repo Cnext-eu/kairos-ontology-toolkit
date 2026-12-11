@@ -1,4 +1,4 @@
-# Row-level security policy for one Gold product (DD-263, DD-265)
+# Row-level security policy for one data product (DD-263, DD-265)
 #
 # Optional. Save as model/security/<product>.ttl. Every .ttl in model/security/ is read as
 # one graph, and security is read from nowhere else: a security term in a domain's
@@ -6,7 +6,7 @@
 # security.policy-in-domain-extension. Keeping the folder separate lets security have its
 # own reviewers in CODEOWNERS.
 #
-# One policy per Gold product: a product declared in kairos.yaml (gold.products), or a
+# One policy per data product: a product declared in kairos.yaml (gold.products), or a
 # domain standing alone as its own product. A product that needs no row-level security in
 # a hub that enables it is waived in kairos.yaml, never here:
 #     gold.products[].security: {required: false, reason: "..."}
@@ -21,13 +21,13 @@
 #   3. "*" means any value. A blank means nothing.
 # Put dimensions that go together (this company with that mode) in ONE grant table. A grant
 # table with one dimension is a plain list of values per user.
-# Guide: docs/toolkit/how-to/secure-a-gold-product.md
+# Guide: docs/toolkit/how-to/secure-a-data-product.md
 
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
 @prefix sec: <https://example.org/security#> .        # any namespace you own
 
 # sec:SalesSecurity a kairos-ext:SecurityPolicy ;
-#     kairos-ext:securesProduct "sales" ;               # required: the Gold product's name
+#     kairos-ext:securesProduct "sales" ;               # required: the data product's name
 #     kairos-ext:identityExpression "objectId" ;        # upn | objectId | upnOrObjectId
 #     kairos-ext:rolePolicy "Reader" ;                  # optional; one role, default Reader
 #     kairos-ext:grantWildcard "*" ;                    # optional; text dimensions, default "*"

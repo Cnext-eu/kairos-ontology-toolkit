@@ -27,8 +27,8 @@ ontology-hub/
 │   ├── shapes/                              # optional
 │   ├── extensions/                          # optional: <domain>-gold-ext.ttl,
 │   │                                        #   ddd-contexts-ext.ttl, <domain>-ddd-ext.ttl
-│   ├── products/<product>.ttl               # optional: a Gold product's semantic model
-│   └── security/<product>.ttl               # optional: a Gold product's row-level security
+│   ├── products/<product>.ttl               # optional: a data product's semantic model
+│   └── security/<product>.ttl               # optional: a data product's row-level security
 ├── integration/
 │   ├── sources/<source>/*.ttl
 │   ├── bindings/*.binding.yaml
@@ -161,9 +161,12 @@ and the dataplatform's deploy fills in the one it deploys to from its committed 
 block only when the hub itself must open the model against a real workspace, for example
 for local development.
 
-### Gold products span domains
+### Data products span domains
 
-One semantic model is one *product*, and a product follows a business process rather than
+Gold has two parts. A domain builds its **Gold tables** — the star-schema facts, dimensions,
+bridges and calendar — from `model/extensions/<domain>-gold-ext.ttl` (skill
+`kairos-design-gold`). A **data product** is one Power BI semantic model over those tables
+(skill `kairos-design-data-product`), and a data product follows a business process rather than
 an ontology domain: a fact from one domain joined to conformed dimensions from several
 others. Declare it in `kairos.yaml`:
 
@@ -186,9 +189,9 @@ The semantic model is the product's: its measures, date roles, hidden columns, r
 choices, perspectives, parameters, calculation groups, practice exceptions and selection are
 authored in one self-contained file, `model/products/<product>.ttl` (DD-266). A hub authored
 before that follows
-[Migrate semantic-model assets to products](how-to/migrate-semantic-model-assets-to-products.md).
+[Migrate semantic-model assets to data products](how-to/migrate-semantic-model-assets-to-products.md).
 Row-level security is generated from grant tables and authored in
-`model/security/<product>.ttl`: see [Secure a Gold product](how-to/secure-a-gold-product.md).
+`model/security/<product>.ttl`: see [Secure a data product](how-to/secure-a-data-product.md).
 
 Without a `products` block nothing changes: each Gold-configured domain is its own product
 under its own name, with the paths a hub already has.
@@ -210,7 +213,7 @@ Edits made to the *model* in Power BI Desktop or Fabric come back through
 model against the hub and writes a review document plus a ready-to-paste Turtle snippet
 under `model/planning/gold-harvest/`, to merge into `model/products/<product>.ttl`. It
 applies nothing: authored inputs are never rewritten behind the author's back. See
-[Design a Gold product](how-to/design-a-gold-product.md).
+[Design a data product](how-to/design-a-data-product.md).
 
 ## 4. Compile
 

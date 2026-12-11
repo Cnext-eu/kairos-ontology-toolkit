@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Normalize bound security facts into one fail-closed policy per Gold product (DD-263).
+"""Normalize bound security facts into one fail-closed policy per data product (DD-263).
 
 A policy in ``model/security/`` names its product with ``securesProduct`` and generates
 its row filters from grant tables (DD-265), so it needs at least one ``grantTable`` and
@@ -421,14 +421,14 @@ def _product(fact: SecurityFact) -> str:
     if not values:
         raise _fail(
             "security.policy-without-product",
-            'a security policy must name its Gold product: kairos-ext:securesProduct "<product>"',
+            'a security policy must name its data product: kairos-ext:securesProduct "<product>"',
             fact.resource_uri,
         )
     if len(values) > 1:
         raise _fail(
             "security.policy-without-product",
             (
-                f"a security policy secures one Gold product, not {list(values)!r}; declare "
+                f"a security policy secures one data product, not {list(values)!r}; declare "
                 "one policy per product (they can share grant tables)"
             ),
             fact.resource_uri,
@@ -470,7 +470,7 @@ def check_security_placement(misplaced: tuple[str, ...], ontology_uri: str) -> N
         "security.policy-in-domain-extension",
         (
             f"security is authored in a domain file ({', '.join(misplaced)}), but it is "
-            "read only from model/security/*.ttl, one policy per Gold product named with "
+            "read only from model/security/*.ttl, one policy per data product named with "
             'kairos-ext:securesProduct "<product>". Move the policy there; a product that '
             "needs no security is waived in kairos.yaml"
         ),
@@ -595,7 +595,7 @@ def normalize_product_policies(
                 SecurityFinding(
                     "security.duplicate-product-policy",
                     (
-                        f"Gold product {product!r} has {len(declared)} security policies "
+                        f"Data product {product!r} has {len(declared)} security policies "
                         f"({names}); declare one"
                     ),
                     item.resource_uri,

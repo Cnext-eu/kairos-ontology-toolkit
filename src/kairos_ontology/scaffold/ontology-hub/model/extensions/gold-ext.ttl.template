@@ -1,4 +1,4 @@
-# Gold product policy extension for the {DOMAIN} ontology
+# Domain Gold tables extension for the {DOMAIN} ontology
 #
 # The domain's Gold DATA: table roles and sources, incremental execution, excluded
 # columns and the calendar profile (dim_date). The semantic model built on it -- measures,
@@ -106,7 +106,7 @@
 # Row-level security
 # ---------------------------------------------------------------------------
 #
-# Not authored here. Row-level security is authored per Gold product in
+# Not authored here. Row-level security is authored per data product in
 # model/security/<product>.ttl (see model/security/product-security.ttl.template); any
 # security term in this file fails compile with security.policy-in-domain-extension
 # (DD-263).

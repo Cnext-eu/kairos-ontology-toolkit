@@ -5644,7 +5644,7 @@ class TestIssue194Scd2InheritedFkScope:
 class TestDuplicateGeneratedModelNames:
     """A duplicate dbt model name is never valid output (issue #685).
 
-    A Gold product whose ``goldTableName`` equalled the Silver model it sources from emitted
+    A data product whose ``goldTableName`` equalled the Silver model it sources from emitted
     ``models/silver/<d>/x.sql`` and ``models/gold/<d>/x.sql``. dbt refuses to parse that, but
     ``compile --check`` passed and ``--emit`` wrote it, reporting only a ``self-referential
     ref(...)`` warning -- which named the symptom in the Gold SQL rather than the project-wide

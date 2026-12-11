@@ -155,7 +155,7 @@ def _report_deferred_bridges(domain: str, result) -> None:
 def _gold_product_checks(
     hub: Path, plans: dict[str, Any], shaped_out: dict[str, Any] | None = None
 ) -> list[tuple[str, list, str]]:
-    """Shape every Gold product whose domains all compiled here; return its findings.
+    """Shape every data product whose domains all compiled here; return its findings.
 
     DD-240. Per-domain shaping sees one domain of a product, so a route between two
     domains' tables is invisible to it; the model-shape practices therefore run on the
@@ -224,7 +224,7 @@ def _gold_product_checks(
                         "same way"
                     ),
                     severity=DiagnosticSeverity.ERROR,
-                    location=SourceLocation(path=f"gold product {product.name}"),
+                    location=SourceLocation(path=f"data product {product.name}"),
                     rule_id="DD-263-security",
                 )
             ],
@@ -254,7 +254,7 @@ def _gold_product_checks(
                             code=item.code,
                             message=str(item).removeprefix(f"{item.code}: "),
                             severity=DiagnosticSeverity.ERROR,
-                            location=SourceLocation(path=f"gold product {product.name}"),
+                            location=SourceLocation(path=f"data product {product.name}"),
                             rule_id=item.rule_id or "DD-263-security",
                         )
                         for item in exc.findings
@@ -294,7 +294,7 @@ def _gold_product_checks(
                 return unproven(product, f"the shape pass failed: {type(exc).__name__}: {exc}")
             return (product.name, [], f"not shape-checked: {type(exc).__name__}: {exc}")
         shaped[product.name] = logical
-        location = SourceLocation(path=f"gold product {product.name}")
+        location = SourceLocation(path=f"data product {product.name}")
         diagnostics = []
         for code, message, _resource in getattr(logical, "advisories", ()) or ():
             if code.startswith("security."):
@@ -366,7 +366,7 @@ def _policies_for_unknown_products(hub: Path, declared) -> list:
         CompileDiagnostic(
             code="security.unknown-product",
             message=(
-                f"security policy {policy.resource_uri} secures Gold product "
+                f"security policy {policy.resource_uri} secures data product "
                 f"{name!r}, which this hub does not have; name a declared product or a "
                 f"domain ({', '.join(sorted(known))})"
             ),
@@ -396,7 +396,7 @@ def _product_files_for_unknown_products(hub: Path, declared) -> list:
         CompileDiagnostic(
             code="gold.unknown-product-file",
             message=(
-                f"{path.relative_to(hub).as_posix()} names Gold product {path.stem!r}, which "
+                f"{path.relative_to(hub).as_posix()} names data product {path.stem!r}, which "
                 f"this hub does not have; name it after a declared product or a domain "
                 f"({', '.join(sorted(known))})"
             ),
@@ -478,7 +478,7 @@ def _report_gold_product_checks(
         return
     for name, diagnostics, note in checked:
         if note:
-            click.echo(f"  ⚠ Gold product {name}: {note}")
+            click.echo(f"  ⚠ Data product {name}: {note}")
             continue
         for diagnostic in diagnostics:
             click.echo(diagnostic.render())
@@ -486,11 +486,11 @@ def _report_gold_product_checks(
             getattr(item.severity, "value", item.severity) == "error" for item in diagnostics
         )
         click.echo(
-            f"✗ Gold product {name}: {errors} blocking finding(s) of {len(diagnostics)}"
+            f"✗ Data product {name}: {errors} blocking finding(s) of {len(diagnostics)}"
             if errors
-            else f"✓ Gold product {name}: shape check found {len(diagnostics)} finding(s)"
+            else f"✓ Data product {name}: shape check found {len(diagnostics)} finding(s)"
             if diagnostics
-            else f"✓ Gold product {name}: shape check clean"
+            else f"✓ Data product {name}: shape check clean"
         )
 
 
@@ -1279,7 +1279,7 @@ def compile_cmd(
     ``gold.bpa-ignore-unused``). Warnings, which never block:
     ``gold.description-missing``, ``gold.float-column``, ``gold.dax-division-operator``.
 
-    After the domains compile, ``--check`` also shapes every Gold product whose member
+    After the domains compile, ``--check`` also shapes every data product whose member
     domains all compiled in the same run, and reports the model-shape practices it breaks
     (DD-240, ``docs/guide/practices/semantic-model.md``). Warnings:
     ``gold.ambiguous-path``, ``gold.fact-to-fact``, ``gold.snowflake-chain``,
@@ -1340,7 +1340,7 @@ def compile_cmd(
 
     payloads: list[dict[str, Any]] = []
     failed: list[str] = []
-    #: The compile plans of the domains that succeeded, for the Gold product pass.
+    #: The compile plans of the domains that succeeded, for the data product pass.
     plans: dict[str, Any] = {}
     # DD-133/140: --emit is the one mode allowed to write into the hub, so it is the
     # one mode that may populate the on-disk caches. The scope has to cover the gates,

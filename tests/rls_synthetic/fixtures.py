@@ -2,13 +2,13 @@
 # Copyright 2026 Cnext.eu
 """Shared hub and policy builders for the security tests (DD-263, DD-265).
 
-Security is authored per Gold product in ``model/security/*.ttl`` (DD-263). Two small
+Security is authored per data product in ``model/security/*.ttl`` (DD-263). Two small
 bases, each mutated per test:
 
 - the acme ``client`` gold extension (``tests/scenarios/acme-hub``) in a scratch hub whose
   ``model/security/client.ttl`` secures product ``client``: :func:`client_policy`,
   :func:`write_client`, :func:`with_policy`, :func:`generate_client`;
-- a copy of ``tests/scenarios/v5-hub`` with a ``party`` Gold product and, optionally,
+- a copy of ``tests/scenarios/v5-hub`` with a ``party`` data product and, optionally,
   ``model/security/party.ttl``: :func:`party_hub`.
 
 The committed end-to-end hub, the one the Fabric run deploys, is ``tests/scenarios/rls-hub``.
@@ -189,7 +189,7 @@ def party_hub(
     gold: dict | None = None,
     gold_ext_extra: str = "",
 ) -> Path:
-    """A ``v5-hub`` copy at ``tmp_path/hub`` with a ``party`` Gold product.
+    """A ``v5-hub`` copy at ``tmp_path/hub`` with a ``party`` data product.
 
     *security*: ``None`` (no policy), ``"overlay"`` (a policy without a grant table,
     which fails closed) or ``"entitled"`` (the policy plus ``CustomerPermissions`` on

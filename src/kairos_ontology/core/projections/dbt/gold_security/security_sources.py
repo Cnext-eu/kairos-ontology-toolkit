@@ -206,7 +206,7 @@ def grant_sources_yaml(
             {
                 "name": grant_source_name(product_name),
                 "description": (
-                    f"Grant tables of the {product_name} Gold product (DD-265). "
+                    f"Grant tables of the {product_name} data product (DD-265). "
                     "Rebind to the physical schema in the dataplatform's _sources.yml."
                 ),
                 "tables": tables,

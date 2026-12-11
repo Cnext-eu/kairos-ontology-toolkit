@@ -2,7 +2,7 @@
 # Copyright 2026 Cnext.eu
 """Per-task spans for one command run (#1011, DD-242).
 
-A run is a tree: the command, then a domain compile or a Gold product, then the gates
+A run is a tree: the command, then a domain compile or a data product, then the gates
 that judge it, then the stage that writes. Each node is a span. When it ends it writes one
 ``kairos.span.completed`` record, with its parent, duration, status and the diagnostics
 logged inside it. The run log therefore has the hierarchy and the timings without any

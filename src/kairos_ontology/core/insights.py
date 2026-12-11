@@ -2,7 +2,7 @@
 # Copyright 2026 Cnext.eu
 """Personas, business questions and the KPIs that answer them (issue #744).
 
-The toolkit could describe a Gold product completely -- tables, grains, relationships,
+The toolkit could describe a data product completely -- tables, grains, relationships,
 measures -- without ever recording *what anyone wanted to know*. Report design then
 started from the data that happened to be modelled rather than from the decision someone
 needs to make, which is the wrong end of the problem and the reason a generated report is
@@ -127,7 +127,7 @@ def parse_insights(document: object) -> InsightSet:
             raise InsightsError(f"{where}: persona {persona!r} is not declared")
         product = entry.get("product", "")
         if not isinstance(product, str) or not product:
-            raise InsightsError(f"{where}: 'product' must name the Gold product it belongs to")
+            raise InsightsError(f"{where}: 'product' must name the data product it belongs to")
         for key in ("question", "kpi"):
             if not isinstance(entry.get(key, ""), str):
                 raise InsightsError(f"{where}: {key!r} must be a string")
@@ -175,7 +175,7 @@ class InsightCoverage:
 
 
 def check_coverage(insights: tuple[Insight, ...], spec) -> tuple[InsightCoverage, ...]:
-    """Check each insight against an emitted Gold product spec.
+    """Check each insight against an emitted data product spec.
 
     A measure counts only when it is actually *emitted*: a measure still at DD-113
     lifecycle `intent` is authored but deliberately not rendered into the model, so an

@@ -295,7 +295,7 @@ rules:
 
   - id: semantic-model.parameter-belongs-to-the-product
     statement: >
-      A report parameter or authored calculation group is named for the Gold product it
+      A report parameter or authored calculation group is named for the data product it
       belongs to, not for the one report that asked for it.
     rationale: >
       A kairos-ext:Parameter or kairos-ext:CalculationGroup is a table of the semantic

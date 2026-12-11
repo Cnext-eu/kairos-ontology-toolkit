@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Model-shape practices over a shaped Gold product (DD-240, issue #996).
+"""Model-shape practices over a shaped data product (DD-240, issue #996).
 
 On the Fracht hub 22 of 51 relationships were deactivated as ambiguous paths and listed
 only in the product report. About 13 were ordinary role-playing dimensions; about 9 were
@@ -420,14 +420,14 @@ class TestCompileCheckProductPass:
         result = self._run(tmp_path, monkeypatch, "--all")
         assert result.exit_code == 0, result.output
         assert "gold.unconnected-table: fact_invoice has no relationships" in result.output
-        assert "Gold product billing: shape check found 1 finding(s)" in result.output
+        assert "Data product billing: shape check found 1 finding(s)" in result.output
 
     def test_a_product_that_cannot_shape_is_noted_not_failed(self, tmp_path, monkeypatch):
         """The bridge's other endpoint is in billing, which is not a party product member:
         emit-gold would fail, so the pass says so -- and the compile still passes."""
         result = self._run(tmp_path, monkeypatch, "--all")
         assert result.exit_code == 0, result.output
-        assert "Gold product party: not shape-checked" in result.output
+        assert "Data product party: not shape-checked" in result.output
         assert "emit-gold fails the same way" in result.output
 
     def test_the_json_payload_carries_the_products(self, tmp_path, monkeypatch):
@@ -490,7 +490,7 @@ class TestCompileCheckSecurityUnproven:
         result = TestCompileCheckProductPass._run(tmp_path, monkeypatch, "--all")
         assert result.exit_code != 0, result.output
         assert "security.coverage-unchecked" in result.output
-        assert "Gold product party: not shape-checked" not in result.output
+        assert "Data product party: not shape-checked" not in result.output
 
     def test_a_crash_stays_a_note_without_security(self, tmp_path, monkeypatch):
         self._crash_shaping(monkeypatch)

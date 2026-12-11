@@ -26,7 +26,7 @@
 
 <https://kairos.cnext.eu/ext> a owl:Ontology ;
     rdfs:label "Kairos Extension Vocabulary"@en ;
-    rdfs:comment "Policy vocabulary for explicit Silver identity, lineage, temporal, incremental and quality contracts and governed Gold product, measure, calendar and security contracts."@en ;
+    rdfs:comment "Policy vocabulary for explicit Silver identity, lineage, temporal, incremental and quality contracts and governed data product, measure, calendar and security contracts."@en ;
     owl:imports <https://kairos.cnext.eu/mdm> ;
     owl:versionInfo "2.0.0" .
 
@@ -255,7 +255,7 @@ kairos-ext:goldInclude a owl:AnnotationProperty ;
 
 kairos-ext:goldExcludeColumn a owl:AnnotationProperty ;
     rdfs:label "gold exclude column"@en ;
-    rdfs:comment "Keep one emitted Silver column out of the Gold product, as \"Table.column\" (issue #703). A Gold dimension otherwise mirrors its Silver model's full column set, so directly identifying personal data reaching Silver for legitimate operational use also reaches Power BI with no authorable way to stop it. Repeatable; set on the owl:Ontology resource. Fail-closed: a value naming no emitted Gold column is rejected (gold.unknown-excluded-column), so a Silver rename cannot silently re-expose the column. This is a projection boundary, not access control -- use kairos-ext:securityPolicy for role-based hiding of a column Gold should still carry."@en ;
+    rdfs:comment "Keep one emitted Silver column out of the domain's Gold table, and so out of every data product, as \"Table.column\" (issue #703). A Gold dimension otherwise mirrors its Silver model's full column set, so directly identifying personal data reaching Silver for legitimate operational use also reaches Power BI with no authorable way to stop it. Repeatable; set on the owl:Ontology resource. Fail-closed: a value naming no emitted Gold column is rejected (gold.unknown-excluded-column), so a Silver rename cannot silently re-expose the column. This is a projection boundary, not access control -- use kairos-ext:securityPolicy for role-based hiding of a column Gold should still carry."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
@@ -285,7 +285,7 @@ kairos-ext:goldPrimaryRelationship a owl:AnnotationProperty ;
 
 kairos-ext:goldExcludeRelationship a owl:AnnotationProperty ;
     rdfs:label "gold exclude relationship"@en ;
-    rdfs:comment "Leave one Silver relationship out of this Gold product, as \"Table.column -> Table.column\" (issue #1012). The relationship stays a true fact in Silver; the product decision is only that this model filters through another route, e.g. branch through job rather than directly. The foreign-key column is kept (hidden by its role); combine with kairos-ext:goldExcludeColumn to remove it too. This is the tool for the remedy gold.ambiguous-path suggests, \"remove the redundant route\", without deleting a true fact from the binding. Applies to foreign-key and bridge edges; a calendar role is removed by dropping its kairos-ext:rolePlayingDate. Repeatable; set on the owl:Ontology resource. Fail-closed: a value between two tables of the product that names no Silver relationship of it is rejected (gold.unknown-excluded-relationship); a value with a table outside the product does not apply to that product, so a shared domain can exclude an edge that only one of its products holds, and compile --all --check fails a value that applies in no product including its domain (#1168)."@en ;
+    rdfs:comment "Leave one Silver relationship out of this data product, as \"Table.column -> Table.column\" (issue #1012). The relationship stays a true fact in Silver; the product decision is only that this model filters through another route, e.g. branch through job rather than directly. The foreign-key column is kept (hidden by its role); combine with kairos-ext:goldExcludeColumn to remove it too. This is the tool for the remedy gold.ambiguous-path suggests, \"remove the redundant route\", without deleting a true fact from the binding. Applies to foreign-key and bridge edges; a calendar role is removed by dropping its kairos-ext:rolePlayingDate. Repeatable; set on the owl:Ontology resource. Fail-closed: a value between two tables of the product that names no Silver relationship of it is rejected (gold.unknown-excluded-relationship); a value with a table outside the product does not apply to that product, so a shared domain can exclude an edge that only one of its products holds, and compile --all --check fails a value that applies in no product including its domain (#1168)."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
@@ -297,13 +297,13 @@ kairos-ext:goldRelationshipCrossFilter a owl:AnnotationProperty ;
 
 kairos-ext:bpaIgnoreRule a owl:AnnotationProperty ;
     rdfs:label "BPA ignore rule"@en ;
-    rdfs:comment "Record that one Power BI Best Practice Analyzer rule does not hold for one object of this Gold product, as \"<RULE_ID> on <model|table|column|measure|relationship> [<target>]: <reason>\" (DD-238, issue #976). Targets are a table name, \"table.column\", a measureId, or \"Table.column -> Table.column\"; 'model' takes none. The reason is mandatory: an exception is a registered claim that someone looked and decided (DD-234), not a suppression list. Emitted on that object as the BestPracticeAnalyzer_IgnoreRules annotation, which Tabular Editor honours (the dataplatform's post-deploy BPA notebook applies it to Semantic Link Labs findings), and listed in the product report. A blocking compile check honours it for the object it names. Repeatable; set on the owl:Ontology resource. Fail-closed: an unknown rule ID, a rule that cannot apply to that kind of object, or a target the product does not emit is rejected. The rule IDs and their dispositions are listed in docs/guide/BPA_PROFILE.md. The product file names only tables its product holds (DD-266): a value naming any other table fails."@en ;
+    rdfs:comment "Record that one Power BI Best Practice Analyzer rule does not hold for one object of this data product, as \"<RULE_ID> on <model|table|column|measure|relationship> [<target>]: <reason>\" (DD-238, issue #976). Targets are a table name, \"table.column\", a measureId, or \"Table.column -> Table.column\"; 'model' takes none. The reason is mandatory: an exception is a registered claim that someone looked and decided (DD-234), not a suppression list. Emitted on that object as the BestPracticeAnalyzer_IgnoreRules annotation, which Tabular Editor honours (the dataplatform's post-deploy BPA notebook applies it to Semantic Link Labs findings), and listed in the product report. A blocking compile check honours it for the object it names. Repeatable; set on the owl:Ontology resource. Fail-closed: an unknown rule ID, a rule that cannot apply to that kind of object, or a target the product does not emit is rejected. The rule IDs and their dispositions are listed in docs/guide/BPA_PROFILE.md. The product file names only tables its product holds (DD-266): a value naming any other table fails."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
 kairos-ext:practiceException a owl:AnnotationProperty ;
     rdfs:label "practice exception"@en ;
-    rdfs:comment "Record that one excusable modelling practice does not hold for one object of this Gold product, as \"<RULE> on <model|table|column|measure|relationship> [<target>]: <reason>\" (DD-240, issue #996). RULE is a semantic-model practice from docs/guide/practices/semantic-model.md, e.g. semantic-model.fact-to-fact, or a Best Practice Analyzer rule ID. The same mechanism as kairos-ext:bpaIgnoreRule, under the name that covers both, with the same targets and the same fail-closed checks: the reason is mandatory, an unknown or unexcusable rule, a rule that cannot apply to that kind of object, or a target the product does not emit is rejected, and an exception that excuses nothing fails. BPA rules are emitted as the BestPracticeAnalyzer_IgnoreRules annotation; every exception is listed in the product report. Repeatable; set on the owl:Ontology resource."@en ;
+    rdfs:comment "Record that one excusable modelling practice does not hold for one object of this data product, as \"<RULE> on <model|table|column|measure|relationship> [<target>]: <reason>\" (DD-240, issue #996). RULE is a semantic-model practice from docs/guide/practices/semantic-model.md, e.g. semantic-model.fact-to-fact, or a Best Practice Analyzer rule ID. The same mechanism as kairos-ext:bpaIgnoreRule, under the name that covers both, with the same targets and the same fail-closed checks: the reason is mandatory, an unknown or unexcusable rule, a rule that cannot apply to that kind of object, or a target the product does not emit is rejected, and an exception that excuses nothing fails. BPA rules are emitted as the BestPracticeAnalyzer_IgnoreRules annotation; every exception is listed in the product report. Repeatable; set on the owl:Ontology resource."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
@@ -378,7 +378,7 @@ kairos-ext:Measure a owl:Class ;
 
 kairos-ext:Parameter a owl:Class ;
     rdfs:label "Parameter"@en ;
-    rdfs:comment "A report parameter the Gold product offers every report on it (issue #1113, DD-262): a field parameter (the viewer picks which column or measure a visual shows), a selector (the viewer picks a label measures react to) or a numeric range (the viewer picks a number). Emitted as a disconnected calculated table that reads no Direct Lake data."@en .
+    rdfs:comment "A report parameter the data product offers every report on it (issue #1113, DD-262): a field parameter (the viewer picks which column or measure a visual shows), a selector (the viewer picks a label measures react to) or a numeric range (the viewer picks a number). Emitted as a disconnected calculated table that reads no Direct Lake data."@en .
 
 kairos-ext:CalculationGroup a owl:Class ;
     rdfs:label "Calculation group"@en ;
@@ -394,7 +394,7 @@ kairos-ext:CalendarProfile a owl:Class ;
 
 kairos-ext:SecurityPolicy a owl:Class ;
     rdfs:label "Security policy"@en ;
-    rdfs:comment "Fail-closed row-level security for one Gold product, generated from grant tables (DD-263, DD-265). Authored only in <domain>-security-ext.ttl."@en .
+    rdfs:comment "Fail-closed row-level security for one data product, generated from grant tables (DD-263, DD-265). Authored only in <domain>-security-ext.ttl."@en .
 
 kairos-ext:EntitlementTable a owl:Class ;
     rdfs:label "Entitlement table"@en ;
@@ -780,7 +780,7 @@ kairos-ext:bridgeAllocationSemantics a owl:AnnotationProperty ;
 
 kairos-ext:measure a owl:AnnotationProperty ;
     rdfs:label "measure"@en ;
-    rdfs:comment "Links a Gold product ontology to a first-class governed measure."@en ;
+    rdfs:comment "Links a data product ontology to a first-class governed measure."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range kairos-ext:Measure .
 
@@ -863,7 +863,7 @@ kairos-ext:measureFormatStringExpression a owl:AnnotationProperty ;
 
 kairos-ext:parameter a owl:AnnotationProperty ;
     rdfs:label "parameter"@en ;
-    rdfs:comment "Links a Gold product ontology to a Parameter. An unlinked Parameter fails closed, like an unlinked Measure."@en ;
+    rdfs:comment "Links a data product ontology to a Parameter. An unlinked Parameter fails closed, like an unlinked Measure."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range kairos-ext:Parameter .
 
@@ -925,7 +925,7 @@ kairos-ext:parameterFormatString a owl:AnnotationProperty ;
 
 kairos-ext:calculationGroup a owl:AnnotationProperty ;
     rdfs:label "calculation group"@en ;
-    rdfs:comment "Links a Gold product ontology to an authored CalculationGroup. An unlinked group fails closed."@en ;
+    rdfs:comment "Links a data product ontology to an authored CalculationGroup. An unlinked group fails closed."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range kairos-ext:CalculationGroup .
 
@@ -984,7 +984,7 @@ kairos-ext:calculationItemColumnDependency a owl:AnnotationProperty ;
 
 kairos-ext:calendarProfile a owl:AnnotationProperty ;
     rdfs:label "calendar profile"@en ;
-    rdfs:comment "Links a Gold product to its approved calendar contract."@en ;
+    rdfs:comment "Links a domain's Gold tables to their approved calendar contract (dim_date). Its date roles are authored per data product (DD-266)."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range kairos-ext:CalendarProfile .
 
@@ -1050,13 +1050,13 @@ kairos-ext:calendarApprovalStatus a owl:AnnotationProperty ;
 kairos-ext:securityPolicy a owl:AnnotationProperty ;
     rdfs:label "security policy"@en ;
     owl:deprecated true ;
-    rdfs:comment "Retired (DD-263): linked a domain ontology to its security policy. A policy now lives in model/security/ and names its Gold product with securesProduct. In a domain file it fails with security.policy-in-domain-extension, in a policy file with security.retired-term."@en ;
+    rdfs:comment "Retired (DD-263): linked a domain ontology to its security policy. A policy now lives in model/security/ and names its data product with securesProduct. In a domain file it fails with security.policy-in-domain-extension, in a policy file with security.retired-term."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range kairos-ext:SecurityPolicy .
 
 kairos-ext:securesProduct a owl:AnnotationProperty ;
     rdfs:label "secures product"@en ;
-    rdfs:comment "The Gold product a security policy secures: a product declared in kairos.yaml, or a domain standing alone as its own product (DD-263). Exactly one per policy and one policy per product; authored in model/security/*.ttl. A name no product has fails with security.unknown-product."@en ;
+    rdfs:comment "The data product a security policy secures: a product declared in kairos.yaml, or a domain standing alone as its own product (DD-263). Exactly one per policy and one policy per product; authored in model/security/*.ttl. A name no product has fails with security.unknown-product."@en ;
     rdfs:domain kairos-ext:SecurityPolicy ;
     rdfs:range xsd:string .
 

@@ -1,6 +1,6 @@
-# Secure a Gold product with row-level security
+# Secure a data product with row-level security
 
-**Skill:** `kairos-design-gold` (section "Row-level security")
+**Skill:** `kairos-design-data-product` (section "Row-level security")
 
 Row-level security (RLS) decides which rows of a Power BI semantic model a user sees. The
 toolkit generates it from **grant tables**: warehouse tables in which each row is one grant
@@ -8,8 +8,10 @@ for one user. The hub declares where those tables are and which Gold columns the
 with; the dataplatform loads them; the workspace admin assigns users to the role. Who is
 granted what never lives in the hub (DD-263, DD-265).
 
-Security is optional and applies only to the semantic model. A hub that authors none emits
-exactly what it emitted before.
+Security secures a **data product**: it is a role in that product's semantic model, not a
+property of a domain's Gold tables. Two products reading the same Gold tables can be secured
+differently. Security is optional; a hub that authors none emits exactly what it emitted
+before.
 
 ## Why the hub, not the workspace
 
@@ -173,7 +175,7 @@ Put together, a row is visible when:
 
 ## 2. Author the policy
 
-Security belongs to a **Gold product**, not to a domain: two products can read the same
+Security belongs to a **data product**, not to a domain: two products can read the same
 domain and need different rules. Each product's policy is a file in the hub-level folder
 `model/security/`, conventionally `model/security/<product>.ttl`, and names its product with
 `kairos-ext:securesProduct`. The product is one declared in `kairos.yaml` (`gold.products`),
@@ -455,7 +457,7 @@ Per-report scope is not generated.
 
 Once one product is secured, the others should not ship open by accident. A hub enables the
 security module with `gold.security: required` in `kairos.yaml`, and the first file in
-`model/security/` enables it too. From then on every Gold product must either have a policy
+`model/security/` enables it too. From then on every data product must either have a policy
 or record why every user may see all of its rows:
 
 ```yaml

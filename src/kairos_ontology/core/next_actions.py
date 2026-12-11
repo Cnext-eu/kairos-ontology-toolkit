@@ -171,7 +171,7 @@ ACTION_SKILLS: dict[str, str] = {
     "compile-emit": "kairos-execute-project",
     "validate-dbt": "kairos-execute-validate",
     "review-gold": "kairos-design-gold",
-    "review-security": "kairos-design-gold",
+    "review-security": "kairos-design-data-product",
     "review-mdm": "kairos-design-mdm",
     # DD-229/DD-230/DD-231: the architecture layer -- bounded contexts, aggregates,
     # invariants, and the "deliberately not in Silver" ledger -- is the context engineer's,
@@ -383,7 +383,7 @@ class HubInputSnapshot:
     #: action -- same precedent as ``bi_concept_mappings``.
     registered_concepts_unbound: int = 0
     #: DD-263: the hub enabled the security module (``gold.security: required`` or any
-    #: ``model/security/*.ttl``), so every Gold product must declare a policy or a waiver.
+    #: ``model/security/*.ttl``), so every data product must declare a policy or a waiver.
     security_required: bool = False
     #: DD-263: the ``model/security/*.ttl`` files, hub-relative. Empty is no observation.
     security_policy_files: tuple[str, ...] = ()
@@ -794,7 +794,7 @@ def _hub_level_actions(snapshot: HubInputSnapshot) -> list[NextAction]:
                     "`compile --check` and `emit-gold` prove coverage, not that the business "
                     "rules are right."
                 ),
-                command="kairos-ontology (invoke kairos-design-gold)",
+                command="kairos-ontology (invoke kairos-design-data-product)",
                 priority=62,
             )
         )
@@ -989,8 +989,8 @@ def _domain_actions(domain: DomainSnapshot, compile_ran: bool) -> list[NextActio
                 "review-gold",
                 ActionStatus.OPTIONAL,
                 rationale=(
-                    f"An authored Gold product policy exists for '{name}'. Optionally review "
-                    "and regenerate the Gold product; correctness is not auto-proven."
+                    f"Domain Gold tables are authored for '{name}'. Optionally review "
+                    "and regenerate them; correctness is not auto-proven."
                 ),
                 command=f"kairos-ontology (invoke kairos-design-gold) [{name}]",
                 priority=base + 40,

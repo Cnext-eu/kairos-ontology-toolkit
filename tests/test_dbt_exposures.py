@@ -51,7 +51,7 @@ from tests.scenarios.conftest import (
 )
 from tests.test_dbt_phases import _client_inputs
 
-# #619 Bugs 4/6: every Direct Lake (fabric) Gold product requires
+# #619 Bugs 4/6: every Direct Lake (fabric) data product requires
 # gold.direct_lake_connection (mirrors the fixture in test_gold_projector.py).
 _DIRECT_LAKE_HUB_ROOT = Path(tempfile.mkdtemp(prefix="kairos-exposures-hub-"))
 (_DIRECT_LAKE_HUB_ROOT / "kairos.yaml").write_text(
@@ -101,7 +101,7 @@ def _generate_gold(domain: str) -> dict[str, str]:
 
 
 def _gold_product_report(domain: str) -> dict:
-    """The projector's own Gold product report, from the Power BI bundle.
+    """The projector's own data product report, from the Power BI bundle.
 
     Still sourced from `generate_gold_artifacts`: the report is a Power BI-side
     artifact, unlike the dbt models, which moved into the medallion package (#665).
@@ -145,7 +145,7 @@ def test_exposures_yaml_depends_on_real_gold_models() -> None:
     assert exposure["owner"]["email"]
 
     # depends_on must be dbt ref() expressions naming *actual* Gold dbt models --
-    # not placeholders -- cross-checked against the projector's own Gold product
+    # not placeholders -- cross-checked against the projector's own data product
     # report (the same typed plan gold_render.py consumes to write the .sql files).
     gold_report = _gold_product_report("invoice")
     expected_models = {table["name"] for table in gold_report["tables"]}

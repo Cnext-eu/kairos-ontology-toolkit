@@ -97,7 +97,7 @@ stopping early is not a failure, it's a scope decision.
 | 3 | Ontology domains authored, `_master.ttl` synced, `validate` clean | `kairos-design-domain` |
 | 4 | EntityBindings authored, `compile --check`/`--explain` clean per domain | `kairos-design-mapping`, `kairos-develop-dbt-transformation` |
 | 5 | Silver dbt emitted (`compile --emit`), `validate-dbt`/`audit-silver-samples` run against real samples | `kairos-execute-project` |
-| 6 | Pattern-conformance / Gold / MDM projections, if in scope | `kairos-design-gold`, `kairos-design-mdm` |
+| 6 | Pattern-conformance / Gold / MDM projections, if in scope | `kairos-design-gold`, `kairos-design-data-product`, `kairos-design-mdm` |
 
 Stage 5 (`validate-dbt`, `audit-silver-samples` against real data, not just `compile
 --emit` succeeding) was skipped in both of this repo's dogfood runs so far — treat

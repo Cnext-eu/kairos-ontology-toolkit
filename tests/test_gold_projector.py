@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""DD-112/DD-113 profile-driven Gold product tests."""
+"""DD-112/DD-113 profile-driven data product tests."""
 
 from __future__ import annotations
 

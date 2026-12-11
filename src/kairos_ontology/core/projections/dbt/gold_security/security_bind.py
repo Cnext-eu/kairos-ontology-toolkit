@@ -2,7 +2,7 @@
 # Copyright 2026 Cnext.eu
 """Read authored ``kairos-ext:SecurityPolicy`` resources into graph-free facts.
 
-Security is authored per Gold product in ``model/security/*.ttl`` (DD-263): each policy
+Security is authored per data product in ``model/security/*.ttl`` (DD-263): each policy
 names its product with ``kairos-ext:securesProduct`` and links its grant tables (DD-265). :func:`misplaced_security_terms`
 finds security left in a domain's Gold extension, and :data:`RETIRED_TERMS` the terms
 that are no longer read, so both are refused instead of silently ignored.

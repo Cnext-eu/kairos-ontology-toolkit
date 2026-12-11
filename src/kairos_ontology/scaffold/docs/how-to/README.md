@@ -19,9 +19,9 @@ the [decision log](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main
 | Bind a code list, extend it locally, and map source codes to it | [Use reference data and code lists](use-reference-data.md) |
 | Handle logic a binding cannot express | [Write a contracted dbt model](write-a-contracted-dbt-model.md) |
 | Produce the dbt artifacts | [Compile and emit](compile-and-emit.md) |
-| Deliver a Power BI semantic model | [Design a Gold product](design-a-gold-product.md) |
-| Move measures and other model assets out of the domain extensions (DD-266) | [Migrate semantic-model assets to products](migrate-semantic-model-assets-to-products.md) |
-| Show each user only their own rows | [Secure a Gold product with row-level security](secure-a-gold-product.md) |
+| Deliver a Power BI semantic model | [Design a data product](design-a-data-product.md) |
+| Move measures and other model assets out of the domain extensions (DD-266) | [Migrate semantic-model assets to data products](migrate-semantic-model-assets-to-products.md) |
+| Show each user only their own rows | [Secure a data product with row-level security](secure-a-data-product.md) |
 | Use the output downstream | [Consume from a dataplatform](consume-from-a-dataplatform.md) |
 | Move to a newer toolkit | [Upgrade the toolkit](upgrade-the-toolkit.md) |
 | Record why a modelling choice was made | [Record a decision](record-a-decision.md) |

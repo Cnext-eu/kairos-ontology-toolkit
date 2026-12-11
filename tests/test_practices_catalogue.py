@@ -126,7 +126,9 @@ def test_every_rule_is_on_its_page(area):
 
 def test_the_design_skills_point_at_the_catalogue():
     """The skills reference the catalogue instead of restating it (#996)."""
-    gold = (REPO / ".claude" / "skills" / "kairos-design-gold" / "SKILL.md").read_text("utf-8")
+    gold = (
+        REPO / ".claude" / "skills" / "kairos-design-data-product" / "SKILL.md"
+    ).read_text("utf-8")
     architecture = (
         REPO / ".claude" / "skills" / "kairos-design-architecture" / "SKILL.md"
     ).read_text("utf-8")
