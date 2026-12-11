@@ -1,0 +1,50 @@
+table dim_country
+	lineageTag: 7d4d174c-57a2-ee00-6705-6e73521cc947
+	annotation Kairos_TableRole = "dimension"
+	annotation Kairos_SilverBinding = "country@1.0.0"
+
+	/// Physical surrogate join key; not business identity
+	column country_sk
+		dataType: String
+		isKey
+		isHidden
+		lineageTag: bc45afed-3099-2189-a4b3-95838050524c
+		sourceColumn: country_sk
+		summarizeBy: none
+
+	/// ISO code of the country.
+	column code
+		dataType: String
+		lineageTag: 06845472-4221-f2a6-72f8-529a0066b50a
+		sourceColumn: code
+		summarizeBy: none
+
+	/// English name of the country.
+	column country_name
+		dataType: String
+		lineageTag: 1e460fc1-b45b-b49e-072f-5915379fe3dd
+		sourceColumn: country_name
+		summarizeBy: none
+
+	/// Prepared source-identity policy reference
+	column _source_identity_ref
+		dataType: String
+		isHidden
+		lineageTag: 3c253153-e9bf-6249-6710-331f2a543830
+		sourceColumn: _source_identity_ref
+		summarizeBy: none
+
+	/// DD-108 loaded-at lineage timestamp
+	column _loaded_at
+		dataType: DateTime
+		isHidden
+		lineageTag: 7ef79ece-7ea7-f78e-d649-4476af063fe8
+		sourceColumn: _loaded_at
+		summarizeBy: none
+
+	partition dim_country = entity
+		mode: directLake
+		source
+			entityName: "dim_country"
+			schemaName: "gold_party"
+			expressionSource: 'DirectLake - Kairos Gold'

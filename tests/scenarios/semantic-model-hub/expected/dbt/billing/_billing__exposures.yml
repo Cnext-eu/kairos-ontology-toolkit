@@ -1,0 +1,16 @@
+version: 2
+exposures:
+- name: billing_gold_powerbi_report
+  label: Billing (Power BI)
+  type: dashboard
+  maturity: medium
+  url: https://app.powerbi.com/groups/me/reports/7fff5f0c-97c9-24c3-ff30-5668f6e24f0e
+  description: Power BI dimensional-powerbi-v1/1.0 report for the billing Gold domain,
+    built from 2 Gold model(s) on the fabric-warehouse adapter.
+  depends_on:
+  - ref('dim_date')
+  - ref('fact_invoice')
+  - ref('fact_payment')
+  owner:
+    name: billing Gold owner
+    email: billing-gold-owner@example.invalid

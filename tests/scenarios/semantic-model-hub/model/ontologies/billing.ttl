@@ -1,0 +1,68 @@
+@prefix billing: <https://example.test/ontology/billing#> .
+@prefix party: <https://example.test/ontology/party#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.test/ontology/billing> a owl:Ontology ;
+  owl:versionInfo "1.0.0" ;
+  owl:imports <https://example.test/ontology/party> ;
+  rdfs:label "Synthetic billing slice" .
+
+billing:Invoice a owl:Class ; rdfs:label "Invoice" ;
+  rdfs:comment "One issued invoice." .
+billing:Payment a owl:Class ; rdfs:label "Payment" ;
+  rdfs:comment "One payment received against an invoice." .
+
+billing:invoice_id a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the invoice." .
+billing:amount a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:decimal ;
+  rdfs:comment "Invoiced amount in contract currency." .
+billing:cost a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:decimal ;
+  rdfs:comment "Cost of the goods and services invoiced." .
+billing:internal_note a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:string ;
+  rdfs:comment "Free-text note for the billing team." .
+billing:customer_id a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:string ;
+  rdfs:comment "Customer business key the invoice is billed to." .
+billing:invoice_date a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:date ;
+  rdfs:comment "Calendar date the invoice was issued on." .
+billing:due_date a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:date ;
+  rdfs:comment "Calendar date the invoice must be paid by." .
+billing:ship_to_id a owl:DatatypeProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range xsd:string ;
+  rdfs:comment "Customer business key the goods were shipped to." .
+billing:shipTo a owl:ObjectProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range party:Customer ;
+  rdfs:comment "The customer the goods were shipped to." .
+billing:billedTo a owl:ObjectProperty ;
+  rdfs:domain billing:Invoice ; rdfs:range party:Customer ;
+  rdfs:comment "The customer this invoice is billed to." .
+
+billing:payment_id a owl:DatatypeProperty ;
+  rdfs:domain billing:Payment ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the payment." .
+billing:paid_amount a owl:DatatypeProperty ;
+  rdfs:domain billing:Payment ; rdfs:range xsd:decimal ;
+  rdfs:comment "Amount received." .
+billing:payment_date a owl:DatatypeProperty ;
+  rdfs:domain billing:Payment ; rdfs:range xsd:date ;
+  rdfs:comment "Calendar date the payment was received on." .
+billing:payment_invoice_id a owl:DatatypeProperty ;
+  rdfs:domain billing:Payment ; rdfs:range xsd:string ;
+  rdfs:comment "Business key of the invoice the payment settles." .
+billing:payer_id a owl:DatatypeProperty ;
+  rdfs:domain billing:Payment ; rdfs:range xsd:string ;
+  rdfs:comment "Customer business key of the payer." .
+billing:settles a owl:ObjectProperty ;
+  rdfs:domain billing:Payment ; rdfs:range billing:Invoice ;
+  rdfs:comment "The invoice this payment settles." .
+billing:paidBy a owl:ObjectProperty ;
+  rdfs:domain billing:Payment ; rdfs:range party:Customer ;
+  rdfs:comment "The customer who made the payment." .

@@ -1,0 +1,57 @@
+apiVersion: kairos.eu/v5
+kind: EntityBinding
+metadata:
+  name: erp-payment
+  domain: billing
+source:
+  relation: erp.payments
+target:
+  class: billing:Payment
+grain:
+  columns: [payment_id]
+identity:
+  strategy: source-natural
+  sourceKey: [payment_id]
+load:
+  mode: full-refresh
+fields:
+  - property: billing:payment_id
+    expression: payment_id
+  - property: billing:payment_invoice_id
+    expression: invoice_id
+  - property: billing:payer_id
+    expression: payer_id
+  - property: billing:paid_amount
+    expression: paid_amount
+  - property: billing:payment_date
+    expression: payment_date
+relationships:
+  - property: billing:settles
+    target: billing:Invoice
+    join:
+      - local: invoice_id
+        foreign: invoice_id
+    cardinality: many-to-one
+    mode: non-temporal
+    missingParent: error
+    ambiguousParent: error
+  - property: billing:paidBy
+    target: party:Customer
+    externalReference:
+      name: customer
+      domain: party
+      key:
+        - column: customer_id
+          type: string
+    join:
+      - local: payer_id
+        foreign: customer_id
+    cardinality: many-to-one
+    mode: non-temporal
+    missingParent: error
+    ambiguousParent: error
+quality:
+  - kind: unique
+    columns: [payment_id]
+  - kind: not-null
+    columns: [payment_id]

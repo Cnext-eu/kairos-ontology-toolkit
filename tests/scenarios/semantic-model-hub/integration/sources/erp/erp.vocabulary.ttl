@@ -1,0 +1,52 @@
+@prefix src: <https://example.test/source/erp#> .
+@prefix kb: <https://kairos.cnext.eu/bronze#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+src:erp a kb:SourceSystem ; rdfs:label "erp" ;
+  kb:database "erp_raw" ; kb:schema "dbo" ; kb:connectionType "jdbc" .
+
+src:invoices a kb:SourceTable ; kb:sourceSystem src:erp ;
+  kb:tableName "invoices" ; kb:primaryKeyColumns "invoice_id" .
+src:invoice_id a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "invoice_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_customer a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "customer_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_ship_to a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "ship_to_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_amount a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "amount" ; kb:dataType "decimal(18,2)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_cost a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "cost" ; kb:dataType "decimal(18,2)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_note a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "internal_note" ; kb:dataType "varchar(500)" ;
+  kb:nullable "true"^^xsd:boolean .
+src:invoice_date a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "invoice_date" ; kb:dataType "date" ;
+  kb:nullable "false"^^xsd:boolean .
+src:invoice_due_date a kb:SourceColumn ; kb:sourceTable src:invoices ;
+  kb:columnName "due_date" ; kb:dataType "date" ;
+  kb:nullable "false"^^xsd:boolean .
+
+src:payments a kb:SourceTable ; kb:sourceSystem src:erp ;
+  kb:tableName "payments" ; kb:primaryKeyColumns "payment_id" .
+src:payment_id a kb:SourceColumn ; kb:sourceTable src:payments ;
+  kb:columnName "payment_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:payment_invoice a kb:SourceColumn ; kb:sourceTable src:payments ;
+  kb:columnName "invoice_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:payment_payer a kb:SourceColumn ; kb:sourceTable src:payments ;
+  kb:columnName "payer_id" ; kb:dataType "varchar(30)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:payment_amount a kb:SourceColumn ; kb:sourceTable src:payments ;
+  kb:columnName "paid_amount" ; kb:dataType "decimal(18,2)" ;
+  kb:nullable "false"^^xsd:boolean .
+src:payment_date a kb:SourceColumn ; kb:sourceTable src:payments ;
+  kb:columnName "payment_date" ; kb:dataType "date" ;
+  kb:nullable "false"^^xsd:boolean .

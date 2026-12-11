@@ -1,0 +1,5 @@
+relationship 53778f9d-e8fc-5f83-492f-8ca383d641ae
+	crossFilteringBehavior: bothDirections
+	fromColumn: dim_customer.country_country_sk
+	toColumn: dim_country.country_sk
+	annotation BestPracticeAnalyzer_IgnoreRules = {"RuleIDs":["CHECK_IF_BI-DIRECTIONAL_AND_MANY-TO-MANY_RELATIONSHIPS_ARE_VALID"]}

@@ -1,0 +1,104 @@
+table fact_payment
+	lineageTag: 6fac1666-a117-5137-60fa-5a37e7cc2abe
+	annotation Kairos_TableRole = "fact"
+	annotation Kairos_SilverBinding = "payment@1.0.0"
+
+	/// Sum of payments received in the filter context.
+	measure 'Paid Amount' = SUM(fact_payment[paid_amount])
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Payments
+		lineageTag: 5957fe0c-a2a3-30fe-fbf5-45775b37aec9
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Payments filtered by the date they were received instead of the invoice date.
+	measure 'Paid by Payment Date' = CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[payment_date], dim_date[full_date]))
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Payments
+		lineageTag: e3301b80-9cbb-b589-4ac6-defff30eaba8
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Physical surrogate join key; not business identity
+	column payment_sk
+		dataType: String
+		isHidden
+		lineageTag: 749bdfd2-8d18-6834-083c-9b7c09f696dd
+		sourceColumn: payment_sk
+		summarizeBy: none
+
+	/// Business key of the payment.
+	column payment_id
+		dataType: String
+		lineageTag: 617160f5-a25c-318b-769a-1d947accfc82
+		sourceColumn: payment_id
+		summarizeBy: none
+
+	/// Business key of the invoice the payment settles.
+	column payment_invoice_id
+		dataType: String
+		lineageTag: a57bdb4d-8a82-efbf-c59c-21a2632205a4
+		sourceColumn: payment_invoice_id
+		summarizeBy: none
+
+	/// Customer business key of the payer.
+	column payer_id
+		dataType: String
+		lineageTag: 5f47a7d5-5f6c-2a1e-3192-a8784164741c
+		sourceColumn: payer_id
+		summarizeBy: none
+
+	/// Amount received.
+	column paid_amount
+		dataType: Decimal
+		lineageTag: 3609cd2f-fa78-6863-68d1-56f14c0d2147
+		sourceColumn: paid_amount
+		summarizeBy: none
+
+	/// Calendar date the payment was received on.
+	column payment_date
+		dataType: DateTime
+		lineageTag: 51636f4a-7df5-95c8-987d-f859c691dd63
+		sourceColumn: payment_date
+		summarizeBy: none
+
+	/// Surrogate reference to Invoice
+	column invoice_sk
+		dataType: String
+		isHidden
+		lineageTag: 9c52e03f-1047-6587-a30e-e49864480059
+		sourceColumn: invoice_sk
+		summarizeBy: none
+
+	/// Surrogate reference to external party.customer
+	column customer_sk
+		dataType: String
+		isHidden
+		lineageTag: 24baf88f-6873-6186-29b2-e77a53179d9e
+		sourceColumn: customer_sk
+		summarizeBy: none
+
+	/// Prepared source-identity policy reference
+	column _source_identity_ref
+		dataType: String
+		isHidden
+		lineageTag: 35acf5fb-f076-a509-e663-4e02656a2733
+		sourceColumn: _source_identity_ref
+		summarizeBy: none
+
+	/// DD-108 loaded-at lineage timestamp
+	column _loaded_at
+		dataType: DateTime
+		isHidden
+		lineageTag: 0e7657d6-60c8-dc05-e2cf-8c3acb62f359
+		sourceColumn: _loaded_at
+		summarizeBy: none
+
+	partition fact_payment = entity
+		mode: directLake
+		source
+			entityName: "fact_payment"
+			schemaName: "gold_billing"
+			expressionSource: 'DirectLake - Kairos Gold'

@@ -1,0 +1,655 @@
+{
+  "calculation_groups": {
+    "date_basis": {
+      "items": [
+        {
+          "name": "Calendar",
+          "ordinal": 0
+        },
+        {
+          "name": "Invoice date",
+          "ordinal": 1
+        }
+      ],
+      "precedence": 20,
+      "table": "Date Basis"
+    },
+    "time-intelligence": {
+      "items": [
+        {
+          "name": "Current",
+          "ordinal": 0
+        },
+        {
+          "name": "YTD",
+          "ordinal": 1
+        },
+        {
+          "name": "QTD",
+          "ordinal": 2
+        },
+        {
+          "name": "MTD",
+          "ordinal": 3
+        },
+        {
+          "name": "PM",
+          "ordinal": 4
+        },
+        {
+          "name": "PY",
+          "ordinal": 5
+        },
+        {
+          "name": "MoM %",
+          "ordinal": 6
+        },
+        {
+          "name": "YoY %",
+          "ordinal": 7
+        },
+        {
+          "name": "PY-2",
+          "ordinal": 8
+        },
+        {
+          "name": "QoQ %",
+          "ordinal": 9
+        },
+        {
+          "name": "YoY \u0394",
+          "ordinal": 10
+        }
+      ],
+      "precedence": null,
+      "table": "Time Intelligence"
+    }
+  },
+  "model_tables": [
+    "dim_country",
+    "dim_customer",
+    "fact_invoice",
+    "fact_payment",
+    "dim_date",
+    "Time Intelligence",
+    "Finance measure",
+    "Date Basis"
+  ],
+  "parameters": {
+    "finance_measure": {
+      "items": [
+        "(\"Invoiced\", NAMEOF('fact_invoice'[Total Invoice Amount]), 0)",
+        "(\"Paid\", NAMEOF('fact_payment'[Paid Amount]), 1)",
+        "(\"Customers\", NAMEOF('dim_customer'[Customer Count]), 2)"
+      ],
+      "kind": "field"
+    }
+  },
+  "perspectives": {
+    "Customers": {
+      "dim_country": {
+        "columns": [
+          "country_sk",
+          "code",
+          "country_name",
+          "_source_identity_ref",
+          "_loaded_at"
+        ],
+        "measures": []
+      },
+      "dim_customer": {
+        "columns": [
+          "customer_sk",
+          "customer_id",
+          "customer_name",
+          "country_code",
+          "head_office_country_code",
+          "signed_up_on",
+          "country_country_sk",
+          "head_office_country_country_sk",
+          "_source_identity_ref",
+          "_loaded_at"
+        ],
+        "measures": [
+          "Customer Count"
+        ]
+      }
+    },
+    "Finance": {
+      "fact_invoice": {
+        "columns": [
+          "invoice_sk",
+          "invoice_id",
+          "amount",
+          "cost",
+          "customer_id",
+          "ship_to_id",
+          "invoice_date",
+          "due_date",
+          "billed_to_customer_sk",
+          "ship_to_customer_sk",
+          "_source_identity_ref",
+          "_loaded_at"
+        ],
+        "measures": [
+          "Amount by Due Date",
+          "Margin",
+          "Total Cost",
+          "Total Invoice Amount"
+        ]
+      },
+      "fact_payment": {
+        "columns": [
+          "payment_sk",
+          "payment_id",
+          "payment_invoice_id",
+          "payer_id",
+          "paid_amount",
+          "payment_date",
+          "invoice_sk",
+          "customer_sk",
+          "_source_identity_ref",
+          "_loaded_at"
+        ],
+        "measures": [
+          "Paid Amount",
+          "Paid by Payment Date"
+        ]
+      }
+    }
+  },
+  "relationships": [
+    {
+      "active": true,
+      "cross_filter": "bothDirections",
+      "from": "dim_customer.country_country_sk",
+      "from_cardinality": "many",
+      "to": "dim_country.country_sk",
+      "to_cardinality": "one"
+    },
+    {
+      "active": true,
+      "cross_filter": "oneDirection",
+      "from": "fact_invoice.billed_to_customer_sk",
+      "from_cardinality": "many",
+      "to": "dim_customer.customer_sk",
+      "to_cardinality": "one"
+    },
+    {
+      "active": false,
+      "cross_filter": "oneDirection",
+      "from": "fact_invoice.due_date",
+      "from_cardinality": "many",
+      "to": "dim_date.full_date",
+      "to_cardinality": "one"
+    },
+    {
+      "active": true,
+      "cross_filter": "oneDirection",
+      "from": "fact_invoice.invoice_date",
+      "from_cardinality": "many",
+      "to": "dim_date.full_date",
+      "to_cardinality": "one"
+    },
+    {
+      "active": false,
+      "cross_filter": "oneDirection",
+      "from": "fact_invoice.ship_to_customer_sk",
+      "from_cardinality": "many",
+      "to": "dim_customer.customer_sk",
+      "to_cardinality": "one"
+    },
+    {
+      "active": false,
+      "cross_filter": "oneDirection",
+      "from": "fact_payment.customer_sk",
+      "from_cardinality": "many",
+      "to": "dim_customer.customer_sk",
+      "to_cardinality": "one"
+    },
+    {
+      "active": true,
+      "cross_filter": "oneDirection",
+      "from": "fact_payment.invoice_sk",
+      "from_cardinality": "many",
+      "to": "fact_invoice.invoice_sk",
+      "to_cardinality": "one"
+    },
+    {
+      "active": false,
+      "cross_filter": "oneDirection",
+      "from": "fact_payment.payment_date",
+      "from_cardinality": "many",
+      "to": "dim_date.full_date",
+      "to_cardinality": "one"
+    }
+  ],
+  "roles": [],
+  "tables": {
+    "Finance measure": {
+      "columns": {
+        "Finance measure": {
+          "data_type": "string",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "Finance measure Fields": {
+          "data_type": "string",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "Finance measure Order": {
+          "data_type": "int64",
+          "format": "0",
+          "hidden": true,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {}
+    },
+    "dim_country": {
+      "columns": {
+        "_loaded_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "_source_identity_ref": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "country_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "country_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": true
+        }
+      },
+      "hidden": false,
+      "measures": {}
+    },
+    "dim_customer": {
+      "columns": {
+        "_loaded_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "_source_identity_ref": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "country_code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "country_country_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "customer_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "customer_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "customer_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": true
+        },
+        "head_office_country_code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "head_office_country_country_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "signed_up_on": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {
+        "Customer Count": {
+          "description": "Number of distinct customers in the filter context.",
+          "expression": "DISTINCTCOUNT(dim_customer[customer_id])\ndataType: int64",
+          "folder": "Customers",
+          "format": "#,##0",
+          "hidden": false,
+          "lifecycle": "approved"
+        }
+      }
+    },
+    "dim_date": {
+      "columns": {
+        "calendar_locale": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "calendar_time_zone": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "date_key": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "day_of_month": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "fiscal_year_start_month": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "full_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": true
+        },
+        "is_holiday": {
+          "data_type": "Boolean",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "month_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "month_number": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "period_closure_policy": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "quarter_number": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "week_number": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "week_pattern": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "week_start_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "year_number": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {}
+    },
+    "fact_invoice": {
+      "columns": {
+        "_loaded_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "_source_identity_ref": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "amount": {
+          "data_type": "Decimal",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "billed_to_customer_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "cost": {
+          "data_type": "Decimal",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "customer_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "due_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "invoice_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "invoice_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "invoice_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "ship_to_customer_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "ship_to_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {
+        "Amount by Due Date": {
+          "description": "Invoiced amount filtered by the due date instead of the invoice date.",
+          "expression": "CALCULATE([Total Invoice Amount], USERELATIONSHIP(fact_invoice[due_date], dim_date[full_date]))\ndataType: decimal",
+          "folder": "Finance",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        },
+        "Margin": {
+          "description": "Invoiced amount less cost.",
+          "expression": "[Total Invoice Amount] - [Total Cost]\ndataType: decimal",
+          "folder": "Finance\\Cost",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        },
+        "Total Cost": {
+          "description": "Sum of invoiced cost in the filter context.",
+          "expression": "SUM(fact_invoice[cost])\ndataType: decimal",
+          "folder": "Finance\\Cost",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        },
+        "Total Invoice Amount": {
+          "description": "Sum of invoiced amounts in the filter context.",
+          "expression": "SUM(fact_invoice[amount])\ndataType: decimal",
+          "folder": "Finance",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        }
+      }
+    },
+    "fact_payment": {
+      "columns": {
+        "_loaded_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "_source_identity_ref": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "customer_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "invoice_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
+        "paid_amount": {
+          "data_type": "Decimal",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "payer_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "payment_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "payment_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "payment_invoice_id": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "payment_sk": {
+          "data_type": "String",
+          "format": "",
+          "hidden": true,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {
+        "Paid Amount": {
+          "description": "Sum of payments received in the filter context.",
+          "expression": "SUM(fact_payment[paid_amount])\ndataType: decimal",
+          "folder": "Payments",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        },
+        "Paid by Payment Date": {
+          "description": "Payments filtered by the date they were received instead of the invoice date.",
+          "expression": "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[payment_date], dim_date[full_date]))\ndataType: decimal",
+          "folder": "Payments",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        }
+      }
+    }
+  }
+}

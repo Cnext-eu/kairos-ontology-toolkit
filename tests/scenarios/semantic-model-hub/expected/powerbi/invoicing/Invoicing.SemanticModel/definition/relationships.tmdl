@@ -1,0 +1,37 @@
+relationship 53778f9d-e8fc-5f83-492f-8ca383d641ae
+	crossFilteringBehavior: bothDirections
+	fromColumn: dim_customer.country_country_sk
+	toColumn: dim_country.country_sk
+	annotation BestPracticeAnalyzer_IgnoreRules = {"RuleIDs":["CHECK_IF_BI-DIRECTIONAL_AND_MANY-TO-MANY_RELATIONSHIPS_ARE_VALID"]}
+
+relationship 6ebada4b-6f9e-bbbd-48d8-05fc1d0b2326
+	fromColumn: fact_invoice.billed_to_customer_sk
+	toColumn: dim_customer.customer_sk
+
+relationship 40149baa-b3e9-d777-3ba7-ae45e34c8718
+	isActive: false
+	fromColumn: fact_invoice.ship_to_customer_sk
+	toColumn: dim_customer.customer_sk
+
+relationship 27928e48-3fa3-93bd-ca5a-2e147c9ca349
+	isActive: false
+	fromColumn: fact_payment.customer_sk
+	toColumn: dim_customer.customer_sk
+
+relationship 2fc6566b-6b72-73e4-e684-4d624bc4293f
+	fromColumn: fact_payment.invoice_sk
+	toColumn: fact_invoice.invoice_sk
+
+relationship ee6eee52-c0a5-10e2-e502-24185313f86b
+	isActive: false
+	fromColumn: fact_invoice.due_date
+	toColumn: dim_date.full_date
+
+relationship 4d7d8c2a-5752-420f-a918-c2096f44776b
+	fromColumn: fact_invoice.invoice_date
+	toColumn: dim_date.full_date
+
+relationship 5da7d60c-6552-ce60-50fb-96326902783e
+	isActive: false
+	fromColumn: fact_payment.payment_date
+	toColumn: dim_date.full_date

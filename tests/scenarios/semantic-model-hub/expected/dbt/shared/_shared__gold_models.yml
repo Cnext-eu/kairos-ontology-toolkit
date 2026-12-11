@@ -1,0 +1,71 @@
+version: 2
+models:
+- name: dim_date
+  description: Approved governed calendar dimension.
+  meta:
+    calendar_profile: https://example.test/ontology/billing#BillingCalendar
+    calendar_approved: true
+    calendar_start: '2020-01-01'
+    calendar_end: '2030-12-31'
+  columns:
+  - name: date_key
+    description: YYYYMMDD date key.
+    tests:
+    - not_null
+    - unique
+  - name: full_date
+    description: Calendar date.
+    tests:
+    - not_null
+    - unique
+  - name: year_number
+    description: Calendar year.
+    tests:
+    - not_null
+  - name: quarter_number
+    description: Calendar quarter, 1-4.
+    tests:
+    - not_null
+  - name: month_number
+    description: Calendar month, 1-12.
+    tests:
+    - not_null
+  - name: month_name
+    description: Full month name, in the calendar locale.
+    tests:
+    - not_null
+  - name: day_of_month
+    description: Day of the month, 1-31.
+    tests:
+    - not_null
+  - name: week_number
+    description: ISO 8601 week of the year, 1-53.
+    tests:
+    - not_null
+  - name: week_start_date
+    description: Monday that starts the ISO week; sorts and groups weeks across a
+      year boundary.
+    tests:
+    - not_null
+  - name: fiscal_year_start_month
+    description: Declared fiscal year start month, from the calendar profile.
+    tests:
+    - not_null
+  - name: week_pattern
+    description: Declared week-numbering convention, from the calendar profile.
+    tests:
+    - not_null
+  - name: calendar_locale
+    description: Declared locale, from the calendar profile.
+    tests:
+    - not_null
+  - name: calendar_time_zone
+    description: Declared time zone, from the calendar profile.
+    tests:
+    - not_null
+  - name: period_closure_policy
+    description: Declared period-closure policy, from the calendar profile.
+    tests:
+    - not_null
+  - name: is_holiday
+    description: Whether the date is a holiday; null when no holiday source is configured.

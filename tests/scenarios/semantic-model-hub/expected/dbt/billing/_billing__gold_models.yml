@@ -1,0 +1,120 @@
+version: 2
+models:
+- name: fact_invoice
+  description: fact product table sourced from invoice@1.0.0
+  meta:
+    gold_profile: dimensional-powerbi-v1
+    gold_profile_version: '1.0'
+    table_role: fact
+    source_model: invoice
+    source_version: 1.0.0
+  columns:
+  - name: invoice_sk
+    description: Physical surrogate join key; not business identity
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+    - unique
+  - name: invoice_id
+    description: Business key of the invoice.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: amount
+    description: Invoiced amount in contract currency.
+    data_type: DECIMAL(18,2)
+    tests: []
+  - name: cost
+    description: Cost of the goods and services invoiced.
+    data_type: DECIMAL(18,2)
+    tests: []
+  - name: customer_id
+    description: Customer business key the invoice is billed to.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: ship_to_id
+    description: Customer business key the goods were shipped to.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: invoice_date
+    description: Calendar date the invoice was issued on.
+    data_type: DATE
+    tests: []
+  - name: due_date
+    description: Calendar date the invoice must be paid by.
+    data_type: DATE
+    tests: []
+  - name: billed_to_customer_sk
+    description: Surrogate reference to external party.customer
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: ship_to_customer_sk
+    description: Surrogate reference to external party.customer
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _source_identity_ref
+    description: Prepared source-identity policy reference
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _loaded_at
+    description: DD-108 loaded-at lineage timestamp
+    data_type: DATETIME2(6)
+    tests:
+    - not_null
+- name: fact_payment
+  description: fact product table sourced from payment@1.0.0
+  meta:
+    gold_profile: dimensional-powerbi-v1
+    gold_profile_version: '1.0'
+    table_role: fact
+    source_model: payment
+    source_version: 1.0.0
+  columns:
+  - name: payment_sk
+    description: Physical surrogate join key; not business identity
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+    - unique
+  - name: payment_id
+    description: Business key of the payment.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: payment_invoice_id
+    description: Business key of the invoice the payment settles.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: payer_id
+    description: Customer business key of the payer.
+    data_type: VARCHAR(30)
+    tests: []
+  - name: paid_amount
+    description: Amount received.
+    data_type: DECIMAL(18,2)
+    tests: []
+  - name: payment_date
+    description: Calendar date the payment was received on.
+    data_type: DATE
+    tests: []
+  - name: invoice_sk
+    description: Surrogate reference to Invoice
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: customer_sk
+    description: Surrogate reference to external party.customer
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _source_identity_ref
+    description: Prepared source-identity policy reference
+    data_type: VARCHAR(8000)
+    tests:
+    - not_null
+  - name: _loaded_at
+    description: DD-108 loaded-at lineage timestamp
+    data_type: DATETIME2(6)
+    tests:
+    - not_null

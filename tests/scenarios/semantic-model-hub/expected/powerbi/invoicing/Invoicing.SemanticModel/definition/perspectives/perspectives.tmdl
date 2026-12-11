@@ -1,0 +1,57 @@
+perspective 'Customers'
+	annotation Kairos_SecurityBoundary = false
+
+	perspectiveTable dim_country
+		perspectiveColumn country_sk
+		perspectiveColumn code
+		perspectiveColumn country_name
+		perspectiveColumn _source_identity_ref
+		perspectiveColumn _loaded_at
+
+	perspectiveTable dim_customer
+		perspectiveColumn customer_sk
+		perspectiveColumn customer_id
+		perspectiveColumn customer_name
+		perspectiveColumn country_code
+		perspectiveColumn head_office_country_code
+		perspectiveColumn signed_up_on
+		perspectiveColumn country_country_sk
+		perspectiveColumn head_office_country_country_sk
+		perspectiveColumn _source_identity_ref
+		perspectiveColumn _loaded_at
+		perspectiveMeasure 'Customer Count'
+
+perspective 'Finance'
+	annotation Kairos_SecurityBoundary = false
+
+	perspectiveTable fact_invoice
+		perspectiveColumn invoice_sk
+		perspectiveColumn invoice_id
+		perspectiveColumn amount
+		perspectiveColumn cost
+		perspectiveColumn customer_id
+		perspectiveColumn ship_to_id
+		perspectiveColumn invoice_date
+		perspectiveColumn due_date
+		perspectiveColumn billed_to_customer_sk
+		perspectiveColumn ship_to_customer_sk
+		perspectiveColumn _source_identity_ref
+		perspectiveColumn _loaded_at
+		perspectiveMeasure 'Amount by Due Date'
+		perspectiveMeasure 'Margin'
+		perspectiveMeasure 'Total Cost'
+		perspectiveMeasure 'Total Invoice Amount'
+
+	perspectiveTable fact_payment
+		perspectiveColumn payment_sk
+		perspectiveColumn payment_id
+		perspectiveColumn payment_invoice_id
+		perspectiveColumn payer_id
+		perspectiveColumn paid_amount
+		perspectiveColumn payment_date
+		perspectiveColumn invoice_sk
+		perspectiveColumn customer_sk
+		perspectiveColumn _source_identity_ref
+		perspectiveColumn _loaded_at
+		perspectiveMeasure 'Paid Amount'
+		perspectiveMeasure 'Paid by Payment Date'

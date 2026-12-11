@@ -1,0 +1,37 @@
+// Gold measures: dimensional-powerbi-v1/1.0
+// Lifecycle is authored governance; syntax rendering is not data validation.
+
+// Lifecycle: approved
+// Home table: fact_invoice
+[Amount by Due Date] = CALCULATE([Total Invoice Amount], USERELATIONSHIP(fact_invoice[due_date], dim_date[full_date]))
+// Format: #,##0.00
+
+// Lifecycle: approved
+// Home table: fact_invoice
+[Margin] = [Total Invoice Amount] - [Total Cost]
+// Format: #,##0.00
+
+// Lifecycle: approved
+// Home table: fact_payment
+[Paid Amount] = SUM(fact_payment[paid_amount])
+// Format: #,##0.00
+
+// Lifecycle: approved
+// Home table: fact_payment
+[Paid by Payment Date] = CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[payment_date], dim_date[full_date]))
+// Format: #,##0.00
+
+// Lifecycle: approved
+// Home table: fact_invoice
+[Total Cost] = SUM(fact_invoice[cost])
+// Format: #,##0.00
+
+// Lifecycle: approved
+// Home table: fact_invoice
+[Total Invoice Amount] = SUM(fact_invoice[amount])
+// Format: #,##0.00
+
+// Lifecycle: approved
+// Home table: dim_customer
+[Customer Count] = DISTINCTCOUNT(dim_customer[customer_id])
+// Format: #,##0
