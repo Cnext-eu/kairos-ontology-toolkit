@@ -190,6 +190,56 @@ class TestCustomers:
             assert "references_outside_product" not in reports[product]
 
 
+# --- named assertions: invoicing-external, a selection over the same domains ------------
+
+
+class TestInvoicingExternal:
+    """DD-266 §4: the same two domains as `invoicing`, narrowed in the product file."""
+
+    def test_only_the_selected_tables(self, digests):
+        model = digests["invoicing-external"]
+        assert set(model["tables"]) == {"fact_invoice", "dim_customer", "dim_country", "dim_date"}
+
+    def test_selected_columns_visible_kept_keys_hidden_the_rest_gone(self, digests):
+        columns = digests["invoicing-external"]["tables"]["fact_invoice"]["columns"]
+        assert {name for name, column in columns.items() if not column["hidden"]} == {
+            "amount",
+            "invoice_date",
+            "invoice_id",
+        }
+        assert {name for name, column in columns.items() if column["hidden"]} == {
+            "invoice_sk",
+            "billed_to_customer_sk",
+            "ship_to_customer_sk",
+        }
+        assert "cost" not in columns and "due_date" not in columns
+
+    def test_an_unselected_key_of_an_excluded_relationship_is_gone(self, digests):
+        columns = digests["invoicing-external"]["tables"]["dim_customer"]["columns"]
+        assert "head_office_country_country_sk" not in columns
+        assert columns["country_country_sk"]["hidden"] is True
+
+    def test_its_own_measures_and_no_cost(self, digests):
+        assert _measures(digests["invoicing-external"]) == {
+            "Customer Count": "dim_customer",
+            "Invoice Count": "fact_invoice",
+            "Total Invoice Amount": "fact_invoice",
+        }
+
+    def test_one_date_role(self, digests):
+        model = digests["invoicing-external"]
+        roles = [item for item in model["relationships"] if item["to"] == "dim_date.full_date"]
+        assert [(item["from"], item["active"]) for item in roles] == [
+            ("fact_invoice.invoice_date", True)
+        ]
+
+    def test_invoicing_is_unaffected(self, digests):
+        """Selection changes one model only: invoicing still holds cost and payments."""
+        model = digests["invoicing"]
+        assert "fact_payment" in model["tables"]
+        assert "cost" in model["tables"]["fact_invoice"]["columns"]
+
+
 # --- the committed baseline -------------------------------------------------------------
 
 

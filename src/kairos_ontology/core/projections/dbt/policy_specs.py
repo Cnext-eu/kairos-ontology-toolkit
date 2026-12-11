@@ -1044,6 +1044,10 @@ class GoldProductFact:
     #: ``kairos-ext:goldRelationshipCrossFilter`` values, each
     #: ``"Table.column -> Table.column = both|single"`` (DD-238).
     relationship_cross_filters: AuthoredValuesFact | None = None
+    #: ``kairos-ext:goldSelectTable`` / ``goldSelectColumn`` values (DD-266 §4). Read only
+    #: from a product file.
+    selected_tables: AuthoredValuesFact | None = None
+    selected_columns: AuthoredValuesFact | None = None
     #: ``kairos-ext:parameter`` links and every ``kairos-ext:Parameter`` (#1113).
     parameter_refs: AuthoredValuesFact | None = None
     parameters: tuple[ParameterFact, ...] = ()
@@ -1363,6 +1367,12 @@ class GoldProductSpec:
     #: references to columns and measures are checked when the product is shaped.
     parameters: tuple[ParameterSpec, ...] = ()
     calculation_groups: tuple[CalculationGroupSpec, ...] = ()
+    #: The product's selection (DD-266 §4): ``kairos-ext:goldSelectTable`` values, each a
+    #: Gold table name, and ``kairos-ext:goldSelectColumn`` values, each ``"Table.column"``.
+    #: Both empty means every table and column of the product's domains. Carried verbatim:
+    #: the tables they name only exist once the product has been shaped.
+    selected_tables: tuple[str, ...] = ()
+    selected_columns: tuple[str, ...] = ()
 
 
 class AdapterCapability(str, Enum):

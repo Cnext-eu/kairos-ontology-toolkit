@@ -484,6 +484,8 @@ MODEL_ASSET_PREDICATES: tuple[URIRef, ...] = (
     EXT.calculationGroup,
     EXT.bpaIgnoreRule,
     EXT.practiceException,
+    EXT.goldSelectTable,
+    EXT.goldSelectColumn,
 )
 #: Resource types that only a product file declares (DD-266).
 MODEL_ASSET_CLASSES: tuple[URIRef, ...] = (
@@ -584,6 +586,8 @@ def bind_product_model(path: Path, product_name: str) -> ProductModelFact:
         calculation_group_refs=product(EXT.calculationGroup),
         calculation_groups=_calculation_groups(graph),
         misplaced_security=misplaced_security_terms(graph),
+        selected_tables=product(EXT.goldSelectTable),
+        selected_columns=product(EXT.goldSelectColumn),
     )
     perspectives = tuple(
         sorted(

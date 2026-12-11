@@ -1,0 +1,74 @@
+table fact_invoice
+	lineageTag: d136c454-b326-34a1-d28d-f01983324671
+	annotation Kairos_TableRole = "fact"
+	annotation Kairos_SilverBinding = "invoice@1.0.0"
+
+	/// Sum of invoiced amounts in the filter context.
+	measure 'Total Invoice Amount' = SUM(fact_invoice[amount])
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Invoices
+		lineageTag: b3e3e213-b54f-eb3b-2ba7-0fa0f16430fb
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Number of invoices in the filter context.
+	measure 'Invoice Count' = COUNTROWS(fact_invoice)
+		dataType: int64
+		formatString: #,##0
+		displayFolder: Invoices
+		lineageTag: 36b16752-7b1b-2847-fceb-eecc89c0d1d7
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
+	/// Physical surrogate join key; not business identity
+	column invoice_sk
+		dataType: String
+		isHidden
+		lineageTag: 09cda7cd-65bc-ebf8-789d-97e79a083911
+		sourceColumn: invoice_sk
+		summarizeBy: none
+
+	/// Business key of the invoice.
+	column invoice_id
+		dataType: String
+		lineageTag: 70607ca6-9ccd-4821-561b-1e7b858b73c5
+		sourceColumn: invoice_id
+		summarizeBy: none
+
+	/// Invoiced amount in contract currency.
+	column amount
+		dataType: Decimal
+		lineageTag: ccb5872f-e400-2892-866a-76198d22728a
+		sourceColumn: amount
+		summarizeBy: none
+
+	/// Calendar date the invoice was issued on.
+	column invoice_date
+		dataType: DateTime
+		lineageTag: 35e6a3df-ad5a-b0c6-c5b0-c4893dcb051c
+		sourceColumn: invoice_date
+		summarizeBy: none
+
+	/// Surrogate reference to external party.customer
+	column billed_to_customer_sk
+		dataType: String
+		isHidden
+		lineageTag: 42bf05d4-d076-925f-ad8b-637263969cb3
+		sourceColumn: billed_to_customer_sk
+		summarizeBy: none
+
+	/// Surrogate reference to external party.customer
+	column ship_to_customer_sk
+		dataType: String
+		isHidden
+		lineageTag: e8cf775c-8028-688a-de8f-42c8304ed37d
+		sourceColumn: ship_to_customer_sk
+		summarizeBy: none
+
+	partition fact_invoice = entity
+		mode: directLake
+		source
+			entityName: "fact_invoice"
+			schemaName: "gold_billing"
+			expressionSource: 'DirectLake - Kairos Gold'

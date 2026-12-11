@@ -1,0 +1,65 @@
+@prefix billing: <https://example.test/ontology/billing#> .
+@prefix party: <https://example.test/ontology/party#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# The semantic model of Gold product `invoicing-external` (DD-266): the same domains as
+# `invoicing`, for an outside audience. It selects (DD-266 §4): no payments, no cost or
+# margin, two customer columns, and its own invoice count.
+
+<https://example.test/products/invoicing-external> a owl:Ontology ;
+  kairos-ext:goldSelectColumn "fact_invoice.invoice_id" , "fact_invoice.amount" ,
+    "fact_invoice.invoice_date" , "dim_customer.customer_id" , "dim_customer.customer_name" ;
+  kairos-ext:goldSelectTable "dim_country" ;
+  kairos-ext:measure billing:TotalInvoiceAmount , billing:InvoiceCount , party:CustomerCount ;
+  kairos-ext:goldExcludeRelationship
+    "dim_customer.head_office_country_country_sk -> dim_country.country_sk" ;
+  kairos-ext:goldRelationshipCrossFilter
+    "dim_customer.country_country_sk -> dim_country.country_sk = both" ;
+  kairos-ext:practiceException
+    "semantic-model.star-schema on relationship dim_customer.country_country_sk -> dim_country.country_sk: a deliberate outrigger, countries are shared by several dimensions" ,
+    "semantic-model.role-playing-dimension on relationship fact_invoice.ship_to_customer_sk -> dim_customer.customer_sk: ship-to analysis is out of scope, the role stays inactive" .
+
+billing:BillingCalendar kairos-ext:rolePlayingDate "InvoiceDate=fact_invoice.invoice_date" .
+
+billing:TotalInvoiceAmount a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.total-invoice-amount" ;
+  kairos-ext:measureDisplayName "Total Invoice Amount" ;
+  kairos-ext:measureDefinition "Sum of invoiced amounts in the filter context." ;
+  kairos-ext:measureExpression "SUM(fact_invoice[amount])" ;
+  kairos-ext:measureColumnDependency billing:amount ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Invoices" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "external-invoice-amount-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:external-invoice-amount-v1" .
+
+billing:InvoiceCount a kairos-ext:Measure ;
+  kairos-ext:measureId "external.invoice-count" ;
+  kairos-ext:measureDisplayName "Invoice Count" ;
+  kairos-ext:measureDefinition "Number of invoices in the filter context." ;
+  kairos-ext:measureExpression "COUNTROWS(fact_invoice)" ;
+  kairos-ext:measureColumnDependency "fact_invoice.invoice_id" ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "int64" ;
+  kairos-ext:measureFormatString "#,##0" ;
+  kairos-ext:measureFolder "Invoices" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "external-invoice-count-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:external-invoice-count-v1" .
+
+party:CustomerCount a kairos-ext:Measure ;
+  kairos-ext:measureId "party.customer-count" ;
+  kairos-ext:measureDisplayName "Customer Count" ;
+  kairos-ext:measureDefinition "Number of distinct customers in the filter context." ;
+  kairos-ext:measureExpression "DISTINCTCOUNT(dim_customer[customer_id])" ;
+  kairos-ext:measureColumnDependency party:customer_id ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "int64" ;
+  kairos-ext:measureFormatString "#,##0" ;
+  kairos-ext:measureFolder "Customers" ;
+  kairos-ext:measureOwnerRole "Customer Data Owner" ;
+  kairos-ext:measureValidationTest "customer-count-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:customer-count-v1" .

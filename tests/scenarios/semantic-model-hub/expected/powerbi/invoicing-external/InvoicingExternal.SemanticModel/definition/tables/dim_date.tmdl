@@ -1,0 +1,119 @@
+table dim_date
+	lineageTag: 7b3813e2-0c53-b63b-dce9-345decd37564
+	dataCategory: Time
+	annotation Kairos_CalendarApproval = "approved"
+	annotation Kairos_CalendarBounds = "2020-01-01/2030-12-31"
+
+	/// YYYYMMDD date key.
+	column date_key
+		dataType: Int64
+		lineageTag: e3940c0b-3620-d27f-d90d-b482345cf7f6
+		sourceColumn: date_key
+		summarizeBy: none
+
+	/// Calendar date.
+	column full_date
+		dataType: DateTime
+		isKey
+		lineageTag: 30446cf9-3a6e-3afa-67de-8802b9c240c6
+		sourceColumn: full_date
+		summarizeBy: none
+
+	/// Calendar year.
+	column year_number
+		dataType: Int64
+		lineageTag: 8b855cc5-0b57-9859-3ea8-a4a87ccdf282
+		sourceColumn: year_number
+		summarizeBy: none
+
+	/// Calendar quarter, 1-4.
+	column quarter_number
+		dataType: Int64
+		lineageTag: 75a1aefc-1611-1468-23da-5b73cfddbddc
+		sourceColumn: quarter_number
+		summarizeBy: none
+
+	/// Calendar month, 1-12.
+	column month_number
+		dataType: Int64
+		lineageTag: a8b93c7f-d9aa-28b5-d4e1-8bb10d0bfe8e
+		sourceColumn: month_number
+		summarizeBy: none
+
+	/// Full month name, in the calendar locale.
+	column month_name
+		dataType: String
+		lineageTag: 96f5169a-7953-f6e4-3092-dc575473e39b
+		sourceColumn: month_name
+		sortByColumn: month_number
+		summarizeBy: none
+
+	/// Day of the month, 1-31.
+	column day_of_month
+		dataType: Int64
+		lineageTag: 9d914139-1a16-a862-6db3-0202ff95bf7d
+		sourceColumn: day_of_month
+		summarizeBy: none
+
+	/// ISO 8601 week of the year, 1-53.
+	column week_number
+		dataType: Int64
+		lineageTag: 4b7a018a-03c3-b8ff-acd9-bbc69aa77567
+		sourceColumn: week_number
+		summarizeBy: none
+
+	/// Monday that starts the ISO week; sorts and groups weeks across a year boundary.
+	column week_start_date
+		dataType: DateTime
+		lineageTag: ded7578a-df31-144c-3436-90f2c6c29b2a
+		sourceColumn: week_start_date
+		summarizeBy: none
+
+	/// Declared fiscal year start month, from the calendar profile.
+	column fiscal_year_start_month
+		dataType: Int64
+		lineageTag: b3d3482b-5864-53cd-2c82-fe0cf7ffc591
+		sourceColumn: fiscal_year_start_month
+		summarizeBy: none
+
+	/// Declared week-numbering convention, from the calendar profile.
+	column week_pattern
+		dataType: String
+		lineageTag: c9ad507e-4515-18f3-9c9e-16eaa05dfd9c
+		sourceColumn: week_pattern
+		summarizeBy: none
+
+	/// Declared locale, from the calendar profile.
+	column calendar_locale
+		dataType: String
+		lineageTag: 08c7f011-50c8-7db2-b6b6-5b29cd3da2d8
+		sourceColumn: calendar_locale
+		summarizeBy: none
+
+	/// Declared time zone, from the calendar profile.
+	column calendar_time_zone
+		dataType: String
+		lineageTag: c547d635-3bed-23b0-0607-655a381532ba
+		sourceColumn: calendar_time_zone
+		summarizeBy: none
+
+	/// Declared period-closure policy, from the calendar profile.
+	column period_closure_policy
+		dataType: String
+		lineageTag: e56aef4b-3cdd-d1f7-1b0d-823a326f1a9c
+		sourceColumn: period_closure_policy
+		summarizeBy: none
+
+	/// Whether the date is a holiday; null when no holiday source is configured.
+	column is_holiday
+		dataType: Boolean
+		lineageTag: 3b1c8a11-3052-0490-293c-71b9f04c34f5
+		sourceColumn: is_holiday
+		summarizeBy: none
+
+	partition dim_date = entity
+		mode: directLake
+		source
+			entityName: "dim_date"
+			schemaName: "gold_shared"
+			expressionSource: 'DirectLake - Kairos Gold'

@@ -34,7 +34,7 @@ from click.testing import CliRunner
 
 HUB = Path(__file__).parent / "scenarios" / "semantic-model-hub"
 EXPECTED = HUB / "expected"
-PRODUCTS = ("invoicing", "customers")
+PRODUCTS = ("invoicing", "customers", "invoicing-external")
 
 #: What the emit is compared on. The product report is not pinned: #1211 changes it on
 #: purpose (measure status, deferred and skipped references move or go), so the tests

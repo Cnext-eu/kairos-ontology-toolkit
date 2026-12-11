@@ -256,6 +256,18 @@ kairos-ext:goldExcludeColumn a owl:AnnotationProperty ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
+kairos-ext:goldSelectTable a owl:AnnotationProperty ;
+    rdfs:label "gold select table"@en ;
+    rdfs:comment "Take one Gold table into this product's semantic model, by its Gold table name (DD-266). Authored in model/products/<product>.ttl only. When a product file names no table with goldSelectTable or goldSelectColumn, the model takes every table of the product's domains; once it names any, it takes only those, plus dim_date when it is named or a date role is authored. Selection changes the semantic model only: the Gold tables are built for every product, and a workspace Viewer still reads them over the SQL endpoint, so it is discoverability, not security. Repeatable; set on the product file's owl:Ontology resource. Fail-closed: a name that is no table of the product fails (gold.unknown-selected-table), and every domain the product lists must contribute a table (gold.product-domain-unused)."@en ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:string .
+
+kairos-ext:goldSelectColumn a owl:AnnotationProperty ;
+    rdfs:label "gold select column"@en ;
+    rdfs:comment "Take one column of a Gold table into this product's semantic model, as \"Table.column\" (DD-266). Authored in model/products/<product>.ttl only. Selects the table too. A table with goldSelectColumn values keeps only those columns, plus its key and the key columns of every relationship the model keeps, which come along hidden; a table with none keeps every column. An allow-list, so a column added to the domain later does not reach the model unseen. Repeatable; set on the product file's owl:Ontology resource. Fail-closed: a value naming no column of a product table fails (gold.unknown-selected-column)."@en ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:string .
+
 kairos-ext:goldHideColumn a owl:AnnotationProperty ;
     rdfs:label "gold hide column"@en ;
     rdfs:comment "Hide one emitted Gold column from a report author's field list, as \"Table.column\" (issue #744). Repeatable; set on the owl:Ontology resource. Surrogate keys, foreign keys, source-identity, entity-IRI, audit and SCD history columns are hidden automatically by their Silver column role -- this annotation is for the remaining case, a business-looking column this product does not want browsed. Hiding is presentation only: the column stays in the model, carries its relationships and remains available to DAX. Use kairos-ext:goldExcludeColumn (DD-217) to remove a column from the product entirely, and kairos-ext:securityPolicy for role-based access. Fail-closed: a value naming no emitted Gold column is rejected (gold.unknown-hidden-column)."@en ;
