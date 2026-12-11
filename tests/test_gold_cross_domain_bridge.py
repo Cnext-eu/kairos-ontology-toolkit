@@ -30,6 +30,7 @@ from kairos_ontology.core.projections.dbt.gold_specs import GoldContractError
 from kairos_ontology.core.projections.medallion_gold_projector import (
     generate_gold_from_compile_plans,
 )
+from tests.gold_product_files import move_model_assets
 
 _PRODUCT_HUB = Path(__file__).parent / "scenarios" / "v5-product-hub"
 
@@ -266,29 +267,15 @@ class TestABridgeEndpointThatIsAlsoASilverRelationship:
         assert "isActive: false" not in customer_edges[0]
 
 
-_SHARED_PARTY_GOLD = (
-    _PARTY_GOLD
-    + """
-<https://example.test/ontology/party>
-  kairos-ext:goldRelationshipCrossFilter "bridge_customer_invoice.code -> dim_customer.customer_sk = both" ;
-  kairos-ext:practiceException "semantic-model.bridge-allocation on table bridge_customer_invoice: equal weight is the intent" .
-"""
-)
-
-
 class TestASharedDomainsBridgeInAProductWithoutItsOtherEndpoint:
     """#1092: a shared domain is read for its conformed dimensions. A bridge it also owns
     joins a fact only the building product has, so in a product without that fact it
     relates nothing -- it is left out there, with what names it, instead of failing."""
 
     def _artifacts(self, tmp_path):
+        # DD-266: the bridge's cross-filter and practice exception are in the product file
+        # of the product that holds the bridge; this product's file has none of them.
         hub = _hub(tmp_path, other_endpoint=_CROSS_DOMAIN, other_binding="Invoice=country_name")
-        (hub / "model" / "extensions" / "party-gold-ext.ttl").write_text(
-            _SHARED_PARTY_GOLD.format(
-                other_endpoint=_CROSS_DOMAIN, other_binding="Invoice=country_name"
-            ),
-            encoding="utf-8",
-        )
         product = GoldProductConfig(
             name="customers", domains=("party",), shared_domains=("party",)
         )
@@ -382,6 +369,7 @@ def _with_cross_filter(hub: Path, value: str) -> Path:
         + f'kairos-ext:goldRelationshipCrossFilter "{value}" .\n',
         encoding="utf-8",
     )
+    move_model_assets(hub, {"invoicing": ["party", "billing"]})
     return hub
 
 
@@ -449,16 +437,15 @@ class TestBridgeFilterDirection:
             _product_artifacts(hub)
         assert excinfo.value.code == "gold.unknown-relationship-cross-filter"
 
-    def test_a_malformed_override_fails_the_domain_compile(self, tmp_path):
-        """No edge is out of scope for a syntax error, so it fails in `compile --check`."""
+    def test_a_malformed_override_fails_the_product(self, tmp_path):
+        """DD-266: the override is in the product file, checked when the product is shaped."""
         hub = _with_cross_filter(
             _cross_domain_hub(tmp_path),
             "bridge_customer_invoice.code -> dim_customer.customer_sk = sideways",
         )
-        plan = build_compile_plan(hub, "party")
-        assert "gold.unknown-relationship-cross-filter" in {
-            item.code for item in plan.diagnostics.items
-        }
+        with pytest.raises(GoldContractError) as excinfo:
+            _product_artifacts(hub)
+        assert excinfo.value.code == "gold.unknown-relationship-cross-filter"
 
     @pytest.mark.skipif(shutil.which("dotnet") is None, reason="dotnet SDK not installed")
     def test_the_bidirectional_model_deserializes_in_tom(self, tmp_path):

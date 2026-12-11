@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 Cnext.eu
-"""Gold references to another domain's table are deferred per domain (#1003, #1012).
+"""A product's references to any of its domains' tables resolve (#1003, #1012, DD-266).
 
-A product has one calendar, authored in one domain, and its role-playing dates may bind a
-fact of any domain of the product. A ``goldPrimaryRelationship`` may name an edge that
-only exists once two domains are shaped together. Both were checked on every
-single-domain compile, against a union of one, so neither could be authored. They now
-follow the #763 bridge-endpoint contract: recorded as ``deferred_references`` on the
-single-domain compile, and checked fail-closed when the product is shaped.
+A product has one calendar, declared in one domain, and its role-playing dates may bind a
+fact of any domain of the product. A ``goldPrimaryRelationship`` may name an edge that only
+exists once two domains are shaped together. Both were once checked on a single-domain
+compile against a union of one, and later deferred there. Since DD-266 they are authored
+in the product file, so only the product checks them, fail-closed, over all its tables.
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ from kairos_ontology.core.projections.dbt.gold_specs import GoldContractError
 from kairos_ontology.core.projections.medallion_gold_projector import (
     generate_gold_from_compile_plans,
 )
+from tests.gold_product_files import move_model_assets
 
 _PRODUCT_HUB = Path(__file__).parent / "scenarios" / "v5-product-hub"
 
@@ -96,6 +96,7 @@ def _hub(tmp_path: Path, *, invoice_role: str = _INVOICE_ROLE, primary: str = ""
         ),
         encoding="utf-8",
     )
+    move_model_assets(hub, {"invoicing": ["party", "billing"]})
     return hub
 
 
@@ -113,15 +114,12 @@ def _report(artifacts: dict[str, str]) -> dict:
 class TestCalendarRoleOnAnotherDomainsFact:
     """#1003: the calendar is in `party`, the fact it plays a role for is in `billing`."""
 
-    def test_the_calendar_domain_compiles(self, tmp_path):
+    def test_the_calendar_domain_compiles_without_the_roles(self, tmp_path):
         plan = build_compile_plan(_hub(tmp_path), "party")
         assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
-
-    def test_the_role_is_deferred_and_reported(self, tmp_path):
-        product = build_compile_plan(_hub(tmp_path), "party").shaped_project.gold_product
-        assert product.deferred_references == (("rolePlayingDate", _INVOICE_ROLE),)
-        # The role on its own domain's table is shaped as before.
-        assert [role.role_name for role in product.calendar.roles] == ["SignUpDate"]
+        product = plan.shaped_project.gold_product
+        assert product.deferred_references == ()
+        assert product.calendar.roles == ()
 
     def test_the_product_binds_both_roles(self, tmp_path):
         artifacts = _product(_hub(tmp_path))
@@ -130,32 +128,30 @@ class TestCalendarRoleOnAnotherDomainsFact:
         assert "fromColumn: fact_invoice.invoice_date" in relationships
         assert "fromColumn: dim_customer.signed_up_on" in relationships
 
-    def test_a_role_on_a_table_no_domain_has_fails_at_product_level(self, tmp_path):
+    def test_a_role_on_a_table_no_domain_has_fails(self, tmp_path):
         hub = _hub(tmp_path, invoice_role="InvoiceDate=fact_nowhere.invoice_date")
         with pytest.raises(GoldContractError) as excinfo:
             _product(hub)
         assert excinfo.value.code == "calendar.missing-role-column"
 
-    def test_a_missing_column_on_a_table_in_scope_still_fails_per_domain(self, tmp_path):
+    def test_a_missing_column_on_a_held_table_fails(self, tmp_path):
         hub = _hub(tmp_path, invoice_role="InvoiceDate=dim_customer.no_such_date")
-        plan = build_compile_plan(hub, "party")
-        assert "calendar.missing-role-column" in {item.code for item in plan.diagnostics.items}
+        with pytest.raises(GoldContractError) as excinfo:
+            _product(hub)
+        assert excinfo.value.code == "calendar.missing-role-column"
 
     def test_every_bad_role_is_named_not_just_the_first(self, tmp_path):
         hub = _hub(tmp_path, invoice_role="Other=dim_customer.also_nope")
-        path = hub / "model" / "extensions" / "party-gold-ext.ttl"
+        path = hub / "model" / "products" / "invoicing.ttl"
         path.write_text(
             path.read_text(encoding="utf-8").replace(
                 '"SignUpDate=dim_customer.signed_up_on"', '"SignUpDate=dim_customer.nope"'
             ),
             encoding="utf-8",
         )
-        plan = build_compile_plan(hub, "party")
-        (message,) = [
-            item.message
-            for item in plan.diagnostics.items
-            if item.code == "calendar.missing-role-column"
-        ]
+        with pytest.raises(GoldContractError) as excinfo:
+            _product(hub)
+        message = str(excinfo.value)
         assert "2 calendar roles" in message
         assert "SignUpDate=dim_customer.nope" in message
         assert "Other=dim_customer.also_nope" in message
@@ -163,13 +159,6 @@ class TestCalendarRoleOnAnotherDomainsFact:
 
 class TestPrimaryRelationshipToAnotherDomainsTable:
     """#1012: `billing` names an edge whose other end, `dim_date`, lives in `party`."""
-
-    def test_the_declaring_domain_compiles_and_reports_it(self, tmp_path):
-        plan = build_compile_plan(_hub(tmp_path, primary=_CROSS_PRIMARY), "billing")
-        assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
-        assert plan.shaped_project.gold_product.deferred_references == (
-            ("goldPrimaryRelationship", _CROSS_PRIMARY),
-        )
 
     def test_the_product_accepts_it(self, tmp_path):
         artifacts = _product(_hub(tmp_path, primary=_CROSS_PRIMARY))
@@ -181,28 +170,3 @@ class TestPrimaryRelationshipToAnotherDomainsTable:
         with pytest.raises(GoldContractError) as excinfo:
             _product(hub)
         assert excinfo.value.code == "gold.unknown-primary-relationship"
-
-
-class TestTheDeferredReferenceIsPrinted:
-    def test_compile_check_names_it(self, tmp_path, monkeypatch):
-        from click.testing import CliRunner
-
-        from kairos_ontology.cli.main import cli
-
-        monkeypatch.chdir(_hub(tmp_path))
-        result = CliRunner().invoke(cli, ["compile", "party", "--check"])
-        assert result.exit_code == 0, result.output
-        assert "name another domain's table" in result.output
-        assert f"rolePlayingDate {_INVOICE_ROLE}" in result.output
-
-    def test_the_json_payload_carries_it(self, tmp_path, monkeypatch):
-        from click.testing import CliRunner
-
-        from kairos_ontology.cli.main import cli
-
-        monkeypatch.chdir(_hub(tmp_path))
-        result = CliRunner().invoke(cli, ["compile", "party", "--check", "--format", "json"])
-        assert result.exit_code == 0, result.output
-        assert json.loads(result.stdout)["deferred_references"] == [
-            {"term": "rolePlayingDate", "value": _INVOICE_ROLE}
-        ]

@@ -1,6 +1,6 @@
 # DD-266: Semantic-model assets are authored per Gold product, not per domain
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-11
 **Affects:** authored inputs (`model/extensions/<domain>-gold-ext.ttl`, new
 `model/products/<product>.ttl`), the compiler's Gold binding
@@ -18,9 +18,11 @@ shaping and rendering (`gold_shape.py`, `gold_specs.py`, `gold_render.py`, `dbt/
 [DD-262](dd-262-report-parameters-and-calculation-groups-are-authored-in-the-hub.md) and
 [DD-263](dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md) §2a.
 **Issue:** #1211 (supersedes #1210)
-**Implementation:** stacked PRs after this record. The guard is
-`tests/scenarios/semantic-model-hub` with `tests/test_semantic_model_baseline.py` (#1212): its
-committed `expected/` must not change when the hub is migrated.
+**Implementation:** stacked PRs. The product files and the refusal (§2, §3, §5, §6) ship
+first; selection (§4), the removal of the deferral and skip machinery (§8) and the guide
+(§10) follow. The guard is `tests/scenarios/semantic-model-hub` with
+`tests/test_semantic_model_baseline.py` (#1212): its committed `expected/` did not change when
+the hub was migrated. `tests/test_gold_product_model_files.py` covers the refusals.
 
 ### Context
 
@@ -123,7 +125,7 @@ file to move it to and the migration guide. There is no transition mode, as for
   Two products holding a measure with the same `measureId` hold two governed measures that
   share a name, each approved on its own. `gold_status.measures` moves from the domain compile
   to the product report, which lists the lifecycle of every measure the product holds. Within
-  one product a `measureId` stays unique (`gold.product-measure-id-collision`).
+  one product a `measureId` stays unique: its one file fails with `measure.duplicate-id`.
 - **A listed domain that contributes no table** fails with `gold.product-domain-unused`. The
   domain belongs in a different product or out of this one's `kairos.yaml` entry. A domain
   whose only selected table is `dim_date` counts as used.
@@ -169,7 +171,9 @@ baseline must not change.
   --check`. They are checked by the product stage that already exists: `compile --all --check`
   and `compile` naming every member domain, both of which shape each product whose domains all
   compiled, and by `emit-gold`. A domain compile that names only its own domain no longer warns
-  about references it cannot see.
+  about references it cannot see. Where `compile` notes a product that does not shape as a
+  warning, a product that has a product file fails the run instead: its model is checked
+  nowhere else.
 - A column left out of a semantic model is still in the Gold table, and a workspace Viewer
   reads it over the SQL endpoint until the model reads through a fixed-identity connection
   (#1200 part C). The how-to and the `kairos-design-gold` skill say so: selection is
@@ -178,14 +182,13 @@ baseline must not change.
   holds is not detected by this change (follow-up issue).
 - Every hub with Gold measures must migrate in the release that ships this. That release is
   marked breaking in its notes, which link the guide, and the refusal message names the guide.
-- Amendments to record when the implementation lands: DD-112 (the dimensional profile's
-  semantic-model terms are authored per product); DD-113 (measures and calendar roles per
-  product; lifecycle and evidence per product); DD-222 (the #1003/#1012 deferral and #1193 skip
-  amendments are withdrawn); DD-228 (a shared domain shares data only; its model assets are
-  copied into each product that reads it); DD-262 (report objects are authored in the product file, and nothing
+- Recorded as amendments in their own files: DD-112 (the dimensional profile's semantic-model
+  terms are authored per product); DD-113 (measures and calendar roles per product; lifecycle
+  and evidence per product); DD-222 (the #1003/#1012 deferral and #1193 skip amendments are
+  withdrawn); DD-228 (a shared domain shares data only; its model assets are copied into each
+  product that reads it); DD-262 (report objects are authored in the product file, and nothing
   is deferred); DD-263 §2a ("publish a separate Gold product" becomes "select it out of the
-  product, mindful of the SQL endpoint"). This record becomes Accepted in the PR that ships the
-  refusal and the product files, which also marks those records.
+  product, mindful of the SQL endpoint").
 - Rejected: **a transition mode** that reads both places. Two sources for one measure have no
   defensible precedence, and a hub that never migrates keeps every workaround §8 removes.
 - Rejected: **products override domain defaults.** It keeps the deferral and skip machinery,

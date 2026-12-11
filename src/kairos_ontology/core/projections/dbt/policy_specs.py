@@ -1054,6 +1054,42 @@ class GoldProductFact:
     #: ``<domain>-gold-ext.ttl``, plus ``<domain>-security-ext.ttl`` when that file exists.
     #: Security is read only from ``model/security/`` (DD-263), so any of them is refused.
     misplaced_security: tuple[str, ...] = ()
+    #: Semantic-model terms found in a domain's ``<domain>-gold-ext.ttl`` (DD-266). They are
+    #: authored per product in ``model/products/<product>.ttl``, so any of them is refused.
+    misplaced_model_assets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProductModelFact:
+    """One Gold product's semantic-model assets, as ``model/products/<product>.ttl`` authors
+    them (DD-266). Graph-free; normalized by ``normalize_product_model``."""
+
+    product_name: str
+    source_path: str
+    #: The product-level terms and resources, read on the file's ``owl:Ontology`` node.
+    #: Its data fields (profile, schema, tables, calendars) are always empty.
+    gold: GoldProductFact
+    #: ``kairos-ext:perspective`` values, as ``(resource IRI, value)`` pairs.
+    perspectives: tuple[tuple[str, str], ...] = ()
+    #: ``kairos-ext:rolePlayingDate`` values, one entry per calendar profile IRI.
+    calendar_roles: tuple[AuthoredValuesFact, ...] = ()
+    #: Data terms the file carries; they belong in the domain's Gold extension.
+    misplaced_data_terms: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ProductModelSpec:
+    """A Gold product's normalized semantic-model assets (DD-266).
+
+    ``gold`` carries only model assets: no profile, schema, tables or calendar.
+    ``calendar_roles`` pairs a calendar profile IRI with the role-playing dates the product
+    authors on it.
+    """
+
+    product_name: str
+    source_path: str
+    gold: "GoldProductSpec"
+    calendar_roles: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

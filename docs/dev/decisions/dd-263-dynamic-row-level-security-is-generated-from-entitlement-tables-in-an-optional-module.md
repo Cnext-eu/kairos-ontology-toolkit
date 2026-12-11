@@ -1,6 +1,6 @@
 # DD-263: Dynamic row-level security is generated from entitlement tables, in an optional module
 
-**Status:** Accepted
+**Status:** Accepted (§2a amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
 **Date:** 2026-12-05
 **Affects:** `scaffold/kairos-ext.ttl` and its SHACL shapes (`EntitlementTable`,
 `EntitlementTarget`, `identityExpression`, `entitlementWildcard`, `entitlementTable`, the
@@ -71,6 +71,8 @@ one `entitlementTable` (`security.entitlement-table-missing`) and an `identityEx
 four placeholder terms are refused with `security.retired-term` and marked `owl:deprecated` in
 the vocabulary. Object-level security goes with them; a column that must stay out of Power BI
 is excluded from Gold (`goldExcludeColumn`, DD-217) or published in a separate product.
+
+*Amended 2026-12-11 (#1211, DD-266).* "Published in a separate product" is now also possible on a shared domain: a product selects what its semantic model holds in its product file. Selection keeps a column out of the model, not out of the Gold table, which a workspace Viewer still reads over the SQL endpoint until the model reads through a fixed-identity connection (#1200 part C).
 
 *Superseded 2026-12-08 (#1194).* Point 3 and the semantics below describe **entitlement
 tables**, which

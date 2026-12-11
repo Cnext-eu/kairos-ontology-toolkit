@@ -1,0 +1,33 @@
+@prefix party: <https://example.test/ontology/party#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# The semantic model of Gold product `customers` (DD-266): party's assets, copied from the
+# domain. The ship-to practice exception is not copied: it names fact_invoice, which this
+# product does not hold.
+
+<https://example.test/products/customers> a owl:Ontology ;
+  kairos-ext:measure party:CustomerCount ;
+  kairos-ext:goldExcludeRelationship
+    "dim_customer.head_office_country_country_sk -> dim_country.country_sk" ;
+  kairos-ext:goldRelationshipCrossFilter
+    "dim_customer.country_country_sk -> dim_country.country_sk = both" ;
+  kairos-ext:practiceException
+    "semantic-model.star-schema on relationship dim_customer.country_country_sk -> dim_country.country_sk: a deliberate outrigger, countries are shared by several dimensions" .
+
+party:Customer kairos-ext:perspective "Customers" .
+party:Country kairos-ext:perspective "Customers" .
+
+party:CustomerCount a kairos-ext:Measure ;
+  kairos-ext:measureId "party.customer-count" ;
+  kairos-ext:measureDisplayName "Customer Count" ;
+  kairos-ext:measureDefinition "Number of distinct customers in the filter context." ;
+  kairos-ext:measureExpression "DISTINCTCOUNT(dim_customer[customer_id])" ;
+  kairos-ext:measureColumnDependency party:customer_id ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "int64" ;
+  kairos-ext:measureFormatString "#,##0" ;
+  kairos-ext:measureFolder "Customers" ;
+  kairos-ext:measureOwnerRole "Customer Data Owner" ;
+  kairos-ext:measureValidationTest "customer-count-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:customer-count-v1" .

@@ -118,6 +118,8 @@ from .policy_specs import (
     ParameterSpec,
     ParentAction,
     PerspectiveSpec,
+    ProductModelFact,
+    ProductModelSpec,
     PolicyIssue,
     PolicyProvenance,
     PolicySource,
@@ -3235,10 +3237,12 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             "period-closure policy",
             "DD-113-calendar",
         ),
+        # DD-266: the roles are authored per product, so the domain's calendar has none.
         role_playing_dates=_texts(
             fact.role_playing_dates,
             "role-playing date bindings",
             "DD-113-calendar",
+            required=False,
         ),
         approval_status=approval_status,
     )
@@ -3606,6 +3610,7 @@ def _normalize_gold(
         "calendar profile",
     )
     check_security_placement(fact.misplaced_security, fact.ontology_uri)
+    check_model_asset_placement(fact.misplaced_model_assets, fact.ontology_uri)
     parameters, calculation_groups = _normalize_report_objects(
         fact, profile_declared=profile is not None
     )
@@ -3659,6 +3664,142 @@ def _normalize_gold(
         perspectives=tuple(
             PerspectiveSpec(name, tuple(sorted(set(resources))))
             for name, resources in sorted(perspectives.items())
+        ),
+    )
+
+
+#: The how-to every DD-266 refusal names.
+MIGRATION_GUIDE = "docs/guide/how-to/migrate-semantic-model-assets-to-products.md"
+
+
+def check_model_asset_placement(misplaced: tuple[str, ...], ontology_uri: str) -> None:
+    """Refuse semantic-model terms authored in a domain's Gold extension (DD-266).
+
+    They are read only from ``model/products/<product>.ttl``. Left in the domain file they
+    would be dropped without a word, and every product would ship without its measures.
+    """
+    if not misplaced:
+        return
+    raise PolicyNormalizationError(
+        "gold.model-asset-in-domain-extension",
+        (
+            f"the domain Gold extension authors semantic-model terms ({', '.join(misplaced)}), "
+            "which are read only from model/products/<product>.ttl, one file per Gold "
+            "product (DD-266). Copy them into the file of every product that reads this "
+            f"domain and remove them here; see {MIGRATION_GUIDE}"
+        ),
+        rule_id="DD-266-product-model",
+        resource_uri=ontology_uri,
+    )
+
+
+def normalize_product_model(fact: ProductModelFact) -> ProductModelSpec:
+    """Normalize one product file's semantic-model assets (DD-266).
+
+    The same normalization a domain's model assets had, minus everything that is data.
+    References to tables, columns and measures are checked when the product is shaped.
+    """
+    gold = fact.gold
+    if fact.misplaced_data_terms:
+        raise PolicyNormalizationError(
+            "gold.data-term-in-product-file",
+            (
+                f"{fact.source_path} authors Gold data terms "
+                f"({', '.join(fact.misplaced_data_terms)}); tables, the schema, the profile, "
+                "goldExcludeColumn and the calendar profile stay in the domain's "
+                f"model/extensions/<domain>-gold-ext.ttl (DD-266); see {MIGRATION_GUIDE}"
+            ),
+            rule_id="DD-266-product-model",
+            resource_uri=gold.ontology_uri,
+        )
+    if gold.misplaced_security:
+        raise PolicyNormalizationError(
+            "gold.security-in-product-file",
+            (
+                f"{fact.source_path} authors security terms "
+                f"({', '.join(gold.misplaced_security)}); security is read only from "
+                "model/security/<product>.ttl (DD-263)"
+            ),
+            rule_id="DD-263-security",
+            resource_uri=gold.ontology_uri,
+        )
+    authors_assets = bool(
+        gold.measures
+        or gold.parameters
+        or gold.calculation_groups
+        or fact.perspectives
+        or fact.calendar_roles
+        or any(
+            values is not None
+            for values in (
+                gold.measure_refs,
+                gold.hidden_columns,
+                gold.primary_relationships,
+                gold.excluded_relationships,
+                gold.bpa_ignore_rules,
+                gold.practice_exceptions,
+                gold.relationship_cross_filters,
+                gold.parameter_refs,
+                gold.calculation_group_refs,
+            )
+        )
+    )
+    if authors_assets and not gold.ontology_uri:
+        raise PolicyNormalizationError(
+            "gold.product-file-ontology-missing",
+            (
+                f"{fact.source_path} declares no owl:Ontology; product-level terms "
+                "(measure, goldHideColumn, ...) are read on the file's owl:Ontology resource"
+            ),
+            rule_id="DD-266-product-model",
+        )
+    linked = (
+        frozenset(_many(gold.measure_refs, "Gold measure references", "DD-113-measure"))
+        if gold.measure_refs is not None
+        else frozenset()
+    )
+    unlinked = tuple(item.resource_uri for item in gold.measures if item.resource_uri not in linked)
+    if unlinked:
+        raise PolicyNormalizationError(
+            "gold.unlinked-measure",
+            f"Gold measures are not linked from the product: {unlinked!r}",
+            rule_id="DD-113-measure",
+            resource_uri=gold.ontology_uri,
+        )
+    parameters, calculation_groups = _normalize_report_objects(gold, profile_declared=True)
+    perspectives: dict[str, list[str]] = {}
+    for resource, value in fact.perspectives:
+        for name in value.split():
+            perspectives.setdefault(name, []).append(resource)
+
+    def values(item) -> tuple[str, ...]:
+        return tuple(item.values) if item is not None else ()
+
+    spec = GoldProductSpec(
+        profile=None,
+        schema=None,
+        tables=(),
+        measures=_normalize_measures(gold.measures),
+        calendar=None,
+        perspectives=tuple(
+            PerspectiveSpec(name, tuple(sorted(set(resources))))
+            for name, resources in sorted(perspectives.items())
+        ),
+        hidden_columns=values(gold.hidden_columns),
+        primary_relationships=values(gold.primary_relationships),
+        excluded_relationships=values(gold.excluded_relationships),
+        bpa_ignore_rules=values(gold.bpa_ignore_rules) + values(gold.practice_exceptions),
+        relationship_cross_filters=values(gold.relationship_cross_filters),
+        ontology_uri=gold.ontology_uri,
+        parameters=parameters,
+        calculation_groups=calculation_groups,
+    )
+    return ProductModelSpec(
+        product_name=fact.product_name,
+        source_path=fact.source_path,
+        gold=spec,
+        calendar_roles=tuple(
+            (item.resource_uri, tuple(item.values)) for item in fact.calendar_roles
         ),
     )
 

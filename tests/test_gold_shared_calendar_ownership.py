@@ -61,7 +61,6 @@ party:PartyCalendar a kairos-ext:CalendarProfile ;
   kairos-ext:holidaySource "none-approved" ;
   kairos-ext:calendarTimeZone "Europe/Brussels" ;
   kairos-ext:periodClosurePolicy "finance-approved-period-status" ;
-  kairos-ext:rolePlayingDate "SignupDate=dim_customer.signed_up_on" ;
   kairos-ext:calendarApprovalStatus "approved" .
 
 party:Customer
@@ -92,7 +91,6 @@ billing:BillingCalendar a kairos-ext:CalendarProfile ;
   kairos-ext:holidaySource "none-approved" ;
   kairos-ext:calendarTimeZone "Europe/Brussels" ;
   kairos-ext:periodClosurePolicy "finance-approved-period-status" ;
-  kairos-ext:rolePlayingDate "InvoiceDate=fact_invoice.invoice_date" ;
   kairos-ext:calendarApprovalStatus "approved" .
 
 billing:Invoice

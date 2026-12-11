@@ -23,6 +23,7 @@ from .policy_specs import (
     MeasureFact,
     MedallionPolicyFacts,
     ParameterFact,
+    ProductModelFact,
 )
 from .gold_security.security_bind import (
     bind_security,
@@ -397,23 +398,33 @@ def bind_policy_facts(
     ontology_uri: str,
     gold_extension: str | None,
     dq_entity_uris: frozenset[str] | None = None,
+    model_assets: bool = True,
 ) -> MedallionPolicyFacts:
     """Read retained extension authoring and emit graph-free immutable facts.
 
     Security is authored per product in ``model/security/`` (DD-263) and read by
     :func:`load_product_security`. Security left in a domain file is not read; it is
     reported in ``gold.misplaced_security`` so normalization refuses it.
+
+    The compiler passes ``model_assets=False`` for a domain's Gold extension (DD-266):
+    semantic-model terms are authored per product in ``model/products/<product>.ttl``, and
+    any found in the domain file are reported in ``gold.misplaced_model_assets`` so
+    normalization refuses them. The default reads them, for the Python harness that shapes
+    one extension as its own product.
     """
     policy_graph = Graph()
     policy_graph += graph
     ontology = URIRef(ontology_uri)
     subjects: tuple[URIRef, ...] = (ontology,)
     misplaced: tuple[str, ...] = ()
+    misplaced_assets: tuple[str, ...] = ()
     if gold_extension and Path(gold_extension).is_file():
         extension = Graph().parse(Path(gold_extension), format="turtle")
         policy_graph += extension
         subjects += _extension_ontologies(extension, ontology)
         misplaced = misplaced_security_terms(extension)
+        if not model_assets:
+            misplaced_assets = misplaced_model_asset_terms(extension)
     stale = _security_extension_beside(gold_extension)
     if stale is not None:
         misplaced = tuple(sorted({*misplaced, stale.name}))
@@ -442,6 +453,7 @@ def bind_policy_facts(
         calculation_group_refs=product(EXT.calculationGroup),
         calculation_groups=_calculation_groups(policy_graph),
         misplaced_security=misplaced,
+        misplaced_model_assets=misplaced_assets,
     )
     return MedallionPolicyFacts(
         ontology_uri=ontology_uri,
@@ -455,4 +467,148 @@ def bind_policy_facts(
         gold=gold,
         adapter_support=_adapter_support(policy_graph, EXT),
         deviations=_deviations(policy_graph, EXT),
+    )
+
+
+#: Product-level terms that author a semantic model, not data (DD-266). They are read from
+#: ``model/products/<product>.ttl`` and refused in a domain's Gold extension.
+MODEL_ASSET_PREDICATES: tuple[URIRef, ...] = (
+    EXT.measure,
+    EXT.rolePlayingDate,
+    EXT.goldHideColumn,
+    EXT.goldPrimaryRelationship,
+    EXT.goldExcludeRelationship,
+    EXT.goldRelationshipCrossFilter,
+    EXT.perspective,
+    EXT.parameter,
+    EXT.calculationGroup,
+    EXT.bpaIgnoreRule,
+    EXT.practiceException,
+)
+#: Resource types that only a product file declares (DD-266).
+MODEL_ASSET_CLASSES: tuple[URIRef, ...] = (
+    EXT.Measure,
+    EXT.Parameter,
+    EXT.CalculationGroup,
+    EXT.CalculationItem,
+)
+#: Terms that author Gold data, not a semantic model: they stay in the domain's Gold
+#: extension and are refused in a product file (DD-266).
+DATA_PREDICATES: tuple[URIRef, ...] = (
+    EXT.goldSchema,
+    EXT.goldProductProfile,
+    EXT.namingConvention,
+    EXT.goldTableType,
+    EXT.goldTableName,
+    EXT.goldSourceModel,
+    EXT.goldSourceVersion,
+    EXT.factGrain,
+    EXT.factType,
+    EXT.dimensionExposure,
+    EXT.dimensionVersionBinding,
+    EXT.bridgeGrain,
+    EXT.bridgeEndpoint,
+    EXT.bridgeEndpointBinding,
+    EXT.bridgeCardinality,
+    EXT.bridgeWeightColumn,
+    EXT.bridgeAllocationSemantics,
+    EXT.goldExcludeColumn,
+    EXT.calendarProfile,
+    EXT.calendarStartDate,
+    EXT.calendarEndDate,
+    EXT.fiscalYearStartMonth,
+    EXT.weekPattern,
+    EXT.calendarLocale,
+    EXT.holidaySource,
+    EXT.calendarTimeZone,
+    EXT.periodClosurePolicy,
+    EXT.calendarApprovalStatus,
+)
+DATA_CLASSES: tuple[URIRef, ...] = (EXT.CalendarProfile,)
+
+
+def _local(term: URIRef) -> str:
+    return "kairos-ext:" + str(term).rsplit("#", 1)[-1]
+
+
+def _terms_in(
+    graph: Graph, predicates: tuple[URIRef, ...], classes: tuple[URIRef, ...]
+) -> tuple[str, ...]:
+    found = {_local(term) for term in predicates if (None, term, None) in graph}
+    found |= {_local(term) for term in classes if (None, RDF.type, term) in graph}
+    return tuple(sorted(found))
+
+
+def misplaced_model_asset_terms(graph: Graph) -> tuple[str, ...]:
+    """The semantic-model terms *graph* (a domain's Gold extension) authors (DD-266)."""
+    return _terms_in(graph, MODEL_ASSET_PREDICATES, MODEL_ASSET_CLASSES)
+
+
+def bind_product_model(path: Path, product_name: str) -> ProductModelFact:
+    """Read one product's semantic-model file, ``model/products/<product>.ttl`` (DD-266).
+
+    The file is read on its own: it imports nothing and no other product's file is merged
+    with it. Product-level values sit on its ``owl:Ontology`` node(s), as they sat on the
+    domain's. ``perspective`` and ``rolePlayingDate`` keep their subjects, the class and
+    the calendar profile the domain declares.
+    """
+    graph = Graph().parse(path, format="turtle")
+    subjects = tuple(
+        sorted(
+            subject
+            for subject in graph.subjects(RDF.type, OWL.Ontology)
+            if isinstance(subject, URIRef)
+        )
+    )
+
+    def product(predicate: URIRef) -> AuthoredValuesFact | None:
+        return _product_values(graph, subjects, predicate) if subjects else None
+
+    gold = GoldProductFact(
+        ontology_uri=str(subjects[0]) if subjects else "",
+        profile=None,
+        schema=None,
+        measure_refs=product(EXT.measure),
+        calendar_refs=None,
+        tables=(),
+        measures=_measures(graph),
+        calendars=(),
+        hidden_columns=product(EXT.goldHideColumn),
+        primary_relationships=product(EXT.goldPrimaryRelationship),
+        excluded_relationships=product(EXT.goldExcludeRelationship),
+        bpa_ignore_rules=product(EXT.bpaIgnoreRule),
+        practice_exceptions=product(EXT.practiceException),
+        relationship_cross_filters=product(EXT.goldRelationshipCrossFilter),
+        parameter_refs=product(EXT.parameter),
+        parameters=_parameters(graph),
+        calculation_group_refs=product(EXT.calculationGroup),
+        calculation_groups=_calculation_groups(graph),
+        misplaced_security=misplaced_security_terms(graph),
+    )
+    perspectives = tuple(
+        sorted(
+            (str(subject), str(value))
+            for subject, value in graph.subject_objects(EXT.perspective)
+            if isinstance(subject, URIRef)
+        )
+    )
+    calendars = sorted(
+        {
+            str(subject)
+            for subject in graph.subjects(EXT.rolePlayingDate, None)
+            if isinstance(subject, URIRef)
+        }
+    )
+    roles = tuple(
+        role
+        for calendar in calendars
+        if (role := _values(graph, URIRef(calendar), EXT.rolePlayingDate)) is not None
+    )
+    return ProductModelFact(
+        product_name=product_name,
+        source_path=str(path),
+        gold=gold,
+        perspectives=perspectives,
+        calendar_roles=roles,
+        misplaced_data_terms=_terms_in(graph, DATA_PREDICATES, DATA_CLASSES),
     )

@@ -182,13 +182,12 @@ class TestCustomers:
         assert model["calculation_groups"] == {}
         assert model["parameters"] == {}
 
-    def test_the_reference_to_a_table_it_does_not_hold_is_skipped(self, reports):
-        """#1193 today. #1211 turns this into an error: the reference moves to the product
-        file of the product that holds the table, and this assertion is rewritten then."""
-        skipped = reports["customers"]["references_outside_product"]
-        assert [item["term"] for item in skipped] == ["bpaIgnoreRule"]
-        assert "fact_invoice.ship_to_customer_sk" in skipped[0]["value"]
-        assert "references_outside_product" not in reports["invoicing"]
+    def test_no_reference_is_skipped(self, reports):
+        """DD-266: each product file names only tables its product holds, so nothing is
+        skipped. The ship-to exception is in ``invoicing.ttl`` alone; the same value in
+        ``customers.ttl`` fails (``test_gold_product_model_files.py``)."""
+        for product in baseline.PRODUCTS:
+            assert "references_outside_product" not in reports[product]
 
 
 # --- the committed baseline -------------------------------------------------------------

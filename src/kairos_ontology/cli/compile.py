@@ -216,7 +216,10 @@ def _gold_product_checks(
     from ..core.projections.dbt.gold_connection import implicit_gold_product, load_gold_products
     from ..core.projections.dbt.gold_shape_checks import CODES
     from ..core.projections.dbt.gold_specs import GoldContractError
-    from ..core.projections.medallion_gold_projector import plan_gold_from_compile_plans
+    from ..core.projections.medallion_gold_projector import (
+        plan_gold_from_compile_plans,
+        product_model_path,
+    )
     from ..practices import practice_for_check
 
     def has_gold(plan) -> bool:
@@ -294,6 +297,26 @@ def _gold_product_checks(
                 )
             if product.security_required:
                 return unproven(product, f"the product does not shape ({exc})")
+            if product_model_path(hub, product.name).is_file():
+                # DD-266: the product's semantic model is authored in its own file and
+                # checked here, not by a domain compile; a failure is an error, as it was
+                # when the domain extension carried the model.
+                return (
+                    product.name,
+                    [
+                        CompileDiagnostic(
+                            code=item.code,
+                            message=str(item).removeprefix(f"{item.code}: "),
+                            severity=DiagnosticSeverity.ERROR,
+                            location=SourceLocation(
+                                path=product_model_path(hub, product.name).as_posix()
+                            ),
+                            rule_id=item.rule_id or "DD-266-product-model",
+                        )
+                        for item in exc.findings
+                    ],
+                    "",
+                )
             return (
                 product.name,
                 [],
@@ -350,6 +373,7 @@ def _gold_product_checks(
     stale = _exclusions_applied_nowhere(gold_plans, products, shaped)
     stale += _references_applied_nowhere(gold_plans, products, shaped)
     stale += _policies_for_unknown_products(hub, declared)
+    stale += _product_files_for_unknown_products(hub, declared)
     if stale:
         entry = ("hub", stale, "")
         _log_gold_product_check(entry)
@@ -388,6 +412,36 @@ def _policies_for_unknown_products(hub: Path, declared) -> list:
         )
         for name, policy in sorted(loaded.policies.items())
         if name not in known
+    ]
+
+
+def _product_files_for_unknown_products(hub: Path, declared) -> list:
+    """Fail a ``model/products/<name>.ttl`` that names no product of the hub (DD-266).
+
+    The file is found by its name, so a misspelled one is read by nothing: the product it
+    meant would ship without its measures and nobody would hear about it. A product is a
+    declared one, or a domain of the hub standing alone.
+    """
+    from ..core.compiler.result import CompileDiagnostic, DiagnosticSeverity, SourceLocation
+
+    folder = hub / "model" / "products"
+    if not folder.is_dir():
+        return []
+    known = {product.name for product in declared} | set(_hub_domains(hub))
+    return [
+        CompileDiagnostic(
+            code="gold.unknown-product-file",
+            message=(
+                f"{path.relative_to(hub).as_posix()} names Gold product {path.stem!r}, which "
+                f"this hub does not have; name it after a declared product or a domain "
+                f"({', '.join(sorted(known))})"
+            ),
+            severity=DiagnosticSeverity.ERROR,
+            location=SourceLocation(path=path.relative_to(hub).as_posix()),
+            rule_id="DD-266-product-model",
+        )
+        for path in sorted(folder.glob("*.ttl"))
+        if path.stem not in known
     ]
 
 

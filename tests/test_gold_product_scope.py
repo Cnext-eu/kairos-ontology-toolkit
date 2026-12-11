@@ -33,6 +33,7 @@ from kairos_ontology.core.projections.medallion_gold_projector import (
     generate_gold_from_compile_plans,
     plan_gold_from_compile_plans,
 )
+from tests.gold_product_files import move_model_assets
 
 _PRODUCT_HUB = Path(__file__).parent / "scenarios" / "v5-product-hub"
 
@@ -100,6 +101,8 @@ def _hub(
     if products_yaml:
         config = hub / "kairos.yaml"
         config.write_text(config.read_text(encoding="utf-8") + products_yaml, encoding="utf-8")
+    # DD-266: what a test authors on a domain is the semantic model of `invoicing`.
+    move_model_assets(hub, {"invoicing": ["billing", "party"]})
     return hub
 
 
@@ -212,7 +215,8 @@ class TestProductCollisions:
             _emit(hub, _INVOICING)
         assert excinfo.value.code == "gold.product-table-name-collision"
 
-    def test_two_domains_cannot_emit_the_same_measure_id(self, tmp_path):
+    def test_one_product_cannot_hold_the_same_measure_id_twice(self, tmp_path):
+        """DD-266: both copies land in `invoicing.ttl`, one file, where the id must be unique."""
         measure = """  kairos-ext:measure <https://example.test/measure/{domain}> ;
 """
         body = """
@@ -241,9 +245,10 @@ class TestProductCollisions:
                 + body.format(domain=domain, table=table, column=column),
                 encoding="utf-8",
             )
+        move_model_assets(hub, {"invoicing": ["billing", "party"]})
         with pytest.raises(GoldContractError) as excinfo:
             _emit(hub, _INVOICING)
-        assert excinfo.value.code == "gold.product-measure-id-collision"
+        assert excinfo.value.code == "measure.duplicate-id"
 
 
 class TestSoleDeclaration:
@@ -524,8 +529,8 @@ class TestDimensionKeyWithoutDimension:
             _plan(hub, _INVOICING)
         assert excinfo.value.code == "gold.bpa-ignore-unused"
 
-    def test_the_exception_is_deferred_where_the_domain_is_absent(self, tmp_path):
-        """A shared exception must not fail the product that lacks the target's domain."""
+    def test_a_product_without_the_exception_is_not_judged_by_it(self, tmp_path):
+        """DD-266: the exception is in `invoicing.ttl`; `billing` alone has no file."""
         hub = _hub(tmp_path, party=False, billing_extra=_exception("fact_invoice.customer_sk"))
         solo = GoldProductConfig(name="billing", domains=("billing",), declared=False)
         logical = _plan(hub, solo)

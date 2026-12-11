@@ -1953,6 +1953,8 @@ def merge_bound_sources(
             Graph(),
             ontology_uri=context.ontology_iri,
             gold_extension=str(gold_extension),
+            # DD-266: the semantic model is authored per product, never in the domain.
+            model_assets=False,
         )
         # A retired security extension alone is still bound, so it is refused.
         if gold_extension.is_file() or security_extension.is_file()

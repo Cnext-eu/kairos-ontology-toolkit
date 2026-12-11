@@ -72,6 +72,10 @@ class GoldDomainInput:
     #: True when the hub declared this domain shared (#829): its tables reach the product
     #: as a conformed dimension it reads, materialized once by this domain's own compile.
     shared: bool = False
+    #: True for the one member that carries the product's own semantic-model assets
+    #: (DD-266, ``model/products/<product>.ttl``). It holds no tables and is not a domain:
+    #: it is left out of the product's domain list.
+    product_model: bool = False
 
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -1937,6 +1941,8 @@ def _shape_tables(
     silver_models: tuple[SilverModelSpec, ...],
     ontology_name: str,
     ontology_version: str,
+    *,
+    perspectives: tuple | None = None,
 ) -> tuple[GoldTableSpec, ...]:
     """Shape one domain's authored Gold tables against its own compiled Silver registry.
 
@@ -1965,7 +1971,9 @@ def _shape_tables(
     perspective_by_table = {
         resource_uri: tuple(
             perspective.name
-            for perspective in policy.gold.perspectives
+            for perspective in (
+                policy.gold.perspectives if perspectives is None else perspectives
+            )
             if resource_uri in perspective.table_uris
         )
         for resource_uri in names
@@ -2590,6 +2598,10 @@ def _shape_dimensional_product(
 
     tables: list[GoldTableSpec] = []
     owner_of: dict[str, str] = {}
+    # DD-266: a product file's perspectives name classes of every domain it reads.
+    model_perspectives = tuple(
+        item for member in members if member.product_model for item in member.policy.gold.perspectives
+    )
     for member in members:
         for table in _shape_tables(
             member.policy,
@@ -2597,6 +2609,7 @@ def _shape_dimensional_product(
             member.silver_models,
             member.ontology_name,
             member.ontology_version,
+            perspectives=tuple(member.policy.gold.perspectives) + model_perspectives,
         ):
             owner = owner_of.get(table.name.casefold())
             if owner is not None:
@@ -2674,10 +2687,12 @@ def _shape_dimensional_product(
     # this product reads has no other product to mean, and still fails closed.
     outside: list[tuple[str, str]] | None = None if defer_bridges else []
     calendar_policy, contributing = _product_calendar(members)
+    # DD-266: with a product file the roles are the product's own, never skippable.
+    product_mode = any(member.product_model for member in members)
     shared_roles = frozenset(
         value
         for member in members
-        if member.shared and member.policy.gold.calendar is not None
+        if member.shared and not product_mode and member.policy.gold.calendar is not None
         for value in member.policy.gold.calendar.role_playing_dates.value
     )
     calendar = (
@@ -2777,8 +2792,22 @@ def _shape_dimensional_product(
 
     perspectives: list[tuple[str, tuple[str, ...]]] = []
     perspective_owner: dict[str, str] = {}
+    shaped_uris = {table.resource_uri for table in ordered}
     for member in members:
         for item in member.policy.gold.perspectives:
+            unknown = sorted(set(item.table_uris) - shaped_uris) if member.product_model else []
+            if unknown:
+                # DD-266: a product file names classes of other domains, so a perspective
+                # on a class this product holds no table for is an authoring error.
+                _fail(
+                    "gold.perspective-unknown-table",
+                    (
+                        f"perspective {item.name!r} is set on {', '.join(unknown)}, which "
+                        "this Gold product holds no table for"
+                    ),
+                    rule_id="DD-266-product-model",
+                    resource_uri=unknown[0],
+                )
             owner = perspective_owner.get(item.name.casefold())
             if owner is not None:
                 # One `perspectives.tmdl` per model, so two blocks under one name is not a
@@ -2884,7 +2913,7 @@ def _shape_dimensional_product(
         perspectives=tuple(sorted(perspectives)),
         silver_registry_names=tuple(sorted(set(registry_names))),
         silver_registry_columns=tuple(sorted(set(registry_columns))),
-        domains=tuple(member.ontology_name for member in members),
+        domains=tuple(member.ontology_name for member in members if not member.product_model),
         unresolved_relationships=unresolved,
         dimension_keys=dimension_keys,
         unresolved_bridges=tuple(sorted(set(unresolved_bridges))),

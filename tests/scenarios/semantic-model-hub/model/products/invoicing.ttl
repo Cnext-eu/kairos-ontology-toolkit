@@ -1,0 +1,165 @@
+@prefix billing: <https://example.test/ontology/billing#> .
+@prefix party: <https://example.test/ontology/party#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+# The semantic model of Gold product `invoicing` (DD-266): billing's and party's assets,
+# copied from the two domains.
+
+<https://example.test/products/invoicing> a owl:Ontology ;
+  kairos-ext:measure billing:TotalInvoiceAmount , billing:TotalCost , billing:Margin ,
+    billing:AmountByDueDate , billing:PaidAmount , billing:PaidByPaymentDate ,
+    party:CustomerCount ;
+  kairos-ext:parameter billing:FinanceMeasure ;
+  kairos-ext:calculationGroup billing:DateBasis ;
+  kairos-ext:goldPrimaryRelationship "fact_payment.invoice_sk -> fact_invoice.invoice_sk" ,
+    "fact_invoice.invoice_date -> dim_date.full_date" ;
+  kairos-ext:goldHideColumn "fact_invoice.cost" ;
+  kairos-ext:goldExcludeRelationship
+    "dim_customer.head_office_country_country_sk -> dim_country.country_sk" ;
+  kairos-ext:goldRelationshipCrossFilter
+    "dim_customer.country_country_sk -> dim_country.country_sk = both" ;
+  kairos-ext:practiceException
+    "semantic-model.fact-to-fact on relationship fact_payment.invoice_sk -> fact_invoice.invoice_sk: a payment settles exactly one invoice; the grain is one-to-many by construction" ,
+    "semantic-model.ambiguous-path on relationship fact_payment.customer_sk -> dim_customer.customer_sk: payments are analysed by the billed customer, through the invoice" ,
+    "semantic-model.star-schema on relationship dim_customer.country_country_sk -> dim_country.country_sk: a deliberate outrigger, countries are shared by several dimensions" ,
+    "semantic-model.role-playing-dimension on relationship fact_invoice.ship_to_customer_sk -> dim_customer.customer_sk: ship-to analysis is out of scope, the role stays inactive" .
+
+# The date roles of billing's calendar; the calendar profile itself stays in the domain.
+billing:BillingCalendar
+  kairos-ext:rolePlayingDate "InvoiceDate=fact_invoice.invoice_date" ,
+    "DueDate=fact_invoice.due_date" , "PaymentDate=fact_payment.payment_date" .
+
+billing:Invoice kairos-ext:perspective "Finance" .
+billing:Payment kairos-ext:perspective "Finance" .
+party:Customer kairos-ext:perspective "Customers" .
+party:Country kairos-ext:perspective "Customers" .
+
+billing:TotalInvoiceAmount a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.total-invoice-amount" ;
+  kairos-ext:measureDisplayName "Total Invoice Amount" ;
+  kairos-ext:measureDefinition "Sum of invoiced amounts in the filter context." ;
+  kairos-ext:measureExpression "SUM(fact_invoice[amount])" ;
+  kairos-ext:measureColumnDependency billing:amount ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Finance" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "invoice-amount-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:invoice-amount-v1" .
+
+billing:TotalCost a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.total-cost" ;
+  kairos-ext:measureDisplayName "Total Cost" ;
+  kairos-ext:measureDefinition "Sum of invoiced cost in the filter context." ;
+  kairos-ext:measureExpression "SUM(fact_invoice[cost])" ;
+  kairos-ext:measureColumnDependency billing:cost ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Finance\\Cost" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "invoice-cost-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:invoice-cost-v1" .
+
+billing:Margin a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.margin" ;
+  kairos-ext:measureDisplayName "Margin" ;
+  kairos-ext:measureDefinition "Invoiced amount less cost." ;
+  kairos-ext:measureExpression "[Total Invoice Amount] - [Total Cost]" ;
+  kairos-ext:measureDependency billing:TotalInvoiceAmount , billing:TotalCost ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Finance\\Cost" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "margin-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:margin-v1" .
+
+billing:AmountByDueDate a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.amount-by-due-date" ;
+  kairos-ext:measureDisplayName "Amount by Due Date" ;
+  kairos-ext:measureDefinition "Invoiced amount filtered by the due date instead of the invoice date." ;
+  kairos-ext:measureExpression "CALCULATE([Total Invoice Amount], USERELATIONSHIP(fact_invoice[due_date], dim_date[full_date]))" ;
+  kairos-ext:measureDependency billing:TotalInvoiceAmount ;
+  kairos-ext:measureColumnDependency "fact_invoice.due_date" , "dim_date.full_date" ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Finance" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "due-date-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:due-date-v1" .
+
+billing:PaidAmount a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.paid-amount" ;
+  kairos-ext:measureDisplayName "Paid Amount" ;
+  kairos-ext:measureDefinition "Sum of payments received in the filter context." ;
+  kairos-ext:measureExpression "SUM(fact_payment[paid_amount])" ;
+  kairos-ext:measureColumnDependency billing:paid_amount ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Payments" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "payment-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:payment-v1" .
+
+billing:PaidByPaymentDate a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.paid-by-payment-date" ;
+  kairos-ext:measureDisplayName "Paid by Payment Date" ;
+  kairos-ext:measureDefinition "Payments filtered by the date they were received instead of the invoice date." ;
+  kairos-ext:measureExpression "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[payment_date], dim_date[full_date]))" ;
+  kairos-ext:measureDependency billing:PaidAmount ;
+  kairos-ext:measureColumnDependency "fact_payment.payment_date" , "dim_date.full_date" ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Payments" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "payment-date-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:payment-date-v1" .
+
+billing:FinanceMeasure a kairos-ext:Parameter ;
+  kairos-ext:parameterId "finance_measure" ;
+  kairos-ext:parameterKind "field" ;
+  kairos-ext:parameterDisplayName "Finance measure" ;
+  kairos-ext:parameterItem ( "Invoiced=measure:billing.total-invoice-amount"
+                             "Paid=measure:billing.paid-amount"
+                             "Customers=measure:party.customer-count" ) .
+
+billing:DateBasis a kairos-ext:CalculationGroup ;
+  kairos-ext:calculationGroupId "date_basis" ;
+  kairos-ext:calculationGroupDisplayName "Date Basis" ;
+  kairos-ext:calculationGroupPrecedence 20 ;
+  kairos-ext:calculationItem billing:DateBasisCalendar , billing:DateBasisInvoice .
+
+billing:DateBasisCalendar a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "Calendar" ;
+  kairos-ext:calculationItemOrdinal 0 ;
+  kairos-ext:calculationItemExpression "SELECTEDMEASURE()" .
+
+billing:DateBasisInvoice a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "Invoice date" ;
+  kairos-ext:calculationItemOrdinal 1 ;
+  kairos-ext:calculationItemExpression """VAR _from = MIN(dim_date[full_date])
+VAR _to = MAX(dim_date[full_date]) + 1
+RETURN
+    CALCULATE(SELECTEDMEASURE(), REMOVEFILTERS(dim_date),
+        fact_invoice[invoice_date] >= _from, fact_invoice[invoice_date] < _to)""" ;
+  kairos-ext:calculationItemColumnDependency "dim_date.full_date", "fact_invoice.invoice_date" .
+
+party:CustomerCount a kairos-ext:Measure ;
+  kairos-ext:measureId "party.customer-count" ;
+  kairos-ext:measureDisplayName "Customer Count" ;
+  kairos-ext:measureDefinition "Number of distinct customers in the filter context." ;
+  kairos-ext:measureExpression "DISTINCTCOUNT(dim_customer[customer_id])" ;
+  kairos-ext:measureColumnDependency party:customer_id ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "int64" ;
+  kairos-ext:measureFormatString "#,##0" ;
+  kairos-ext:measureFolder "Customers" ;
+  kairos-ext:measureOwnerRole "Customer Data Owner" ;
+  kairos-ext:measureValidationTest "customer-count-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:customer-count-v1" .

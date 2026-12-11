@@ -3,11 +3,7 @@
 
 <https://example.test/ontology/sales>
   kairos-ext:goldSchema "gold" ;
-  kairos-ext:goldProductProfile "dimensional-powerbi-v1" ;
-  kairos-ext:practiceException
-    "semantic-model.connected-tables on table fact_exchange_rate: public reference rates, deliberately unrelated to any client, so row-level security leaves it unfiltered",
-    "semantic-model.snapshot-fact-shape on table fact_exchange_rate: no calendar in this security fixture; the Fabric run reads rates by key, not by date",
-    "semantic-model.star-schema on relationship dim_client.country_sk -> dim_country.country_sk: a deliberate outrigger; row-level security on dim_country must reach invoices through dim_client" .
+  kairos-ext:goldProductProfile "dimensional-powerbi-v1" .
 
 sales:Client
   kairos-ext:goldTableType "dimension" ;
