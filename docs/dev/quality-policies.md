@@ -341,6 +341,10 @@ Produces `MeasureSpec`.
 - `calendarApprovalStatus` ∈ {draft, approved}.
 - `weekPattern` ∈ {iso-8601, iso-8601-monday} (`unsupported-week-pattern`, #833): the
   convention `dim_date.week_number` and `week_start_date` implement.
+- `holidaySource` `seed:<name>` fills `dim_date.is_holiday` from the hub dbt seed `<name>`
+  (column `holiday_date`): true on a listed date, false on every other day. The name must be
+  a dbt seed name (`invalid-holiday-source`). `none-…` is false on every day; any other value
+  leaves `is_holiday` null.
 - Plus `weekPattern`, `locale`, `holidaySource`, `timeZone`, `periodClosure`, and
   `rolePlayingDates`. Produces `CalendarProfileSpec`.
 
