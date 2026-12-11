@@ -355,3 +355,98 @@ class TestBestPracticeByDesign:
         assert results and all(item.status == "pass" for item in results), [
             item.message for item in results
         ]
+
+
+class TestHolidaySource:
+    """`holidaySource "seed:<name>"` fills `is_holiday` from a hub dbt seed."""
+
+    @staticmethod
+    def _fact(holiday: str):
+        from kairos_ontology.core.projections.dbt.policy_specs import (
+            AuthoredValuesFact,
+            CalendarFact,
+        )
+
+        uri = "https://example.test/ontology/party#Calendar"
+
+        def value(*items: str) -> AuthoredValuesFact:
+            return AuthoredValuesFact(uri, "urn:predicate", items)
+
+        return CalendarFact(
+            resource_uri=uri,
+            start_date=value("2020-01-01"),
+            end_date=value("2030-12-31"),
+            fiscal_year_start_month=value("1"),
+            week_pattern=value("iso-8601-monday"),
+            locale=value("en-BE"),
+            holiday_source=value(holiday),
+            time_zone=value("Europe/Brussels"),
+            period_closure=value("none"),
+            role_playing_dates=value("orderDate"),
+            approval_status=value("approved"),
+        )
+
+    @staticmethod
+    def _sql(holiday: str, adapter: str) -> str:
+        from dataclasses import replace
+
+        from kairos_ontology.core.projections.dbt.gold_render import _dbt_calendar_sql
+
+        return _dbt_calendar_sql(replace(_calendar(), holiday_source=holiday), adapter)
+
+    @pytest.mark.parametrize(
+        ("source", "seed"),
+        [
+            ("seed:belgian_holidays", "belgian_holidays"),
+            ("seed: holidays_be ", "holidays_be"),
+            ("none-approved", None),
+            ("external-approved", None),
+        ],
+    )
+    def test_the_seed_name_is_read_from_the_source(self, source, seed):
+        from kairos_ontology.core.projections.dbt.calendar_columns import holiday_seed_name
+
+        assert holiday_seed_name(source) == seed
+
+    @pytest.mark.parametrize("source", ["seed:", "seed:Holidays", "seed:1st", "seed:a b", "seed:x')"])
+    def test_a_seed_name_dbt_cannot_ref_is_rejected_at_normalization(self, source):
+        from kairos_ontology.core.projections.dbt.policy_normalize import (
+            PolicyNormalizationError,
+            _normalize_calendar,
+        )
+
+        with pytest.raises(PolicyNormalizationError) as excinfo:
+            _normalize_calendar(self._fact(source))
+        assert excinfo.value.code == "calendar.invalid-holiday-source"
+
+    def test_a_seed_source_is_accepted_at_normalization(self):
+        from kairos_ontology.core.projections.dbt.policy_normalize import _normalize_calendar
+
+        spec = _normalize_calendar(self._fact("seed:belgian_holidays"))
+        assert spec.holiday_source.value == "seed:belgian_holidays"
+
+    @pytest.mark.parametrize(
+        ("adapter", "true_literal", "false_literal"),
+        [
+            ("fabric-warehouse", "cast(1 as bit)", "cast(0 as bit)"),
+            ("databricks", "true", "false"),
+        ],
+    )
+    def test_a_seed_source_marks_its_dates_and_no_other(self, adapter, true_literal, false_literal):
+        sql = self._sql("seed:belgian_holidays", adapter)
+        assert (
+            f"case when holiday.holiday_date is not null then {true_literal} "
+            f"else {false_literal} end as is_holiday"
+        ) in sql
+        assert "from {{ ref('belgian_holidays') }}" in sql
+        # Distinct dates, so a date listed twice cannot duplicate a calendar row.
+        assert "select distinct cast(holiday_date as date) as holiday_date" in sql
+        assert "left join (" in sql
+        assert sql.index("from date_spine") < sql.index("left join (")
+
+    @pytest.mark.parametrize("adapter", ["fabric-warehouse", "databricks"])
+    def test_other_sources_keep_their_meaning_and_join_nothing(self, adapter):
+        assert "as is_holiday" in self._sql("none-approved", adapter)
+        assert "ref(" not in self._sql("none-approved", adapter)
+        assert "cast(null as" in self._sql("external-approved", adapter)
+        assert "ref(" not in self._sql("external-approved", adapter)

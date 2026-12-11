@@ -23,6 +23,7 @@ against these names by test so the two cannot drift apart again. The DDL
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 
@@ -33,6 +34,35 @@ from dataclasses import dataclass
 #: echoing it onto every row beside an ISO ``week_number`` would declare one convention
 #: and implement another.
 ISO_WEEK_PATTERNS: frozenset[str] = frozenset({"iso-8601", "iso-8601-monday"})
+
+#: A ``holidaySource`` of ``seed:<name>`` fills ``is_holiday`` from a hub dbt seed of that
+#: name: TRUE on every ``holiday_date`` the seed lists, FALSE on every other day. A value
+#: starting ``none-`` declares no holidays (FALSE everywhere); any other value names a
+#: source the generator cannot read, and ``is_holiday`` stays NULL.
+HOLIDAY_SEED_PREFIX: str = "seed:"
+
+#: The column of the holiday seed the calendar reads.
+HOLIDAY_SEED_DATE_COLUMN: str = "holiday_date"
+
+_SEED_NAME = re.compile(r"[a-z][a-z0-9_]*")
+
+
+def holiday_seed_name(holiday_source: str) -> str | None:
+    """The seed a ``seed:<name>`` holiday source names, or None for any other source.
+
+    Raises ValueError when the value starts with ``seed:`` but the name is not a dbt seed
+    name (lower case letters, digits and underscores, starting with a letter): it is
+    rendered into ``ref()``, so it must be checked rather than quoted.
+    """
+    if not holiday_source.startswith(HOLIDAY_SEED_PREFIX):
+        return None
+    name = holiday_source[len(HOLIDAY_SEED_PREFIX) :].strip()
+    if not _SEED_NAME.fullmatch(name):
+        raise ValueError(
+            f"holidaySource {holiday_source!r} must name a dbt seed after 'seed:' "
+            "(lower case letters, digits and underscores, starting with a letter)"
+        )
+    return name
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +145,8 @@ CALENDAR_COLUMNS: tuple[CalendarColumn, ...] = (
     CalendarColumn(
         "is_holiday",
         "boolean",
-        "Whether the date is a holiday; null when no holiday source is configured.",
+        "Whether the date is a holiday: true on a date the holiday seed lists, false when "
+        "the profile declares no holidays, null when no holiday source is configured.",
         nullable=True,
     ),
 )
