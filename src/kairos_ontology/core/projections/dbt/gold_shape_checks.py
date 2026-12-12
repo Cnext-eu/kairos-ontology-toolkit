@@ -72,6 +72,68 @@ _USERELATIONSHIP = re.compile(
     r"USERELATIONSHIP\s*\(\s*" + _REF.format("a") + r"\s*,\s*" + _REF.format("b") + r"\s*\)",
     re.IGNORECASE,
 )
+#: ``CROSSFILTER(a[x], b[y], <direction>)``: like USERELATIONSHIP, it names a relationship
+#: the model must hold, and only changes how that relationship filters (#1205).
+_CROSSFILTER = re.compile(
+    r"CROSSFILTER\s*\(\s*" + _REF.format("a") + r"\s*,\s*" + _REF.format("b") + r"\s*,",
+    re.IGNORECASE,
+)
+#: ``TREATAS(VALUES(a[x]), b[y])`` (or ``DISTINCT``): a virtual relationship. It names a
+#: relationship endpoint only when ``a[x] -> b[y]`` is a relationship of the model -- the
+#: RLS-safe way to apply an inactive role (#1205). Any other pair is a filter path the
+#: model does not have, and its columns stay values the measure reads.
+_TREATAS = re.compile(
+    r"TREATAS\s*\(\s*(?:VALUES|DISTINCT)\s*\(\s*"
+    + _REF.format("a")
+    + r"\s*\)\s*,\s*"
+    + _REF.format("b")
+    + r"\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _pair(match: re.Match[str]) -> frozenset[tuple[str, str]]:
+    ends = []
+    for side in ("a", "b"):
+        table = match.group(f"{side}t") or match.group(f"{side}u") or ""
+        ends.append((table.replace("''", "'").casefold(), match.group(f"{side}c").casefold()))
+    return frozenset(ends)
+
+
+def modelled_edges(
+    relationships: tuple[GoldRelationshipSpec, ...],
+) -> set[frozenset[tuple[str, str]]]:
+    """Every relationship of the model as ``{(table, column), (table, column)}``."""
+    return {
+        frozenset(
+            {
+                (item.source_table.casefold(), item.source_column.casefold()),
+                (item.target_table.casefold(), item.target_column.casefold()),
+            }
+        )
+        for item in relationships
+    }
+
+
+def relationship_references(
+    scannable: str, modelled: set[frozenset[tuple[str, str]]]
+) -> list[tuple[re.Match[str], frozenset[tuple[str, str]]]]:
+    """The calls in *scannable* that name a relationship rather than read a value.
+
+    USERELATIONSHIP and CROSSFILTER always do: Power BI refuses either over a pair the
+    model does not relate. TREATAS does only over a pair that *modelled* holds.
+    """
+    found = [
+        (match, _pair(match))
+        for pattern in (_USERELATIONSHIP, _CROSSFILTER)
+        for match in pattern.finditer(scannable)
+    ]
+    found.extend(
+        (match, pair)
+        for match in _TREATAS.finditer(scannable)
+        if (pair := _pair(match)) in modelled
+    )
+    return found
 _SUM = re.compile(r"\bSUMX?\s*\(", re.IGNORECASE)
 #: What makes a snapshot measure semi-additive over time: it takes one date's value.
 _SEMI_ADDITIVE = re.compile(
@@ -177,13 +239,28 @@ def activated_edges(measures: tuple[GoldMeasureSpec, ...]) -> set[frozenset[tupl
         if not measure.emitted:
             continue
         for match in _USERELATIONSHIP.finditer(_scannable(measure.expression)):
-            ends = []
-            for side in ("a", "b"):
-                table = match.group(f"{side}t") or match.group(f"{side}u") or ""
-                ends.append(
-                    (table.replace("''", "'").casefold(), match.group(f"{side}c").casefold())
-                )
-            edges.add(frozenset(ends))
+            edges.add(_pair(match))
+    return edges
+
+
+def used_edges(
+    measures: tuple[GoldMeasureSpec, ...],
+    relationships: tuple[GoldRelationshipSpec, ...],
+) -> set[frozenset[tuple[str, str]]]:
+    """Every relationship a measure applies: by USERELATIONSHIP, or by TREATAS over it.
+
+    Not :func:`activated_edges`: the RLS conflict is USERELATIONSHIP's alone, and TREATAS
+    is the rewrite that avoids it (#1205). An inactive role a TREATAS measure applies is
+    a role the design uses, so the inactive-role advisory has nothing to ask.
+    """
+    edges = activated_edges(measures)
+    modelled = modelled_edges(relationships)
+    for measure in measures:
+        if not measure.emitted:
+            continue
+        for match in _TREATAS.finditer(_scannable(measure.expression)):
+            if (pair := _pair(match)) in modelled:
+                edges.add(pair)
     return edges
 
 
@@ -268,7 +345,7 @@ def check_model_shape(
         return role.get(name) is kind
 
     # --- Deactivated edges -----------------------------------------------------------
-    activated = activated_edges(measures)
+    activated = used_edges(measures, relationships)
     for item in relationships:
         if item.inactive_reason != "ambiguous-path" or _is_activated(item, activated):
             # A measure that activates the edge is the design answering the question

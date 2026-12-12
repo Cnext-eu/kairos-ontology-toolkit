@@ -309,7 +309,10 @@ def _check_userelationship(
                         f"{item.target_table}.{item.target_column} with USERELATIONSHIP, "
                         f"and {hit[0]!r} carries a row filter; Power BI refuses that "
                         "combination when the query runs. Make the relationship active, or "
-                        "rewrite the measure with TREATAS"
+                        "apply it with TREATAS instead: CALCULATE(<measure>, "
+                        f"REMOVEFILTERS('{item.target_table}'), "
+                        f"TREATAS(VALUES('{item.target_table}'[{item.target_column}]), "
+                        f"'{item.source_table}'[{item.source_column}]))"
                     ),
                     by_name[hit[0].casefold()].resource_uri,
                 )

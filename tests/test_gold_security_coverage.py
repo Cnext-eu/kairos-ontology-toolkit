@@ -178,8 +178,24 @@ def test_userelationship_against_a_secured_table_fails():
         "CALCULATE ( COUNTROWS ( fact_job ), "
         "USERELATIONSHIP ( fact_job[billed_sk], dim_customer[dim_customer_sk] ) )"
     )
-    with pytest.raises(GoldContractError, match="security.userelationship-conflict"):
+    with pytest.raises(GoldContractError, match="security.userelationship-conflict") as caught:
         check_security_coverage(security, TABLES, edges, (measure,))
+    # #1205: the advice is the exact measure to write, not just a function name.
+    assert (
+        "CALCULATE(<measure>, REMOVEFILTERS('dim_customer'), "
+        "TREATAS(VALUES('dim_customer'[dim_customer_sk]), 'fact_job'[billed_sk]))"
+    ) in str(caught.value)
+
+
+def test_treatas_against_a_secured_table_is_the_accepted_rewrite():
+    """#1205: TREATAS is what the conflict asks for, so it never is one itself."""
+    edges = EDGES + (_edge("fact_job", "dim_customer", active=False, column="billed_sk"),)
+    security = _security(_grant_list("CustomerPermissions", ("fact_job", ("client_code",))))
+    measure = _measure(
+        "CALCULATE ( COUNTROWS ( fact_job ), REMOVEFILTERS ( dim_customer ), "
+        "TREATAS ( VALUES ( dim_customer[dim_customer_sk] ), fact_job[billed_sk] ) )"
+    )
+    assert check_security_coverage(security, TABLES, edges, (measure,)) == ()
 
 
 def test_userelationship_between_public_tables_is_allowed():
