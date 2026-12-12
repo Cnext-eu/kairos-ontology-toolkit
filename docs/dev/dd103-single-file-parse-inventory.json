@@ -201,6 +201,11 @@
       "reason": "extension"
     },
     {
+      "module": "core/projections/dbt/product_migration.py",
+      "function": "_domain_move",
+      "reason": "extension"
+    },
+    {
       "module": "core/projections/ddd_context_projector.py",
       "function": "_union_graph",
       "reason": "extension"

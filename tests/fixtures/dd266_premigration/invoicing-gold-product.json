@@ -1,0 +1,6 @@
+{
+  "references_outside_product": [],
+  "excluded_relationships": [
+    "dim_customer.head_office_country_country_sk -> dim_country.country_sk"
+  ]
+}

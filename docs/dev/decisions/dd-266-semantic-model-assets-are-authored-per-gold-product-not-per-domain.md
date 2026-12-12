@@ -225,3 +225,34 @@ reuse the shared files promised without crossing the model boundary. It would al
 check of accidental drift (measures realizing one KPI with diverging definitions) and a home
 for the business definitions that insights (DD-223) and the business validation document
 already cite. It is additive: no product file written under this decision would change.
+
+## Amendment (#1230): a migration command
+
+§10 rejected migration code because placing a skipped reference looked like an authoring
+judgement. A migration of a real hub (17 domains, 5 products, about 3,000 moved triples) with
+5.38.0rc1 showed it is not one. Where each value belongs is already recorded: the previous
+toolkit's product report lists the values each product skipped, and the judgement was made
+when the value was authored. The manual recipe also had a gap. Toolkits before this decision
+skipped a `goldExcludeRelationship` naming a table outside the product without listing it under
+`references_outside_product`, so following §10 exactly copied such values into products that
+fail on them. Two did.
+
+`kairos-ontology migrate-product-files` (`core/projections/dbt/product_migration.py`) now does
+the recipe: dry run by default, `--write` to apply. It:
+
+- copies every domain's moved terms into the file of each product that reads it, as §10 says;
+- leaves a value out of a product when that product's report shows it never applied it: listed
+  under `references_outside_product`, or a `goldExcludeRelationship` absent from
+  `excluded_relationships`. It names each value it leaves out. A product without a report gets
+  every value and is named, so `compile --all --check` then reports any that does not apply;
+- removes the moved triples from the domain extensions;
+- reads and writes with rdflib, so a rewritten extension keeps its triples, not its comments;
+- refuses to overwrite an existing product file.
+
+The guide documents the command first and keeps the manual recipe, with the exclusion case
+added to step 3.4. Unchanged: there is still no transition mode, and the command runs once per
+hub.
+
+A product shape error found by `compile --all --check` is now reported under its own code. When
+the product requires security, `security.coverage-unchecked` is added beside it instead of
+wrapping it, so a stale relationship value no longer reads as a security problem.

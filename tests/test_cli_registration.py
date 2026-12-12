@@ -30,6 +30,7 @@ RETAINED_COMMANDS = {
     "discovery-conformance",
     "discovery-status",
     "emit-gold",
+    "migrate-product-files",
     "apply-gold-connection",
     "resolve-environment",
     "check-environments",

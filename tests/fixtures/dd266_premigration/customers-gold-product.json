@@ -1,0 +1,11 @@
+{
+  "references_outside_product": [
+    {
+      "term": "bpaIgnoreRule",
+      "value": "semantic-model.role-playing-dimension on relationship fact_invoice.ship_to_customer_sk -> dim_customer.customer_sk: ship-to analysis is out of scope, the role stays inactive"
+    }
+  ],
+  "excluded_relationships": [
+    "dim_customer.head_office_country_country_sk -> dim_country.country_sk"
+  ]
+}
