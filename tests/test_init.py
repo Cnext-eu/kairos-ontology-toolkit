@@ -1667,7 +1667,7 @@ def test_init_pr_validate_workflow_content(tmp_path):
             import yaml
 
             jobs = yaml.safe_load(content)["jobs"]
-            assert set(jobs) == {"validate", "compile", "architecture"}
+            assert set(jobs) == {"validate", "compile", "architecture", "powerbi"}
             assert not any("needs" in job for job in jobs.values())
             compile_runs = "".join(step.get("run", "") for step in jobs["compile"]["steps"])
             assert "project --target" not in compile_runs
@@ -1774,7 +1774,9 @@ def test_init_release_workflow_uses_supported_project_options(tmp_path):
             assert wf.is_file()
             content = wf.read_text(encoding="utf-8")
             assert "--strict" not in content
-            assert "compile-plan-only consumers" in content
+            # #1244: the retained optional projections were built and thrown away.
+            assert "project --target all" not in content
+            assert "kairos-ontology project" not in content
             assert content.count('find "ontology-hub-publish/medallion/dbt"') == 2
             assert content.count("-type f -print -quit | grep -q .") == 1
             # DD-206 §8: the hub release ships powerbi-semantic-model.zip beside the
@@ -1803,6 +1805,74 @@ def test_init_release_workflow_uses_supported_project_options(tmp_path):
             assert "astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1" in content
             assert 'version: "0.12.5"' in content
             assert "uv sync --locked" in content
+
+
+def _scaffolded_workflow(tmp_path, name: str) -> str:
+    runner = CliRunner()
+    with mock.patch("kairos_ontology.cli.main.subprocess.run") as mock_run:
+        mock_run.return_value = mock.MagicMock(returncode=0)
+        with runner.isolated_filesystem(temp_dir=tmp_path):
+            result = runner.invoke(cli, ["init", "--company-domain", "test.com"])
+            assert result.exit_code == 0
+            return Path(f".github/workflows/{name}").read_text(encoding="utf-8")
+
+
+def test_init_release_workflow_publishes_through_a_draft(tmp_path):
+    """#1244: a failed publish re-runs alone, and a hand-made release fails in seconds."""
+    content = _scaffolded_workflow(tmp_path, "release-projections.yml")
+    jobs = content[content.index("\njobs:"):]
+    for job in ("preflight:", "validate:", "build:", "publish:"):
+        assert f"\n  {job}" in jobs
+    assert "needs: [validate, build]" in content
+    # Only the jobs that write a release can write.
+    assert "permissions:\n  contents: read" in content
+    assert content.count("contents: write") == 2
+    # The draft is the hand-off: no upload-artifact, which GHES cannot run.
+    assert "uses: actions/upload-artifact" not in content
+    assert "--draft --verify-tag" in content
+    assert "--draft=false" in content
+    assert "--clobber" in content
+    # Never the old direct, non-idempotent create with assets.
+    assert "gh release create \"$TAG\" $ASSETS" not in content
+    # Preflight runs before the expensive jobs and refuses a published release.
+    assert content.index("preflight:") < content.index("  validate:")
+    assert "A published release for $TAG already exists" in content
+    # Every gh call works on GHES.
+    assert content.count('export GH_HOST="${GITHUB_SERVER_URL#https://}"') == 4
+
+
+def test_init_release_workflow_validates_unless_full_validation_passed(tmp_path):
+    """#1244: ontology validation is skipped only on a main commit Full validation passed."""
+    content = _scaffolded_workflow(tmp_path, "release-projections.yml")
+    assert "checks: read" in content
+    assert "check_name=Full%20validation" in content
+    assert "compare/$GITHUB_SHA...$DEFAULT_BRANCH" in content
+    assert "ahead|identical) on_default=true" in content
+    # Fails safe: an API error means validating, never skipping.
+    assert '|| passed="0"' in content
+    assert '|| status=""' in content
+    assert "if: env.ONTOLOGY_VALIDATED != 'true'" in content
+    assert "kairos-ontology validate \\" in content
+    # The cheap dbt gate always runs.
+    assert "kairos-ontology validate-dbt\n" in content
+
+
+def test_init_release_workflow_packages_dbt_deterministically(tmp_path):
+    """#1244: `zip -r` stamped checkout times, so every run gave a different SHA-256."""
+    content = _scaffolded_workflow(tmp_path, "release-projections.yml")
+    assert "zip -r ../" not in content
+    assert "write_tree_archive" in content
+    assert "dbt-artifacts.zip.sha256" in content
+
+
+def test_init_pr_validate_renders_the_powerbi_release_archive(tmp_path):
+    """#1244: a model the release would refuse now blocks the merge instead."""
+    content = _scaffolded_workflow(tmp_path, "pr-validate.yml")
+    job = content[content.index("\n  powerbi:"):content.index("\n  architecture:")]
+    assert "kairos-ontology package-powerbi-release" in job
+    # Dry run: the PR job writes no archive.
+    assert "--confirm-emit" not in job
+    assert "GITHUB_STEP_SUMMARY" in job
 
 
 def test_init_copilot_setup_steps_workflow_avoids_ghes_and_lockfile_failures(tmp_path):

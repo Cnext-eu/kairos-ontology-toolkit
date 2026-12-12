@@ -3118,6 +3118,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-pr-validate/7.template",
         # Pre-#1126 hub generation, before the generated reference-seed drift check.
         "hub-pr-validate/9.template",
+        # Pre-#1244 hub generation, before the `powerbi` job rendered the release archive.
+        "hub-pr-validate/10.template",
     ),
     # Pre-#771 generation, before every `uv run` gained `--no-sync`. Also carries the
     # pre-#721 skill-context placement for full-validate.
@@ -3146,6 +3148,9 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "hub-release-projections/3.template",
         # Pre-#1124, before every action was pinned to a commit SHA.
         "hub-release-projections/4.template",
+        # Pre-#1244 single-job generation: always re-ran `validate` and the unused
+        # `project --target all`, and failed after packaging when a release existed.
+        "hub-release-projections/5.template",
     ),
     # Pre-#1124 generation, before every action was pinned to a commit SHA.
     ".github/workflows/copilot-setup-steps.yml": (

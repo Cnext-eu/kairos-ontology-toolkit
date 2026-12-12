@@ -32,21 +32,35 @@ grouped by domain and gate. `uv run kairos-ontology logs show --group-by code` r
 the directory is git-ignored, so nothing needs committing.
 
 The pull request must include any release-relevant generated diff required by repository policy.
-CI regenerates the same output and fails on drift. `pr-validate.yml` runs three parallel jobs:
+CI regenerates the same output and fails on drift. `pr-validate.yml` runs four parallel jobs:
 `validate` (the authored inputs), `compile` (emit, and diff the dbt package and the contract
-ERDs), and `architecture` (`project --target erd --target ddd`, and diff
-`ontology-hub-publish/architecture`). The architecture diagrams are drawn from the authored
-ontologies, not from compile output, so that job does not wait for the emit. A green result
+ERDs), `architecture` (`project --target erd --target ddd`, and diff
+`ontology-hub-publish/architecture`), and `powerbi` (render and check the Power BI release
+archive, and print the SHA-256 the release will record). The architecture diagrams are drawn
+from the authored ontologies, not from compile output, so that job does not wait for the emit. A green result
 proves compilation and structural validation; it does not replace a real downstream dbt build.
 
 ## Release
 
 1. Merge the reviewed change to `main`.
-2. Tag the exact validated commit.
+2. Tag the exact validated commit and push the tag.
 3. Let `.github/workflows/release-projections.yml` validate and publish the projection artifacts.
 4. Record the full 40-character hub commit SHA for dataplatform adoption.
 
 A release tag is a readable label. The dataplatform dependency must use the full commit SHA.
+
+Pushing the tag is the whole release. Do not run `gh release create` or create the release in
+the GitHub UI: the workflow creates it, and stops at once when a published release already holds
+the tag. To recover, delete that release (not the tag) and re-run the workflow.
+
+The workflow uploads the assets to a draft release and publishes the draft only after validation
+passes. If publishing fails, "Re-run failed jobs" repeats only that step, over the assets already
+uploaded. A draft left by a run that failed validation is reused by the next run.
+
+On a tag of a `main` commit whose `Full validation` run passed, the release does not repeat
+ontology validation. Any other tag, a hotfix tag included, is validated in the release.
+`dbt-artifacts.zip` and `powerbi-semantic-model.zip` are deterministic: the same commit always
+gives the same bytes, and each ships with a `.sha256` file.
 
 ### Power BI release artifact
 
