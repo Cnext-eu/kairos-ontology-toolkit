@@ -146,6 +146,8 @@
           "payer_id",
           "paid_amount",
           "payment_date",
+          "posted_at",
+          "posted_at_date",
           "invoice_sk",
           "customer_sk",
           "_source_identity_ref",
@@ -153,7 +155,8 @@
         ],
         "measures": [
           "Paid Amount",
-          "Paid by Payment Date"
+          "Paid by Payment Date",
+          "Paid by Posted Date"
         ]
       }
     }
@@ -219,6 +222,14 @@
       "active": false,
       "cross_filter": "oneDirection",
       "from": "fact_payment.payment_date",
+      "from_cardinality": "many",
+      "to": "dim_date.full_date",
+      "to_cardinality": "one"
+    },
+    {
+      "active": false,
+      "cross_filter": "oneDirection",
+      "from": "fact_payment.posted_at_date",
       "from_cardinality": "many",
       "to": "dim_date.full_date",
       "to_cardinality": "one"
@@ -629,6 +640,18 @@
           "format": "",
           "hidden": true,
           "key": false
+        },
+        "posted_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "posted_at_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
         }
       },
       "hidden": false,
@@ -644,6 +667,14 @@
         "Paid by Payment Date": {
           "description": "Payments filtered by the date they were received instead of the invoice date.",
           "expression": "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[payment_date], dim_date[full_date]))\ndataType: decimal",
+          "folder": "Payments",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        },
+        "Paid by Posted Date": {
+          "description": "Payments filtered by the day they were posted to the ledger.",
+          "expression": "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[posted_at_date], dim_date[full_date]))\ndataType: decimal",
           "folder": "Payments",
           "format": "#,##0.00",
           "hidden": false,

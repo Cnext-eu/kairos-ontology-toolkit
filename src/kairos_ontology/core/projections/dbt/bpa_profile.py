@@ -704,7 +704,8 @@ PROFILE: tuple[RuleProfile, ...] = (
             _PD,
             "Generated join keys are hidden by DD-221. A role-playing date column stays "
             "visible because it is the business date on the row; a product that prefers "
-            "dim_date hides it with goldHideColumn.",
+            "dim_date hides it with goldHideColumn. A role on a timestamp relates "
+            "through the timestamp's date key, which is hidden (DD-268).",
         ),
     ),
     _rule(

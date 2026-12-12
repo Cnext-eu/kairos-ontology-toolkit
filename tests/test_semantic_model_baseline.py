@@ -89,6 +89,8 @@ class TestInvoicingRelationships:
             "fact_invoice.invoice_date": True,
             "fact_invoice.due_date": False,
             "fact_payment.payment_date": False,
+            # DD-268: the role on the timestamp `posted_at` relates through its date key.
+            "fact_payment.posted_at_date": False,
         }
 
     def test_the_declared_primary_keeps_the_fact_to_fact_edge_active(self, digests):
@@ -114,7 +116,7 @@ class TestInvoicingRelationships:
             "dim_customer.head_office_country_country_sk",
             "dim_country.country_sk",
         ) not in edges
-        assert len(edges) == 8
+        assert len(edges) == 9
 
     def test_the_authored_cross_filter_filters_both_ways(self, digests):
         outrigger = _relationship(
@@ -134,6 +136,7 @@ class TestInvoicingMeasuresAndColumns:
             "Amount by Due Date": "fact_invoice",
             "Paid Amount": "fact_payment",
             "Paid by Payment Date": "fact_payment",
+            "Paid by Posted Date": "fact_payment",
             "Customer Count": "dim_customer",
         }
 

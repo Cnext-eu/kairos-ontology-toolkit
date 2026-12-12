@@ -98,12 +98,16 @@ def test_the_migration_gives_the_hand_migrated_files(hub: Path):
     result = _run(hub, "migrate-product-files", "--write")
     assert result.exit_code == 0, result.output
     for relative in (
-        "model/products/invoicing.ttl",
         "model/products/customers.ttl",
         "model/extensions/billing-gold-ext.ttl",
         "model/extensions/party-gold-ext.ttl",
     ):
         assert _same(hub / relative, baseline.HUB / relative), relative
+    # The scenario's invoicing product has grown since its migration (DD-268 added a
+    # timestamp role), so the hand-migrated file is kept as it was.
+    assert _same(hub / "model/products/invoicing.ttl", FIXTURE / "products" / "invoicing.ttl"), (
+        "model/products/invoicing.ttl"
+    )
 
 
 def test_the_migrated_hub_compiles(hub: Path):

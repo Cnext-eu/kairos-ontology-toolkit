@@ -164,6 +164,12 @@ def _dbt_table_sql(table: GoldTableSpec, physical: GoldPhysicalTablePlan) -> str
         keys = ", ".join(_quoted(item) for item in physical.unique_key)
         config.append(f"unique_key=[{keys}]")
         config.append("incremental_strategy='merge'")
+    if physical.materialization == "incremental":
+        # dbt's default ignores a new column on an incremental table: the Delta table
+        # keeps its old columns while the semantic model declares the new one, and the
+        # Direct Lake refresh fails far from the cause (DD-268's date keys are such
+        # columns). Failing the build names the table to full-refresh.
+        config.append("on_schema_change='fail'")
     lines = [
         "{{ config(",
         "    " + ",\n    ".join(config),
@@ -191,7 +197,7 @@ def _dbt_table_sql(table: GoldTableSpec, physical: GoldPhysicalTablePlan) -> str
     )
     for index, column in enumerate(table.columns):
         suffix = "," if index < len(table.columns) - 1 else ""
-        lines.append(f"    {column.source_name} as {column.name}{suffix}")
+        lines.append(f"    {column.expression or column.source_name} as {column.name}{suffix}")
     lines.append("from silver_source")
     conditions: list[str] = []
     if physical.current_filter:
@@ -644,8 +650,9 @@ def _erd(spec: DimensionalGoldSpec, physical: GoldPhysicalPlan) -> str:
     #
     # Both ends come from the product (DD-241): the parent end from whether the fact's key
     # column may be null, the child end from the relationship's own cardinality -- the
-    # same value the TMDL relationship is rendered from. A calendar role's date column is
-    # not a Gold table column, so it stays optional.
+    # same value the TMDL relationship is rendered from. A calendar role relates through a
+    # column of its fact like any other edge: the bound date, or a timestamp's date key
+    # (DD-268), which is as nullable as the timestamp.
     nullable = {
         (table.name, column.name): column.nullable
         for table in spec.tables
@@ -1967,7 +1974,8 @@ def gold_product_report(
                 "roles": [
                     {
                         "name": role.role_name,
-                        "binding": f"{role.table_name}.{role.column_name}",
+                        "binding": f"{role.table_name}.{role.authored_column or role.column_name}",
+                        **({"date_key": role.column_name} if role.authored_column else {}),
                     }
                     for role in spec.calendar.roles
                 ],

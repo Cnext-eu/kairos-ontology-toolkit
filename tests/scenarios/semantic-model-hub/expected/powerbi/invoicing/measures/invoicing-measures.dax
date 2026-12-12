@@ -22,6 +22,11 @@
 // Format: #,##0.00
 
 // Lifecycle: approved
+// Home table: fact_payment
+[Paid by Posted Date] = CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[posted_at_date], dim_date[full_date]))
+// Format: #,##0.00
+
+// Lifecycle: approved
 // Home table: fact_invoice
 [Total Cost] = SUM(fact_invoice[cost])
 // Format: #,##0.00

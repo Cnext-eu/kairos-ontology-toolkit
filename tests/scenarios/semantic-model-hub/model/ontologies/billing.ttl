@@ -54,6 +54,9 @@ billing:paid_amount a owl:DatatypeProperty ;
 billing:payment_date a owl:DatatypeProperty ;
   rdfs:domain billing:Payment ; rdfs:range xsd:date ;
   rdfs:comment "Calendar date the payment was received on." .
+billing:posted_at a owl:DatatypeProperty ;
+  rdfs:domain billing:Payment ; rdfs:range xsd:dateTime ;
+  rdfs:comment "Moment the payment was posted to the ledger." .
 billing:payment_invoice_id a owl:DatatypeProperty ;
   rdfs:domain billing:Payment ; rdfs:range xsd:string ;
   rdfs:comment "Business key of the invoice the payment settles." .
