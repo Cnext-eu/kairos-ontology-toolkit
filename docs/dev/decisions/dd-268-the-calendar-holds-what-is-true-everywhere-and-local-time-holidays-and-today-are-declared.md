@@ -52,40 +52,56 @@ them differently.
 ISO-week attributes. Anything that differs by country, site or legal entity is reference data
 keyed by a locality code, never a column on `dim_date` (section 6).
 
-**2. A timestamp role gets a date-typed key.** For a role bound to a timestamp column, Gold
-emits `<column>_date`, relates it to `dim_date.full_date` and hides it. The timestamp column
-is unchanged. Inactive roles get the same key. A role bound to a date column is unchanged.
+**2. A business timestamp gets a date-typed key.** Every business timestamp column of a Gold
+table gets a hidden companion `<column>_date` beside it: the stored value's own day, a plain
+cast. Audit and history timestamps (`_loaded_at`) get none. The key is built by the domain,
+not by the product, because the domain builds the table dbt runs and a product only selects
+from it ([DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md)). A
+timestamp column the domain excludes gets no key, and a key whose name the table already uses
+fails the compile (`gold.timestamp-date-key-collision`).
 
-The role declares what the timestamp means:
+A calendar role bound to a timestamp relates through its key; the timestamp column is
+unchanged and stays visible. A role on an audit timestamp fails
+(`calendar.timestamp-role-without-date-key`), and authored DAX that names the timestamp in
+`USERELATIONSHIP`, `TREATAS` or `CROSSFILTER` against `dim_date` fails with a pointer to the
+key (`calendar.dax-names-timestamp-role`). A `goldPrimaryRelationship` that names the
+timestamp keeps working: it is read as the key.
 
-| Meaning | Date key |
-|---|---|
-| `local` (default) | The stored value's own day: a plain cast |
-| `utc` | The day in the calendar's declared time zone |
+The key is the day the value was stored in. That is the business day when sources store local
+time, and when they store UTC and the calendar is in UTC. When the calendar zone is not UTC,
+a role on a timestamp is reported (`calendar.timestamp-day-is-stored-day`, advisory): a UTC
+timestamp's stored day is then not the calendar's day. Declaring a timestamp as UTC and
+converting it is not built yet (see "Not decided here").
 
-`local` is the default because it is what a plain cast gives and what hubs that already cast
-by hand have. When the calendar zone is not UTC, an undeclared timestamp role is reported
-(`calendar.role-zone-undeclared`, advisory): that is the only case where the two differ. The
-toolkit resolves the zone name per adapter at compile time; no seed is needed for one zone.
+**3. Role dates are checked.** Three checks, rendered as dbt tests, so they run on the hub's
+data in its own build:
 
-**3. Role dates are checked.** Three diagnostics, rendered as dbt tests on each role column:
+| Code | Level | Where | Fires when |
+|---|---|---|---|
+| `calendar.role-date-outside-engine-range` | error | Every business date and timestamp column of a domain Gold table | A value is outside the range Power BI supports |
+| `calendar.role-date-outside-calendar` | warning | Each role column of a product | A value is outside the approved calendar range |
+| `calendar.role-date-missing` | warning | Each role column of a product | More than 10% of the rows have no date |
 
-| Code | Level | Fires when |
-|---|---|---|
-| `calendar.role-date-outside-engine-range` | error | A value is outside the range Power BI supports |
-| `calendar.role-date-outside-calendar` | warning | A value is outside the approved calendar range |
-| `calendar.role-date-missing` | warning | The share of rows without a date exceeds a threshold |
+The engine-range check sits on the domain table because a single value outside the range
+breaks every query on that column, whatever product selects it. The other two depend on the
+product's calendar and roles, so the product step writes them. The 10% threshold is fixed for
+now; a role that is sparse by design, such as a payment date, warns on every build until a
+per-role threshold exists (see "Not decided here").
 
 What to do with a bad value stays a hub decision: null it in staging, correct it at the source,
 or author a fallback date. The model never invents a date; rows without one show as blank.
 
-**4. One as-of date per build.** The Gold project ships a macro that returns the run's start
-time as a date in the calendar's zone. `dim_date` gains `day_offset`: whole days from the as-of
-date, 0 on that day. It gives reports a visible "data as of" day and a relative-date filter
-that does not anchor on UTC. Authored models use the macro for ageing and overdue columns, and
-contract lint reports a direct clock read in an authored model (advisory). Columns relative to
-today belong in Gold, not in a model that feeds Silver: a Silver record should not change
-without a source change.
+**4. One as-of date per build.** The Gold project ships a macro, `kairos_as_of_date`, that
+returns the run's start time (`run_started_at`) as a date in the calendar's zone. The zone is
+converted in Jinja, not in SQL, so any IANA zone name works the same on every adapter, and the
+compile rejects an unknown zone (`calendar.invalid-time-zone`) instead of every dbt build.
+`dim_date` gains `day_offset`: whole days from the as-of date, 0 on that day. It gives reports
+a visible "data as of" day and a relative-date filter that does not anchor on UTC.
+
+Columns relative to today belong in Gold, computed from `day_offset`, not in a model that
+feeds Silver: a Silver record should not change without a source change. Contract lint
+reports a clock read in any authored model (`dbt-contract.clock-read`, warning) and points
+there.
 
 **5. Calendar columns, hierarchies and items.** Additions for every hub:
 
@@ -101,10 +117,19 @@ without a source change.
 - A profile whose fiscal year does not start in January is reported
   (`calendar.fiscal-year-not-applied`, warning): year-to-date and quarter-to-date items follow
   the calendar year.
+- A known-dates test on `dim_date` checks the generated columns on dates that are easy to get
+  wrong (a leap day, ISO week 53, a day whose ISO year is not its calendar year). It runs in
+  the hub's build, the only place the calendar SQL is executed on the real platform.
+
+New date SQL uses dbt's cross-database macros (`dateadd`, `datediff`, `date_trunc`, `cast`).
+A branch per adapter is kept only where dbt has none: ISO weekday, week and year (Fabric
+depends on the session's first day of the week), and day and month names.
 
 **6. A holiday list is local reference data.** `holidaySource "seed:<name>"` names a hub seed
 with `holiday_date` and `calendar_code` columns; `holiday_name` is optional. The profile names
-one default calendar code, and `dim_date.is_holiday` is true on that code's dates. The seed
+one default calendar code (`kairos-ext:holidayCalendarCode`, required with a seed), and
+`dim_date.is_holiday` is true on that code's dates. A seed the hub does not have fails the
+compile, not the dbt build. The seed
 follows the reference-seed rules of [DD-257](dd-257-a-reference-list-is-shipped-loaded-by-the-hub-or-owned-by-a-source-and-its-extensions.md)
 and [DD-260](dd-260-a-generated-seed-lives-in-the-reference-seed-folder-and-is-regenerated-where-it-lives.md).
 A seed that ends before the calendar does is reported, because later years would read "no
@@ -117,11 +142,10 @@ hub can set:
 | A hub wants | It sets |
 |---|---|
 | A different range, language or time zone | The calendar profile |
-| UTC or local per timestamp | The role (section 2) |
 | Its own holiday list | A seed and a default calendar code (section 6) |
 | A different order for Time Intelligence | The product (section 5) |
 | Its own period comparisons | An authored calculation group (DD-262) |
-| A different tolerance for missing or out-of-calendar dates | A threshold on the role; the engine-range error has none |
+| No date key beside a timestamp | Exclude the timestamp from the Gold table |
 | Fiscal, 4-4-5 or company periods, Sunday-start weeks, its own labels, columns from an enterprise calendar it already has | A calendar extension table |
 
 A **calendar extension table** is a hub seed or contracted model that the profile names. It
@@ -151,10 +175,10 @@ reads in measures. It departs in two places, on purpose:
   and it then enters every minimum, axis and period comparison. Power BI already shows
   unmatched rows as blank, so the row adds a hazard and no information.
 - **One date key per role, not two.** For an organisation in several time zones the standard
-  answer is two keys per event, the UTC day and the local day. Section 2 gives one, chosen by
-  declaration, because no hub has needed both. A second key is an addition, not a redesign.
+  answer is two keys per event, the UTC day and the local day. Section 2 gives one, the stored
+  day, because no hub has needed both. A second key is an addition, not a redesign.
 
-The `local` default, the column list, the warning thresholds and the Time Intelligence order
+The stored-day key, the column list, the warning threshold and the Time Intelligence order
 are this record's judgment, not a cited standard.
 
 ### Consequences
@@ -166,6 +190,10 @@ are this record's judgment, not a cited standard.
 - **Existing hubs keep working.** The date key, the columns, the hierarchies, `PQ` and
   `day_offset` are additions. A role's relationship moves to the new key; a report that reads
   the timestamp column still finds it.
+- **Incremental Gold tables need one full refresh** to receive the new key columns. Gold
+  incremental models now fail on a schema change instead of silently keeping the old columns.
+- **A sentinel date outside the engine range fails the deploy build.** That value already
+  broke every query on its column; the check moves the failure from the report to the build.
 - **`dim_date` now changes every build**, because of `day_offset`. Its emitted SQL does not.
 - **New warnings on first compile.** A hub with dates outside its calendar or with sparse role
   dates sees them. They describe rows that were already missing from its reports.
@@ -180,8 +208,12 @@ Each waits for a hub that needs it; none is blocked by this record.
   mechanism would give a date role its own table. It needs a check on Fabric (two model tables
   over one Delta table; a view would make Direct Lake fall back to DirectQuery) and its own
   record. Time Intelligence stays on the shared `dim_date`.
+- **Declaring a timestamp as UTC and converting it** to the calendar's day. Fabric names zones
+  the Windows way and Databricks the IANA way, so it needs a zone-name map. Until a hub with a
+  non-UTC calendar and UTC sources needs it, the advisory of section 2 marks the gap.
 - **A timestamp in the zone of its own location** (departure in the origin port's day). Needs a
   zone per location and a zone-name map as reference data.
+- **A per-role threshold** for missing and out-of-calendar dates.
 - **Working days:** weekend patterns per country, a day-per-calendar table, lead times in
   working days. The `calendar_code` on the holiday seed is the hook.
 - **Generated fiscal periods, week-based and rolling items, sequence columns.** A hub that
@@ -210,8 +242,12 @@ Each waits for a hub that needs it; none is blocked by this record.
 
 ### To verify before acceptance
 
-- On Fabric: the zone conversion the warehouse supports and the zone names it takes, and what
-  its clock functions return.
+- The engine-range bounds the check uses (1899-12-30 to 9999-12-31) against what Power BI and
+  Direct Lake accept.
+- On Databricks: `cast(timestamp as date)` uses the session time zone, so the stored-day key
+  holds only when `spark.sql.session.timeZone` is UTC. Confirm, and say so in the dataplatform
+  guide.
+- On Fabric: what its clock functions return, for the clock-read advice.
 - In the service: that a date-typed column with a month format string shows month names in the
   viewer's language.
 - That a hierarchy on a Direct Lake table behaves as on an import table.
