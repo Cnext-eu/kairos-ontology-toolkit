@@ -3176,6 +3176,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-deploy-powerbi-semantic-model/8.template",
         # Pre-#1124 generation, before every action was pinned to a commit SHA.
         "dataplatform-deploy-powerbi-semantic-model/9.template",
+        # fabric-cicd pinned at 1.4.0, before the bump to 1.5.0.
+        "dataplatform-deploy-powerbi-semantic-model/10.template",
     ),
     # DD-240: the notebook embeds the BPA profile, which moved to version 2.
     "fabric/KairosModelBpa.Notebook/notebook-content.py": (
@@ -3186,6 +3188,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-bpa-notebook/3.template",
         # DD-263 (#1178): profile version 4, dynamic RLS dispositions.
         "dataplatform-bpa-notebook/4.template",
+        # Semantic Link Labs pinned at 0.18.1, before the bump to 0.19.0.
+        "dataplatform-bpa-notebook/5.template",
     ),
 }
 
