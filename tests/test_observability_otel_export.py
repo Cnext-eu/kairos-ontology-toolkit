@@ -20,7 +20,10 @@ from click.testing import CliRunner
 
 pytest.importorskip("opentelemetry.sdk")
 
-from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor  # noqa: E402
+try:  # the public logs API since 1.46; the private module before it
+    from opentelemetry.sdk.logs.export import SimpleLogRecordProcessor
+except ImportError:  # pragma: no cover - OpenTelemetry < 1.46
+    from opentelemetry.sdk._logs.export import SimpleLogRecordProcessor
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor  # noqa: E402
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (  # noqa: E402
     InMemorySpanExporter,
@@ -35,12 +38,16 @@ _OPERATION = "0123456789abcdef0123456789abcdef"
 
 
 def _log_exporter():
-    from opentelemetry.sdk._logs import export
+    try:
+        from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        # InMemoryLogRecordExporter is 1.44-only; the old name works back to 1.28.
-        return export.InMemoryLogExporter()
+        return InMemoryLogRecordExporter()
+    except ImportError:  # pragma: no cover - OpenTelemetry < 1.46
+        from opentelemetry.sdk._logs import export
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            return export.InMemoryLogExporter()
 
 
 def _record(item):
@@ -54,13 +61,14 @@ def exporters(monkeypatch):
     shutdowns: list[str] = []
     span_shutdown, log_shutdown = span_exporter.shutdown, log_exporter.shutdown
 
-    def record_span_shutdown():
+    # The processors pass ``timeout_millis`` since 1.46; accept whatever they hand over.
+    def record_span_shutdown(*args, **kwargs):
         shutdowns.append("spans")
-        span_shutdown()
+        span_shutdown(*args, **kwargs)
 
-    def record_log_shutdown():
+    def record_log_shutdown(*args, **kwargs):
         shutdowns.append("logs")
-        log_shutdown()
+        log_shutdown(*args, **kwargs)
 
     span_exporter.shutdown = record_span_shutdown
     log_exporter.shutdown = record_log_shutdown

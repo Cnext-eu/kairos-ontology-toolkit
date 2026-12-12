@@ -27,6 +27,7 @@ Activation contract
 from __future__ import annotations
 
 import copy
+import importlib
 import json
 import logging
 import os
@@ -42,6 +43,10 @@ ENV_ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT"
 ENV_PROTOCOL = "OTEL_EXPORTER_OTLP_PROTOCOL"
 
 logger = logging.getLogger("kairos_ontology.observability.otel")
+
+#: Set once an incomplete OpenTelemetry install has been reported, so a run that checks
+#: :func:`is_otel_enabled` and then calls :func:`configure_otel` warns only once.
+_warned_incomplete = False
 
 
 @dataclass(slots=True)
@@ -64,16 +69,58 @@ def is_otel_enabled() -> bool:
     return bool(os.environ.get(ENV_ENDPOINT)) and _import_opentelemetry() is not None
 
 
+def _import_logs_api() -> tuple[Any, Any, Any]:
+    """``LoggerProvider``, ``BatchLogRecordProcessor`` and ``LoggingHandler``, new paths first.
+
+    OpenTelemetry 1.46 made the logs SDK public as ``opentelemetry.sdk.logs`` (deprecating
+    ``opentelemetry.sdk._logs``) and moved ``LoggingHandler`` out of the SDK into the
+    ``opentelemetry-instrumentation-logging`` package. Before 1.46 only the old paths exist.
+    Each name is tried at its new home first, so both generations work.
+    """
+    with warnings.catch_warnings():
+        # Importing the deprecated ``_logs`` module warns; the fallback is deliberate.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        try:
+            from opentelemetry.sdk.logs import LoggerProvider
+            from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+        except ImportError:
+            from opentelemetry.sdk._logs import LoggerProvider
+            from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+        try:
+            from opentelemetry.instrumentation.logging.handler import LoggingHandler
+        except ImportError:
+            from opentelemetry.sdk._logs import LoggingHandler
+    return LoggerProvider, BatchLogRecordProcessor, LoggingHandler
+
+
 def _import_opentelemetry():
-    """Return the OTel SDK modules if importable, else None."""
+    """Return the OTel SDK modules if importable, else None.
+
+    The ``[otel]`` extra being absent is the normal case and stays silent. An extra that is
+    present but does not provide what export needs -- a version whose import paths moved, as
+    1.46 did -- used to look exactly the same and turned export off without a word, so it is
+    reported at WARNING: the operator set ``OTEL_EXPORTER_OTLP_ENDPOINT`` and expects export.
+    """
     try:
-        from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-        from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+        import opentelemetry.sdk  # noqa: F401
+    except ImportError:
+        return None
+    try:
+        LoggerProvider, BatchLogRecordProcessor, LoggingHandler = _import_logs_api()
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
         from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
-    except Exception:  # pragma: no cover - exercised by absence tests
+    except ImportError as exc:
+        global _warned_incomplete
+        if not _warned_incomplete:
+            _warned_incomplete = True
+            logger.warning(
+                "OpenTelemetry export is disabled: the installed OpenTelemetry packages do "
+                "not provide what export needs (%s). Reinstall the toolkit's [otel] extra "
+                "to get matching versions.",
+                exc,
+            )
         return None
     return {
         "LoggerProvider": LoggerProvider,
@@ -92,12 +139,19 @@ def _processors() -> tuple[Any, Any]:
     One function, so a test can replace it with in-memory exporters.
     """
     mods = _import_opentelemetry()
-    if os.environ.get(ENV_PROTOCOL, "").strip().lower() == "grpc":
-        from opentelemetry.exporter.otlp.proto.grpc._log_exporter import OTLPLogExporter
-        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
-    else:
-        from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+    grpc = os.environ.get(ENV_PROTOCOL, "").strip().lower() == "grpc"
+    package = "opentelemetry.exporter.otlp.proto." + ("grpc" if grpc else "http")
+    trace_module = importlib.import_module(f"{package}.trace_exporter")
+    with warnings.catch_warnings():
+        # 1.46 made the log exporter public as ``log_exporter`` and deprecated
+        # ``_log_exporter``; the private module is the fallback for older installs.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        try:
+            log_module = importlib.import_module(f"{package}.log_exporter")
+        except ImportError:
+            log_module = importlib.import_module(f"{package}._log_exporter")
+    OTLPSpanExporter = trace_module.OTLPSpanExporter  # noqa: N806 - a class
+    OTLPLogExporter = log_module.OTLPLogExporter  # noqa: N806 - a class
     return (
         mods["BatchSpanProcessor"](OTLPSpanExporter()),
         mods["BatchLogRecordProcessor"](OTLPLogExporter()),
@@ -162,8 +216,8 @@ def configure_otel(*, operation_id: str | None = None, command: str = "") -> Opt
         logger_provider = mods["LoggerProvider"](resource=resource, shutdown_on_exit=False)
         logger_provider.add_log_record_processor(log_processor)
         with warnings.catch_warnings():
-            # 1.4x deprecates the SDK handler in favour of an instrumentation package we
-            # do not depend on; it still works, and the warning is noise to a user.
+            # Before 1.46 the SDK's own handler is deprecated in favour of the
+            # instrumentation package's; it still works, and the warning is noise to a user.
             warnings.simplefilter("ignore", DeprecationWarning)
             handler: logging.Handler = mods["LoggingHandler"](
                 level=logging.INFO, logger_provider=logger_provider
