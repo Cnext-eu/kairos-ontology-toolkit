@@ -27,7 +27,8 @@ dependencies = [
     # Document parsing for business discovery (DD-060) and Parquet source import:
     #   pypdf   — extract text from PDF artifacts in .import/businessdiscovery/
     #   pyarrow — read Parquet source/data files (also exposed via the [parquet] extra)
-    "pypdf>=6.14.2",
+    # >=6.21.4: earlier releases carry 18 published advisories; <7 until pypdf 7 is evaluated.
+    "pypdf>=6.21.4,<7",
     "pyarrow>=14.0.0",
     # JSON-Schema validation of archetype catalog files (issue #203 / DD-090).
     "jsonschema>=4.0.0",
@@ -53,6 +54,8 @@ flatfile = [
 documents = [
     "python-docx>=1.1.0,<2.0.0",
     "python-pptx>=1.0.0,<2.0.0",
+    # python-pptx pulls pillow with no useful floor; <13 carries 42 published advisories.
+    "pillow>=13.0.0",
     "openpyxl>=3.1.0,<4.0.0",
 ]
 # Business validation document (DD-254): `business-doc --render` writes Word.
@@ -66,9 +69,12 @@ parquet = [
 # the package import must never fail when the extra is absent. Activated by OTEL_*
 # environment variables; export failure never affects CLI exit codes.
 otel = [
-    "opentelemetry-api>=1.28.0,<2.0.0",
-    "opentelemetry-sdk>=1.28.0,<2.0.0",
-    "opentelemetry-exporter-otlp>=1.28.0,<2.0.0",
+    # >=1.45.2 for two opentelemetry-api CVEs. <1.46: 1.46 moved LoggingHandler out of
+    # opentelemetry.sdk._logs, which silently disables our OTel export; lifted by the
+    # migration to the new import paths.
+    "opentelemetry-api>=1.45.2,<1.46",
+    "opentelemetry-sdk>=1.45.2,<1.46",
+    "opentelemetry-exporter-otlp>=1.45.2,<1.46",
 ]
 # Langfuse LLM tracing (DD-184). Opt-in and off by default: activated only when
 # LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_HOST are all set. A missing
@@ -122,6 +128,8 @@ flatfile = [
 documents = [
     "python-docx>=1.1.0,<2.0.0",
     "python-pptx>=1.0.0,<2.0.0",
+    # python-pptx pulls pillow with no useful floor; <13 carries 42 published advisories.
+    "pillow>=13.0.0",
     "openpyxl>=3.1.0,<4.0.0",
 ]
 # Business validation document (DD-254): `business-doc --render` writes Word.
@@ -132,9 +140,12 @@ parquet = [
     "pyarrow>=14.0.0",
 ]
 otel = [
-    "opentelemetry-api>=1.28.0,<2.0.0",
-    "opentelemetry-sdk>=1.28.0,<2.0.0",
-    "opentelemetry-exporter-otlp>=1.28.0,<2.0.0",
+    # >=1.45.2 for two opentelemetry-api CVEs. <1.46: 1.46 moved LoggingHandler out of
+    # opentelemetry.sdk._logs, which silently disables our OTel export; lifted by the
+    # migration to the new import paths.
+    "opentelemetry-api>=1.45.2,<1.46",
+    "opentelemetry-sdk>=1.45.2,<1.46",
+    "opentelemetry-exporter-otlp>=1.45.2,<1.46",
 ]
 langfuse = [
     "langfuse>=4.14.0,<5.0.0",
