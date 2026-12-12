@@ -87,6 +87,11 @@ booking:OnTimeRate a kairos-ext:Measure ;
 - **Everything the file names must be in the product.** A measure may read any table the
   product holds, whichever domain owns it. A value naming a table, column or measure the
   product does not hold fails with that term's refusal code. Nothing is deferred or skipped.
+- **A measure that reads two tables names its home.** `DIVIDE([Total Invoice Amount],
+  [Customer Count])` combines a measure on `fact_invoice` and one on `dim_customer`, so the
+  toolkit cannot tell which table it belongs on (`measure.ambiguous-home-table`). Add
+  `kairos-ext:measureHomeTable "fact_invoice"` to the measure (DD-267). Only a table it reads
+  is accepted, and only when its dependencies do not already decide.
 - **A shared domain's measures are copied** into the file of each product that reads it, and
   approved per product: a measure's result depends on the model it runs in.
 - **A product with no file** has every table and column of its domains, and no measures and

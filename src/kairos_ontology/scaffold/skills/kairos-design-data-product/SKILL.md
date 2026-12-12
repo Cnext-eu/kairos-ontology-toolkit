@@ -324,6 +324,14 @@ For each measure, confirm:
 - **Qualified column references**: `SUM(fact_sale[amount])`, never `SUM([amount])`.
   Reference measures unqualified by their display name, `[Total Sales]`. Prefer `DIVIDE()` to
   `/` wherever the denominator can be zero.
+- **One home table.** The dependencies decide which table a measure lives on. A measure whose
+  dependencies span tables, such as `DIVIDE([Total Sales], [Customer Count])` over a fact
+  measure and a dimension measure, fails `measure.ambiguous-home-table`. Name its table with
+  `kairos-ext:measureHomeTable "fact_sale"` (DD-267), normally the fact. The value must be one
+  of the competing tables, and the term is refused on a measure the dependencies already
+  place (`measure.home-table-unused`). Columns a measure names only in `USERELATIONSHIP`,
+  `CROSSFILTER`, or `TREATAS` over a model relationship are relationship endpoints and do not
+  compete.
 
 For each many-to-many bridge, decide **which way filters flow**. By default the bridge's edge
 to its fact-side endpoint filters both ways, so a slicer on the far dimension reaches the

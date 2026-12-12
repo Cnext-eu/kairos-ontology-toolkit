@@ -110,6 +110,10 @@
 #     kairos-ext:measureOwnerRole "Finance Data Owner" ;
 #     kairos-ext:measureValidationTest "total-amount-reconciliation" ;
 #     kairos-ext:measureValidationEvidence "dq-run:total-amount-v1" .
+#
+# A measure whose dependencies span tables -- a fact measure divided by a dimension
+# measure -- names the table it lives on (DD-267); only then, and only one it reads:
+#     kairos-ext:measureHomeTable "fact_my_event" ;
 
 # ---------------------------------------------------------------------------
 # Report parameters and calculation groups (DD-262)
