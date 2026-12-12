@@ -261,28 +261,35 @@ def _gold_product_checks(
                     ],
                     "",
                 )
-            if product.security_required:
-                return unproven(product, f"the product does not shape ({exc})")
-            if product_model_path(hub, product.name).is_file():
+            model_file = product_model_path(hub, product.name)
+            if model_file.is_file() or product.security_required:
                 # DD-266: the product's semantic model is authored in its own file and
                 # checked here, not by a domain compile; a failure is an error, as it was
-                # when the domain extension carried the model.
-                return (
-                    product.name,
-                    [
-                        CompileDiagnostic(
-                            code=item.code,
-                            message=str(item).removeprefix(f"{item.code}: "),
-                            severity=DiagnosticSeverity.ERROR,
-                            location=SourceLocation(
-                                path=product_model_path(hub, product.name).as_posix()
-                            ),
-                            rule_id=item.rule_id or "DD-266-product-model",
-                        )
-                        for item in exc.findings
-                    ],
-                    "",
-                )
+                # when the domain extension carried the model. Each finding keeps its own
+                # code (#1230): wrapped in security.coverage-unchecked alone, a stale
+                # relationship value read as a security problem.
+                findings = [
+                    CompileDiagnostic(
+                        code=item.code,
+                        message=str(item).removeprefix(f"{item.code}: "),
+                        severity=DiagnosticSeverity.ERROR,
+                        location=SourceLocation(
+                            path=(
+                                model_file.as_posix()
+                                if model_file.is_file()
+                                else f"data product {product.name}"
+                            )
+                        ),
+                        rule_id=item.rule_id or "DD-266-product-model",
+                    )
+                    for item in exc.findings
+                ]
+                if product.security_required:
+                    codes = ", ".join(sorted({item.code for item in findings}))
+                    findings += unproven(
+                        product, f"the product does not shape ({codes}, reported above)"
+                    )[1]
+                return (product.name, findings, "")
             return (
                 product.name,
                 [],

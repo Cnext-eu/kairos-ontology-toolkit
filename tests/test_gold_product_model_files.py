@@ -89,6 +89,11 @@ def test_a_measure_left_in_the_domain_extension_is_refused(hub: Path):
     assert "gold.model-asset-in-domain-extension" in result.output
     assert "kairos-ext:goldHideColumn" in result.output
     assert "migrate-semantic-model-assets-to-products.md" in result.output
+    # #1230: the command is named, and the location reads as the file it was found in.
+    assert "kairos-ontology migrate-product-files" in result.output
+    assert "Found in the domain extension at https://example.test/ontology/billing" in (
+        " ".join(result.output.split())
+    )
 
 
 def test_a_date_role_left_on_the_domain_calendar_is_refused(hub: Path):
@@ -254,3 +259,35 @@ def test_a_product_file_naming_no_product_fails(hub: Path):
     assert result.exit_code != 0
     assert "gold.unknown-product-file" in result.output
     assert "model/products/costumers.ttl" in result.output
+
+
+# --- a shape error in a secured product (#1230) -------------------------------------------
+
+
+def test_a_shape_error_keeps_its_code_when_security_is_required(hub: Path, monkeypatch):
+    """Wrapped in security.coverage-unchecked alone, a stale value read as a security issue."""
+    from dataclasses import replace
+
+    from kairos_ontology.core.projections.dbt import gold_connection
+
+    declared = gold_connection.load_gold_products
+    monkeypatch.setattr(
+        gold_connection,
+        "load_gold_products",
+        lambda root: [replace(item, security_required=True) for item in declared(root)],
+    )
+    path = hub / "model/products/customers.ttl"
+    path.write_text(
+        path.read_text(encoding="utf-8")
+        + "\n<https://example.test/products/customers> kairos-ext:goldExcludeRelationship\n"
+        '  "fact_invoice.customer_sk -> dim_customer.customer_sk" .\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    result = _run(hub, "compile", "--all", "--check")
+    assert result.exit_code != 0
+    output = " ".join(result.output.split())
+    assert "[error] gold.unknown-excluded-relationship:" in output
+    assert "model/products/customers.ttl" in output
+    assert "security.coverage-unchecked" in output
+    assert "(gold.unknown-excluded-relationship, reported above)" in output

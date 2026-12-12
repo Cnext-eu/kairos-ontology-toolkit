@@ -46,6 +46,7 @@ from .authored_reports import (
 from .emit_gold import apply_gold_connection_cmd, emit_gold_cmd, harvest_gold_cmd
 from .environment import check_environments_cmd, hub_release_cmd, resolve_environment_cmd
 from .package_powerbi_release import package_powerbi_release_cmd
+from .product_migration import migrate_product_files_cmd
 from .decisions import decision
 from .feedback import feedback
 from .gates import gates_cmd
@@ -395,6 +396,7 @@ def register_commands(group: click.Group) -> None:
     """Register the retained v5 command surface on *group*."""
     group.add_command(compile_cmd)
     group.add_command(emit_gold_cmd)
+    group.add_command(migrate_product_files_cmd)
     group.add_command(apply_gold_connection_cmd)
     group.add_command(resolve_environment_cmd)
     group.add_command(check_environments_cmd)

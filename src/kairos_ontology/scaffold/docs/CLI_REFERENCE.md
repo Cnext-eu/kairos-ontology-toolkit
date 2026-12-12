@@ -17,7 +17,7 @@ see [CLI behaviour notes](https://github.com/Cnext-eu/kairos-ontology-toolkit/bl
 not reasoning.
 
 
-114 commands.
+115 commands.
 
 ## Index
 
@@ -97,6 +97,7 @@ not reasoning.
 | [`mcp serve`](#mcp-serve) | Start the Kairos MCP server on stdio. |
 | [`mdm-validate`](#mdm-validate) | Validate MDM extension policy (``*-mdm-ext.ttl``) for each domain. |
 | [`migrate`](#migrate) | Move an existing ontology hub from the flat layout to the grouped layout. |
+| [`migrate-product-files`](#migrate-product-files) | Move semantic-model terms from domain Gold extensions into product files (DD-266). |
 | [`new-repo`](#new-repo) | Create a new ontology hub GitHub repository. |
 | [`next`](#next) | Propose the next stateless action(s) from authored hub inputs (advisory, DD-137). |
 | [`package-powerbi-release`](#package-powerbi-release) | Package every Gold-configured domain's Power BI output into one release archive. |
@@ -1343,6 +1344,19 @@ kairos-ontology migrate [OPTIONS]
 | `--check` |  | Preview what would change without modifying anything. |
 | `--dry-run` |  | Alias for --check. |
 | `--hub` | `ontology-hub` | Path to the ontology-hub directory (default: ontology-hub). |
+
+
+## migrate-product-files
+
+Move semantic-model terms from domain Gold extensions into product files (DD-266). Run it once, with the toolkit you upgrade to, on a hub whose domain extensions still author measures, date roles, perspectives, relationship terms or other model terms (the compiler refuses them with ``gold.model-asset-in-domain-extension``). Each domain's terms are copied into ``model/products/<product>.ttl`` of every product that reads it. A value a product never applied is left out of that product's file. That list comes from the product report the previous toolkit emitted (``<product>-gold-product.json`` in the publish root), so run it before you emit with the new toolkit. A product without that report gets every value, and is named in the output: run ``compile --all --check`` and remove what it reports. The files are written with rdflib: a rewritten domain extension keeps its triples, not its comments or layout. Review ``git diff`` before you commit. An existing product file is never overwritten.
+
+```
+kairos-ontology migrate-product-files [OPTIONS]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--write` |  | Write the product files and rewrite the domain extensions. Without it, only report what would move. |
 
 
 ## new-repo

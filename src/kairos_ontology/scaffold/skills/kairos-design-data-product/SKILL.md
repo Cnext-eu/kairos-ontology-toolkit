@@ -55,8 +55,9 @@ business semantics.
   file's own `owl:Ontology` resource. Template: `model/products/product.ttl.template` in the
   toolkit scaffold.
 - These terms in a domain's Gold extension fail with `gold.model-asset-in-domain-extension`;
-  a hub authored before DD-266 follows
-  `docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md`.
+  a hub authored before DD-266 moves them with `kairos-ontology migrate-product-files` (a dry
+  run, then `--write`), as `docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md`
+  describes. Run it before emitting with the new toolkit: it reads the previous product reports.
 - A product file imports nothing and is never imported. A shared domain's measures are copied
   into the file of each product that reads it, and approved per product: a measure's result
   depends on the model it runs in.
