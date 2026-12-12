@@ -11,7 +11,11 @@ from dataclasses import dataclass, replace
 from .bpa_profile import BpaIgnore, BpaIgnoreError, parse_bpa_ignore
 from .gold_bpa_checks import check_product
 from .gold_bpa_checks import _scannable
-from .gold_shape_checks import _USERELATIONSHIP, check_model_shape
+from .gold_shape_checks import (
+    check_model_shape,
+    modelled_edges,
+    relationship_references,
+)
 from .gold_materialize import _TMDL_TYPES
 from .calendar_columns import CALENDAR_COLUMN_NAMES, CALENDAR_DATE_TABLE_KEY
 from ..uri_utils import camel_to_snake
@@ -410,30 +414,70 @@ def _display_name(source) -> str:
 
 
 def _relationship_endpoints_only(
-    expression: str, columns: list[tuple[str, str]]
+    expression: str,
+    columns: list[tuple[str, str]],
+    modelled: set[frozenset[tuple[str, str]]] | None = None,
 ) -> set[tuple[str, str]]:
-    """The declared columns a measure names only as USERELATIONSHIP arguments (#1089).
+    """The declared columns a measure names only as relationship endpoints (#1089, #1205).
 
-    USERELATIONSHIP names the two endpoints of a relationship, not a value the measure
-    reads, so the far endpoint -- `dim_date[full_date]`, or a dimension key for an
-    origin/destination role -- must not become a second home table. Without this, the
-    measure the role-playing and ambiguous-path checks ask for could never be authored.
+    USERELATIONSHIP and CROSSFILTER name the two endpoints of a relationship, not a value
+    the measure reads, so the far endpoint -- `dim_date[full_date]`, or a dimension key
+    for an origin/destination role -- must not become a second home table. Without this,
+    the measure the role-playing and ambiguous-path checks ask for could never be
+    authored. A TREATAS over a relationship of the model (*modelled*) is the same thing
+    written so that row-level security accepts it; a TREATAS over any other pair is a
+    filter path the model does not have, and its columns stay values the measure reads.
     """
     scannable = _scannable(expression)
-    named: set[tuple[str, str]] = set()
-    for match in _USERELATIONSHIP.finditer(scannable):
-        for side in ("a", "b"):
-            table = match.group(f"{side}t") or match.group(f"{side}u") or ""
-            named.add((table.replace("''", "'").casefold(), match.group(f"{side}c").casefold()))
+    references = relationship_references(scannable, modelled or set())
+    named = {end for _, pair in references for end in pair}
     if not named:
         return set()
-    remainder = _USERELATIONSHIP.sub(" ", scannable).casefold()
+    remainder = scannable
+    for match, _ in sorted(references, key=lambda item: item[0].start(), reverse=True):
+        remainder = remainder[: match.start()] + " " + remainder[match.end() :]
+    remainder = remainder.casefold()
     return {
         (table, column)
         for table, column in columns
         if (table.casefold(), column.casefold()) in named
         and f"[{column.casefold()}]" not in remainder
     }
+
+
+def _declared_home_table(source, declared: str, candidates: set[str]) -> set[str]:
+    """Apply ``kairos-ext:measureHomeTable`` (DD-267) to a measure's candidate homes.
+
+    The term chooses between tables the dependencies already put in contention; it never
+    moves a measure the dependencies place unambiguously. Fail-closed both ways, like
+    ``goldExcludeRelationship``: a choice with nothing to choose between would outlive its
+    reason, and a table the measure does not read is not a choice.
+    """
+    measure_id = source.measure_id.value
+    if len(candidates) < 2:
+        _fail(
+            "measure.home-table-unused",
+            (
+                f"measure {measure_id!r} declares kairos-ext:measureHomeTable {declared!r}, "
+                "but its dependencies already place it"
+                + (f" on {next(iter(candidates))!r}" if candidates else "")
+                + "; remove the term"
+            ),
+            rule_id="DD-267-measure-home-table",
+            resource_uri=source.resource_uri,
+        )
+    chosen = [table for table in candidates if table.casefold() == declared.casefold()]
+    if not chosen:
+        _fail(
+            "measure.home-table-not-read",
+            (
+                f"measure {measure_id!r} declares kairos-ext:measureHomeTable {declared!r}, "
+                f"which is not one of the tables it reads: {tuple(sorted(candidates))!r}"
+            ),
+            rule_id="DD-267-measure-home-table",
+            resource_uri=source.resource_uri,
+        )
+    return {chosen[0]}
 
 
 def _check_measure_names(
@@ -484,6 +528,7 @@ def _shape_measures(
     *,
     has_calendar: bool | None = None,
     parameters: dict[str, GoldParameterSpec] | None = None,
+    relationships: tuple[GoldRelationshipSpec, ...] = (),
 ) -> tuple[GoldMeasureSpec, ...]:
     """Shape *policy*'s measures against the product's emitted tables.
 
@@ -494,10 +539,14 @@ def _shape_measures(
     *parameters* maps each casefolded parameter id of the product to its spec (#1113): a
     ``measureParameterDependency`` resolves there, and is what lets the measure's DAX
     name the parameter's table, columns and value measure.
+
+    *relationships* are the product's, active or not: a TREATAS over one of them names
+    relationship endpoints, not values (#1205).
     """
     if has_calendar is None:
         has_calendar = policy.gold.calendar is not None
     parameters = parameters or {}
+    modelled = modelled_edges(relationships)
     by_resource = {item.resource_uri: item for item in policy.gold.measures}
     shaped: dict[str, GoldMeasureSpec] = {}
     visiting: set[str] = set()
@@ -553,7 +602,7 @@ def _shape_measures(
             parameter_dependencies.append(parameter)
         expression = source.expression.value if source.expression is not None else ""
         format_expression = getattr(source, "format_string_expression", "") or ""
-        endpoints = _relationship_endpoints_only(expression, column_dependencies)
+        endpoints = _relationship_endpoints_only(expression, column_dependencies, modelled)
         home_tables = {
             table_name
             for table_name, column_name in column_dependencies
@@ -565,12 +614,16 @@ def _shape_measures(
             # #1113: a measure that reads only a parameter -- a dynamic title -- lives on
             # the parameter's own table, the one object it is about.
             home_tables = {item.table_name for item in parameter_dependencies}
+        declared_home = getattr(source, "home_table", "") or ""
+        if declared_home:
+            home_tables = _declared_home_table(source, declared_home, home_tables)
         if len(home_tables) > 1:
             _fail(
                 "measure.ambiguous-home-table",
                 (
                     f"measure {source.measure_id.value!r} dependencies span multiple "
-                    f"home tables: {tuple(sorted(home_tables))!r}"
+                    f"home tables: {tuple(sorted(home_tables))!r}. Name the one it belongs "
+                    "on with kairos-ext:measureHomeTable"
                 ),
                 rule_id="DD-113-measure-dependencies",
                 resource_uri=source.resource_uri,
@@ -2724,6 +2777,7 @@ def _shape_dimensional_product(
             ordered,
             has_calendar=calendar is not None,
             parameters=parameter_map,
+            relationships=relationships,
         ):
             owner = measure_owner.get(measure.measure_id.casefold())
             if owner is not None:
@@ -2834,6 +2888,7 @@ def _shape_dimensional_product(
             absent_keys=absent_keys,
             measures=ordered_measures,
             calendar_table=CALENDAR_TABLE if calendar is not None and calendar.approved else "",
+            calculation_groups=calculation_groups,
         )
     registry_names: list[tuple[str, str]] = []
     registry_columns: list[tuple[str, frozenset[str]]] = []
@@ -3019,7 +3074,11 @@ def with_security(spec: DimensionalGoldSpec, policy: SecurityPolicySpec) -> Dime
     """
     security = shape_security(policy, spec.tables, _table_aliases(spec.tables))
     advisories = check_security_coverage(
-        security, spec.tables, spec.relationships, spec.measures
+        security,
+        spec.tables,
+        spec.relationships,
+        spec.measures,
+        calculation_groups=spec.calculation_groups,
     )
     security = replace(
         security, coverage=coverage_paths(security, spec.tables, spec.relationships)

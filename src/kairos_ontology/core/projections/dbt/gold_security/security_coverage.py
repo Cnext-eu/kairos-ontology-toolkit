@@ -26,8 +26,9 @@ from __future__ import annotations
 from collections import deque
 
 from ..gold_bpa_checks import GoldAdvisory
-from ..gold_shape_checks import activated_edges
+from ..gold_shape_checks import activations
 from ..gold_specs import (
+    GoldCalculationGroupSpec,
     GoldContractError,
     GoldMeasureSpec,
     GoldRelationshipSpec,
@@ -179,6 +180,8 @@ def check_security_coverage(
     tables: tuple[GoldTableSpec, ...],
     relationships: tuple[GoldRelationshipSpec, ...],
     measures: tuple[GoldMeasureSpec, ...],
+    *,
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> tuple[GoldAdvisory, ...]:
     """Raise every coverage hole together; return the warnings (none today)."""
     by_name = {table.name.casefold(): table for table in tables}
@@ -233,7 +236,9 @@ def check_security_coverage(
             )
     findings.extend(_check_protected_conflicts(security, by_name, relationships, protected))
     findings.extend(
-        _check_userelationship(by_name, relationships, measures, filtered | protected)
+        _check_userelationship(
+            by_name, relationships, measures, filtered | protected, calculation_groups
+        )
     )
     if findings:
         raise GoldContractError.collected(findings)
@@ -282,9 +287,11 @@ def _check_userelationship(
     relationships: tuple[GoldRelationshipSpec, ...],
     measures: tuple[GoldMeasureSpec, ...],
     secured: set[str],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> list[GoldContractError]:
-    """A measure activating a relationship to a secured table fails at query time."""
-    activated = activated_edges(measures)
+    """A measure or calculation item activating a relationship to a secured table fails
+    at query time. A calculation item counts: it rewrites every measure it applies to."""
+    activated = activations(measures, calculation_groups)
     findings: list[GoldContractError] = []
     if not activated:
         return findings
@@ -305,11 +312,15 @@ def _check_userelationship(
                 _error(
                     "security.userelationship-conflict",
                     (
-                        f"a measure activates {item.source_table}.{item.source_column} -> "
+                        f"{activated[ends][0]} activates "
+                        f"{item.source_table}.{item.source_column} -> "
                         f"{item.target_table}.{item.target_column} with USERELATIONSHIP, "
                         f"and {hit[0]!r} carries a row filter; Power BI refuses that "
                         "combination when the query runs. Make the relationship active, or "
-                        "rewrite the measure with TREATAS"
+                        "apply it with TREATAS instead: CALCULATE(<measure>, "
+                        f"REMOVEFILTERS('{item.target_table}'), "
+                        f"TREATAS(VALUES('{item.target_table}'[{item.target_column}]), "
+                        f"'{item.source_table}'[{item.source_column}]))"
                     ),
                     by_name[hit[0].casefold()].resource_uri,
                 )

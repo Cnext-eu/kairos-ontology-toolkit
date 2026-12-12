@@ -859,6 +859,12 @@ kairos-ext:measureFormatStringExpression a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:Measure ;
     rdfs:range xsd:string .
 
+kairos-ext:measureHomeTable a owl:AnnotationProperty ;
+    rdfs:label "measure home table"@en ;
+    rdfs:comment "Optional Gold table name the measure lives on, when its dependencies span several tables -- a ratio of a fact measure and a dimension measure, for instance (DD-267, issue #1111). It must be one of the tables the measure reads, and is refused on a measure whose dependencies already decide its home (measure.home-table-unused)."@en ;
+    rdfs:domain kairos-ext:Measure ;
+    rdfs:range xsd:string .
+
 # Report parameters (issue #1113, DD-262)
 
 kairos-ext:parameter a owl:AnnotationProperty ;

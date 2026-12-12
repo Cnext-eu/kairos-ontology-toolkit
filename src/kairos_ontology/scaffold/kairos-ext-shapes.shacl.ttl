@@ -558,6 +558,11 @@ kairos-ext:MeasureShape a sh:NodeShape ;
     sh:property [ sh:path kairos-ext:measureFolder ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:measureOwnerRole ; sh:maxCount 1 ] ;
     sh:property [
+        sh:path kairos-ext:measureHomeTable ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+    ] ;
+    sh:property [
         sh:path kairos-ext:measureDependency ;
         sh:class kairos-ext:Measure ;
     ] ;

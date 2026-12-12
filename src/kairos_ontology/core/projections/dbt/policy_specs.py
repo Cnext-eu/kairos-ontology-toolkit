@@ -873,6 +873,8 @@ class MeasureFact:
     parameter_dependencies: AuthoredValuesFact | None = None
     #: ``kairos-ext:measureFormatStringExpression``: a dynamic format string (#1113).
     format_string_expression: AuthoredValuesFact | None = None
+    #: ``kairos-ext:measureHomeTable`` (DD-267): the table an ambiguous measure lives on.
+    home_table: AuthoredValuesFact | None = None
 
 
 class ParameterKind(str, Enum):
@@ -1146,6 +1148,9 @@ class MeasureSpec:
     #: ``kairos-ext:measureFormatStringExpression`` (#1113), the DAX of a dynamic format
     #: string. Empty for a measure with only its static ``format_string``.
     format_string_expression: str = ""
+    #: ``kairos-ext:measureHomeTable`` (DD-267): the table the author chose for a measure
+    #: whose dependencies span several. Empty lets the dependencies decide.
+    home_table: str = ""
 
 
 @dataclass(frozen=True, slots=True)

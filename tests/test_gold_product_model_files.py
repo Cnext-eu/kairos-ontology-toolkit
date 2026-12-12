@@ -291,3 +291,90 @@ def test_a_shape_error_keeps_its_code_when_security_is_required(hub: Path, monke
     assert "model/products/customers.ttl" in output
     assert "security.coverage-unchecked" in output
     assert "(gold.unknown-excluded-relationship, reported above)" in output
+
+
+# --- kairos-ext:measureHomeTable (DD-267, #1111) ----------------------------------------
+
+_REVENUE_PER_CUSTOMER = """
+<https://example.test/products/invoicing> kairos-ext:measure billing:RevenuePerCustomer .
+
+billing:RevenuePerCustomer a kairos-ext:Measure ;
+  kairos-ext:measureId "invoicing.revenue-per-customer" ;
+  kairos-ext:measureDisplayName "Revenue per Customer" ;
+  kairos-ext:measureDefinition "Invoiced amount divided by the customers in the filter context." ;
+  kairos-ext:measureExpression "DIVIDE([Total Invoice Amount], [Customer Count])" ;
+  kairos-ext:measureDependency billing:TotalInvoiceAmount ,
+    <https://example.test/ontology/party#CustomerCount> ;
+  kairos-ext:measureLifecycleState "provisional" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Finance"{home} .
+"""
+
+
+def _ratio(hub: Path, *homes: str) -> None:
+    declared = "".join(f' ;\n  kairos-ext:measureHomeTable "{home}"' for home in homes)
+    _append(hub / "model/products/invoicing.ttl", _REVENUE_PER_CUSTOMER.format(home=declared))
+
+
+def _homes(hub: Path, display_name: str) -> list[str]:
+    tables = _definition(hub, "invoicing") / "tables"
+    return [
+        path.stem
+        for path in tables.glob("*.tmdl")
+        if f"measure '{display_name}'" in path.read_text(encoding="utf-8")
+    ]
+
+
+def test_a_ratio_of_a_fact_and_a_dimension_measure_needs_a_declared_home(hub: Path):
+    """#1111: the two measures live on fact_invoice and dim_customer. No rule can pick one
+    without choosing for the author, so the refusal names the term that lets them."""
+    _ratio(hub)
+    result = _emit_product(hub, "invoicing")
+    assert result.exit_code != 0
+    output = " ".join(result.output.split())
+    assert "measure.ambiguous-home-table" in output
+    assert "kairos-ext:measureHomeTable" in output
+
+
+def test_a_declared_home_table_places_the_ratio(hub: Path):
+    _ratio(hub, "fact_invoice")
+    result = _emit_product(hub, "invoicing")
+    assert result.exit_code == 0, result.output
+    assert _homes(hub, "Revenue per Customer") == ["fact_invoice"]
+
+
+def test_a_home_table_the_measure_does_not_read_is_refused(hub: Path):
+    _ratio(hub, "fact_payment")
+    result = _emit_product(hub, "invoicing")
+    assert result.exit_code != 0
+    output = " ".join(result.output.split())
+    assert "measure.home-table-not-read" in output
+    assert "('dim_customer', 'fact_invoice')" in output
+
+
+def test_a_home_table_on_a_measure_its_dependencies_place_is_refused(hub: Path):
+    """Fail-closed like goldExcludeRelationship: a choice with nothing to choose between
+    would outlive its reason."""
+    path = hub / "model/products/invoicing.ttl"
+    text = path.read_text(encoding="utf-8")
+    anchor = 'kairos-ext:measureId "party.customer-count" ;'
+    assert text.count(anchor) == 1
+    path.write_text(
+        text.replace(anchor, anchor + '\n  kairos-ext:measureHomeTable "dim_customer" ;'),
+        encoding="utf-8",
+        newline="\n",
+    )
+    result = _emit_product(hub, "invoicing")
+    assert result.exit_code != 0
+    output = " ".join(result.output.split())
+    assert "measure.home-table-unused" in output
+    assert "already place it on 'dim_customer'" in output
+
+
+def test_two_home_tables_are_contradictory(hub: Path):
+    _ratio(hub, "fact_invoice", "dim_customer")
+    result = _emit_product(hub, "invoicing")
+    assert result.exit_code != 0
+    output = " ".join(result.output.split())
+    assert "measure home table must have exactly one value" in output
