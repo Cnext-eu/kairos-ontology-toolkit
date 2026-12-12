@@ -58,6 +58,9 @@ def cache_write_scope(enabled: bool):
     finally:
         CACHE_WRITE_ENABLED = previous
 
+#: rdflib store backing each merged closure graph; see ``_load_ontology_uncached``.
+CLOSURE_GRAPH_STORE = "SimpleMemory"
+
 # Tier A: in-process memoization of full OntologyLoadResult objects, keyed on every
 # load_ontology argument that can change the result. Lives only for this process's
 # lifetime -- cleared implicitly on exit, never persisted.
@@ -481,7 +484,14 @@ def _load_ontology_uncached(
     )
 
     resolver = CatalogResolver.with_reference_models(Path(catalog_path)) if catalog_path is not None else None
-    graph = Graph()
+    # The closure graph is only ever filled by copying triples in (``graph += source_graph``)
+    # and then queried, so it does not need rdflib's default context-aware ``Memory`` store,
+    # whose per-triple context and event bookkeeping was most of the copy cost. On a
+    # 17-domain hub the closures copy 1.13M triples per ``compile --all``; ``SimpleMemory``
+    # took ``_ontology_symbols`` from 19.9 s to 15.2 s with byte-identical output (#1221).
+    # The per-file parse graphs below stay on the default store: rdflib's JSON-LD parser
+    # requires a context-aware one. Sharing the copied core across domains is #1224.
+    graph = Graph(store=CLOSURE_GRAPH_STORE)
     manifest: list[ImportManifestEntry] = []
     diagnostics: list[OntologyDiagnostic] = []
     sources: list[LoadedOntologySource] = []

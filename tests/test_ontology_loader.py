@@ -76,6 +76,36 @@ def test_loads_transitive_three_level_import_closure(tmp_path):
     assert [entry.import_depth for entry in result.manifest] == [0, 1, 2]
 
 
+def test_closure_graph_uses_the_lightweight_store_and_holds_every_source(tmp_path):
+    """#1221: the merged closure skips context bookkeeping but loses no triple."""
+    root = tmp_path / "a.ttl"
+    child = tmp_path / "b.ttl"
+    root.write_text(_ttl("urn:a", imports=("urn:b",), cls="urn:A"), encoding="utf-8")
+    child.write_text(_ttl("urn:b", cls="urn:B"), encoding="utf-8")
+    catalog = _catalog(tmp_path / "catalog.xml", {"urn:b": "b.ttl"})
+
+    result = load_ontology(root, catalog_path=catalog)
+
+    assert ontology_loader.CLOSURE_GRAPH_STORE == "SimpleMemory"
+    assert not result.graph.store.context_aware
+    expected = set()
+    for source in result.sources:
+        expected |= set(source.graph)
+    assert set(result.graph) == expected
+    assert len(result.graph) == len(expected)
+    assert result.semantic_index is not None
+
+
+def test_source_graphs_keep_a_context_aware_store(tmp_path):
+    """rdflib's JSON-LD parser needs a context-aware store, so per-file graphs keep one."""
+    root = tmp_path / "root.ttl"
+    root.write_text(_ttl("urn:root", cls="urn:Root"), encoding="utf-8")
+
+    result = load_ontology(root)
+
+    assert all(source.graph.store.context_aware for source in result.sources)
+
+
 def test_import_cycle_terminates_with_diagnostic(tmp_path):
     root = tmp_path / "a.ttl"
     child = tmp_path / "b.ttl"
