@@ -19,9 +19,9 @@ artifacts that already passed those gates.
 from __future__ import annotations
 
 import hashlib
-import zipfile
 from dataclasses import dataclass
-from io import BytesIO
+
+from ...release_archive import deterministic_zip
 
 #: Path segments that mark a folder as a deployable Fabric item. Everything else
 #: ``render_powerbi_artifacts`` returns (DDL, ERD, DAX, dbt, the Kairos product report)
@@ -33,12 +33,6 @@ _ITEM_SUFFIXES = (".SemanticModel", ".Report")
 #: extracted archive, and the dataplatform's `apply-gold-connection` rewrites it there.
 #: Left out, every environment silently deployed the hub's default workspace and item.
 PARAMETER_MEMBER = "parameter.yml"
-
-#: Fixed archive-member timestamp so re-packaging identical artifacts produces a
-#: byte-identical zip (zipfile otherwise stamps "now", which would make the SHA-256
-#: differ release to release even when nothing changed).
-_FIXED_ZIP_DATETIME = (1980, 1, 1, 0, 0, 0)
-
 
 @dataclass(frozen=True, slots=True)
 class PowerBiReleaseArchive:
@@ -127,14 +121,9 @@ def build_powerbi_release_archive(
     if parameters:
         combined[PARAMETER_MEMBER] = next(iter(parameters.values()))
 
-    buffer = BytesIO()
-    with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(combined):
-            info = zipfile.ZipInfo(path, date_time=_FIXED_ZIP_DATETIME)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            archive.writestr(info, combined[path])
-    zip_bytes = buffer.getvalue()
+    # Fixed timestamps and sorted members (`core.release_archive`), so re-packaging the same
+    # artifacts gives the same bytes and therefore the same SHA-256.
+    zip_bytes = deterministic_zip(combined)
 
     return PowerBiReleaseArchive(
         zip_bytes=zip_bytes,

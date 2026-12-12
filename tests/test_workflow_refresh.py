@@ -178,11 +178,11 @@ _LIVE_WORKFLOW_TEMPLATE_DIGESTS: dict[str, str] = {
     "github-workflows/managed-check.yml":
         "664f3c795c777926b85e4105e871e302ed5ee5fc5d3e848eda3076ec244c7ee3",
     "github-workflows/pr-validate.yml":
-        "40db5f1df542e1d89d58ec9f6fb226902611e0b515767250ea95c2a472041cc4",
+        "8d8346b04c774d806573e9ca8a7649cab34c4355fde2000f2f6ec30151a41ed0",
     "github-workflows/full-validate.yml":
         "64fa0918bd8d7b779d564ebe6931d2e4f9dca5c1610da38904f589c5b673b688",
     "github-workflows/release-projections.yml":
-        "ebc4fc14155ef567a6c18ea1d72d9a15de3ef70da0107efd97d25de58b8a3263",
+        "16db448c5803569de567efc09576cba90b30c7909051332572a1f0cbc14943fc",
     "github-workflows/assign-copilot.yml":
         "06e75b76b56fe7d8444c2e0d1555b3e23c752791f3f42338c41b36b23ed63938",
     "github-workflows/copilot-setup-steps.yml":
@@ -250,7 +250,7 @@ def test_recorded_hub_generations_are_refreshable(tmp_path):
         for name, text in zip(_SUPERSEDED_WORKFLOW_TEMPLATES[destination], superseded)
         if name.startswith("hub-pr-validate/")
     ]
-    assert len(hub_generations) == 9, "expected nine recorded hub generations"
+    assert len(hub_generations) == 10, "expected ten recorded hub generations"
 
     for generation in hub_generations[1:]:
         scaffolded = tmp_path / "pr-validate.yml"

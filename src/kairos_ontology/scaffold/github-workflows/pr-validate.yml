@@ -8,10 +8,11 @@
 # on drift. This runs *alongside* managed-check.yml (which only verifies
 # toolkit-managed files), not instead of it.
 #
-# Three jobs, deliberately parallel. They share no path and none reads what another
+# Four jobs, deliberately parallel. They share no path and none reads what another
 # writes: `validate` works over the authored tree only, `compile` is the only job that
-# emits, and `architecture` regenerates the class diagrams and DDD maps, which are drawn
-# from the authored ontologies, never from compile output. Run serially on a real
+# emits, `architecture` regenerates the class diagrams and DDD maps, which are drawn
+# from the authored ontologies, never from compile output, and `powerbi` renders the
+# release archive in memory (#1244). Run serially on a real
 # 16-ontology hub this took 9m10s, with the slowest gate waiting on the second-slowest for
 # no reason; the split roughly halves wall-clock feedback for ~9s of duplicated setup per
 # job. `architecture` was split out of `compile` (#998): the two `project` runs were more
@@ -156,6 +157,7 @@ jobs:
       #
       # ontology-hub-publish/powerbi is not tracked: package-powerbi-release renders and
       # zips it in CI from the compile plan, so there is nothing committed there to diff.
+      # The `powerbi` job renders and checks it on every PR instead.
       #
       # The tracked-ness assertion is load-bearing (#699). `git diff --exit-code --
       # <path>` exits 0 when *nothing at that path is tracked*, so the natural reaction
@@ -196,6 +198,45 @@ jobs:
       - name: Validate assembled dbt package
         run: |
           uv run --no-sync kairos-ontology validate-dbt
+
+  # The Power BI archive is rendered from the compile plan, not tracked, so the release
+  # is where it is built (DD-206 §8). Rendering it here as well (#1244) means a model that
+  # fails the package checks, the Best Practice Analyzer assertions or the TMDL check
+  # blocks the merge, instead of failing the release after the tag. The archive is
+  # deterministic, so the SHA-256 printed here is the one the release will record for
+  # this commit. Dry run: nothing is written. No archive and a pass when no product
+  # configures Gold.
+  powerbi:
+    name: Render and check the Power BI release archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          version: "0.12.5"
+          enable-cache: true
+
+      - name: Install toolkit
+        run: uv sync --locked
+
+      - name: Render and check the Power BI release archive
+        run: |
+          set -euo pipefail
+          cd ontology-hub
+          uv run --no-sync kairos-ontology package-powerbi-release | tee ../powerbi-package.log
+          sha="$(sed -n 's/^ *sha256: *//p' ../powerbi-package.log | head -n 1)"
+          if [ -n "$sha" ]; then
+            echo "### Power BI release archive" >> "$GITHUB_STEP_SUMMARY"
+            echo "- powerbi-semantic-model.zip SHA-256 at release: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   architecture:
     name: Regenerate architecture diagrams and check drift

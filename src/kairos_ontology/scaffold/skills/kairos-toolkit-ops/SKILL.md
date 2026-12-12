@@ -96,7 +96,10 @@ toolkit's own SemVer/tag/CHANGELOG rules to a hub or dataplatform repo.
   package-powerbi-release` (`cli/package_powerbi_release.py`) packages and checksums
   `powerbi-semantic-model.zip`; the generated `release-projections.yml` then validates the
   already-tracked dbt bytes at that tag rather than regenerating them, and records the hub commit
-  SHA and archive SHA-256 as release evidence.
+  SHA and archive SHA-256 as release evidence. Push the tag and nothing else: the workflow creates
+  the release (as a draft, published after validation), and a release created by hand with
+  `gh release create` stops it in its `preflight` job. Recover by deleting that release, not the
+  tag, and re-running the workflow; a failed publish step re-runs on its own.
 - **Hotfix and forward-port:** the generated `CICD.md`'s hotfix section documents the exact-SHA
   hub/dataplatform hotfix and forward-port flow. Point users there rather than re-describing it in
   this skill.
