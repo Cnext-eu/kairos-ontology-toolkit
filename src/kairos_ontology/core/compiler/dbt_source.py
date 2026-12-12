@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -18,6 +19,16 @@ from ..projections.dbt.policy_normalize import _source_type
 from .adapter import ResolvedColumn, ResolvedRelation
 from .bindings import EntityBinding
 from .result import CompileDiagnostic, CompileError, SourceLocation
+
+#: Distinct SQL texts the scanners below remember (#1221). ``compile --all`` reads the same
+#: model SQL through five consumers per domain -- scope resolution, the dependency walk,
+#: bound columns, bound relations and the plan-time closure -- and on a 17-domain hub that
+#: was 14,675 hand-scans of a few hundred files. The functions are pure in their text and
+#: return immutable values (``str``, ``frozenset``, frozen :class:`SourceExtraction`), so the
+#: text is the whole key: an edited file is different text, nothing can go stale, and no
+#: reset hook is needed. The bound keeps a long-lived process (the MCP server) from growing
+#: without limit.
+_SQL_TEXT_CACHE_SIZE = 2048
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 #: Single-argument ``ref('model')`` calls in authored contracted SQL. Public because the
@@ -74,6 +85,7 @@ def strip_jinja_comments(text: str) -> str:
     return _JINJA_COMMENT_RE.sub("", text)
 
 
+@lru_cache(maxsize=_SQL_TEXT_CACHE_SIZE)
 def strip_sql_comments(text: str) -> str:
     """Remove ``-- ...`` line comments and ``/* ... */`` blocks, sparing string literals.
 
@@ -123,6 +135,7 @@ def strip_sql_comments(text: str) -> str:
     return "".join(out)
 
 
+@lru_cache(maxsize=_SQL_TEXT_CACHE_SIZE)
 def extract_refs(text: str) -> frozenset[str]:
     """Return the ``ref('<name>')`` targets *text* selects, Jinja comments stripped.
 
@@ -144,6 +157,7 @@ class SourceExtraction:
     unparsed: int
 
 
+@lru_cache(maxsize=_SQL_TEXT_CACHE_SIZE)
 def extract_sources(text: str) -> SourceExtraction:
     """Extract ``source()`` pairs and count the call sites that could not be resolved.
 
