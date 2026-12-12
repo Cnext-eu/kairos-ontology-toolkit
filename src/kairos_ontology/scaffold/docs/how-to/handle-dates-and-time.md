@@ -89,7 +89,25 @@ What to do with a bad value is yours to decide: null it in the binding, correct 
 source, or widen the calendar. The model never invents a date. A role that is sparse by
 design, such as a payment date, warns on every build until a per-role threshold exists.
 
-## 5. Upgrading a hub
+## 5. Time Intelligence and your own calculation groups
+
+The generated Time Intelligence group is applied first: it takes the precedence one above
+your highest calculation group. Its items shift the calendar filter (`PY` moves it a year
+back), and your group then reads the shifted period. A date-basis group must therefore
+read the calendar selection, not replace it:
+
+```dax
+CALCULATE ( SELECTEDMEASURE (),
+    TREATAS ( VALUES ( 'dim_date'[full_date] ), fact_shipment[departure_date] ),
+    REMOVEFILTERS ( 'dim_date' ) )
+```
+
+A filter between the minimum and maximum selected date is wrong for a selection with
+gaps, such as all Mondays. The group also has `PQ`, the previous quarter. Year-to-date and
+quarter-to-date follow the calendar year; a fiscal year that starts in another month is
+reported (`calendar.fiscal-year-not-applied`), and fiscal periods are yours to author.
+
+## 6. Upgrading a hub
 
 - **Incremental Gold facts need one full refresh** to receive the new key columns:
   `dbt build --select <model> --full-refresh`. Gold incremental models now fail on a schema
@@ -97,5 +115,8 @@ design, such as a payment date, warns on every build until a per-role threshold 
 - **Measures and calculation items** that relate a timestamp role through the timestamp
   must name the key; the compile lists each one.
 - **Hand-made date columns** beside a timestamp, added as a workaround, can go.
+- **A product with its own calculation group gets different numbers** where that group
+  wrapped Time Intelligence: prior-period items now return the prior period. Check one
+  combination, such as a date basis with `PY`, against a known figure.
 - **A placeholder date before 1899-12-30 now fails the build.** It already broke every
   query on its column; map it to null in the binding.

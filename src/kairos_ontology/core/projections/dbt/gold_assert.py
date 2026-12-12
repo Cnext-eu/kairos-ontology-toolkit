@@ -70,8 +70,9 @@ _REDUCE_CALCULATED_TABLES = "REDUCE_USAGE_OF_CALCULATED_TABLES"
 def _assert_unique_precedence(calculation_groups: dict[str, str]) -> None:
     """Two calculation groups with one precedence have no order; the engine refuses it.
 
-    A group that declares none has the default, 0 -- which is what Time Intelligence
-    relies on, so an authored group may never take 0 (#1113).
+    A group that declares none has the default, 0. Time Intelligence declares one above
+    every authored group (DD-268 §5), or none when there is no authored group; an authored
+    group never takes 0 (#1113).
     """
     seen: dict[int, str] = {}
     for path in sorted(calculation_groups):

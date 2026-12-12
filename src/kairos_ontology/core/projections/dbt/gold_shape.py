@@ -917,12 +917,13 @@ def _shape_calculation_groups(
 
     Each item's column dependencies resolve like a measure's, and its DAX may name only
     those columns, the product's measures and its parameters' objects. Precedence is
-    unique in the model, including against Time Intelligence (precedence 0): two groups
-    with one precedence have no defined order, and the engine refuses the model.
+    unique among them: two groups with one precedence have no defined order, and the
+    engine refuses the model. Time Intelligence takes the next precedence above them all
+    (DD-268 §5, `time_intelligence_precedence`), so it cannot collide.
     """
     groups: list[GoldCalculationGroupSpec] = []
     owner: dict[str, str] = {}
-    precedence: dict[int, str] = {0: "Time Intelligence"} if time_intelligence else {}
+    precedence: dict[int, str] = {}
     known_tables = (
         {table.name for table in tables}
         | ({CALENDAR_TABLE} if has_calendar else set())
@@ -2991,6 +2992,7 @@ def _shape_dimensional_product(
             calendar_table=CALENDAR_TABLE if calendar is not None and calendar.approved else "",
             calculation_groups=calculation_groups,
             calendar_time_zone=calendar.time_zone if calendar is not None else "",
+            fiscal_year_start_month=calendar.fiscal_year_start_month if calendar else 1,
             timestamp_roles=frozenset(
                 role.role_name for role in (calendar.roles if calendar else ()) if role.authored_column
             ),

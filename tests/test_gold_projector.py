@@ -1312,8 +1312,9 @@ class TestCalculationGroupIsALoadableTomObject:
             "'PY-2'",
             "'QoQ %'",
             "'YoY Δ'",
+            "PQ",
         ]
-        assert ordinals == [str(index) for index in range(11)]
+        assert ordinals == [str(index) for index in range(12)]
 
     def test_the_comparison_items_compare_against_the_prior_period(self, invoice_gold):
         """#1098: every number needs a comparison, and confirmed insights name one."""

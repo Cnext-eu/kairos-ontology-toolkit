@@ -53,6 +53,7 @@ ONE_PROCESS = "semantic-model.product-is-one-process"
 NAME_ROLE = "semantic-model.table-name-matches-role"
 DIMENSION_KEY = "semantic-model.dimension-key-without-dimension"
 TIMESTAMP_DAY = "semantic-model.timestamp-role-is-the-stored-day"
+FISCAL_YEAR = "semantic-model.fiscal-year-not-applied"
 
 #: Practice -> the diagnostic code that reports it.
 CODES = {
@@ -73,6 +74,7 @@ CODES = {
     NAME_ROLE: "gold.table-name-role",
     DIMENSION_KEY: "gold.dimension-key-without-dimension",
     TIMESTAMP_DAY: "calendar.timestamp-day-is-stored-day",
+    FISCAL_YEAR: "calendar.fiscal-year-not-applied",
 }
 
 #: ``USERELATIONSHIP(a[x], b[y])``, either argument order, table optionally quoted.
@@ -376,6 +378,7 @@ def check_model_shape(
     calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
     calendar_time_zone: str = "",
     timestamp_roles: frozenset[str] = frozenset(),
+    fiscal_year_start_month: int = 1,
 ) -> tuple[GoldAdvisory, ...]:
     """Return the shape findings; fail an exception to a shape rule that excuses nothing.
 
@@ -441,6 +444,19 @@ def check_model_shape(
                         "source stores UTC, rows near midnight land on the wrong day,"
                     ),
                 )
+
+    # --- A fiscal year the generated calendar does not apply (DD-268 §5) -------------
+    if calendar_table and fiscal_year_start_month != 1:
+        on_table(
+            FISCAL_YEAR,
+            calendar_table,
+            (
+                f"the calendar's fiscal year starts in month {fiscal_year_start_month}, but "
+                f"{calendar_table} and the Time Intelligence group follow the calendar year: "
+                "YTD and QTD reset in January. Supply fiscal periods through a calculation "
+                "group of your own,"
+            ),
+        )
 
     # --- Deactivated edges -----------------------------------------------------------
     activated = used_edges(measures, relationships, calculation_groups)

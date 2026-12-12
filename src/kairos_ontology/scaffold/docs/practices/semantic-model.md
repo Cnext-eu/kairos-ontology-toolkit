@@ -118,6 +118,16 @@ A calendar role on a timestamp relates through the day the value was stored in; 
 - **Source:** DD-268,
 - **Excusable:** yes, on a relationship
 
+### `semantic-model.fiscal-year-not-applied`
+
+A calendar whose fiscal year does not start in January knows that its year-to-date and quarter-to-date items follow the calendar year.
+
+- **Why:** The calendar profile records the fiscal year's first month, but the generated dim_date has no fiscal columns and the Time Intelligence group uses the calendar year (DD-268 leaves fiscal periods out). A report on a fiscal year starting in April gets a YTD that resets in January. Author fiscal periods in a calculation group of the product, or record that the calendar year is what the reports use.
+- **Enforcement:** warning, at `compile --check`
+- **Check:** `calendar.fiscal-year-not-applied`
+- **Source:** DD-268
+- **Excusable:** yes, on a table
+
 ### `semantic-model.snapshot-fact-shape`
 
 A periodic snapshot has a calendar to read its snapshot date from, and an accumulating snapshot has a date role per milestone.
@@ -240,9 +250,9 @@ A measure that switches between measures of different units, on a selector or ca
 
 ### `semantic-model.calculation-group-precedence`
 
-Every calculation group of a model has its own precedence; an authored group takes a positive one, since Time Intelligence holds 0.
+Every calculation group of a model has its own precedence; an authored group takes a positive one, and Time Intelligence takes the next one above them all.
 
-- **Why:** Two calculation groups with one precedence apply in no defined order, and the engine refuses the model. The group with the higher precedence is applied first: its item's SELECTEDMEASURE() is the other group's result, so choose the order deliberately and test one combination (a date basis with YTD, say) by hand.
+- **Why:** Two calculation groups with one precedence apply in no defined order, and the engine refuses the model. The group with the higher precedence is applied first: its item's SELECTEDMEASURE() is the other group's result. Time Intelligence is applied first (DD-268), so a date-basis group reads the period it shifted; order the authored groups among themselves deliberately and test one combination by hand.
 - **Enforcement:** blocking, at `compile --check`
 - **Check:** `gold.calculation-group-precedence-collision`
 - **Source:** #1113, DD-262

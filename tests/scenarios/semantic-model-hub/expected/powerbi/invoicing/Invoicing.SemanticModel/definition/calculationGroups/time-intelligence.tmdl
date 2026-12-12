@@ -3,6 +3,7 @@ table 'Time Intelligence'
 	annotation Kairos_CalendarProfile = "approved"
 
 	calculationGroup
+		precedence: 21
 		calculationItem Current = SELECTEDMEASURE()
 			ordinal: 0
 
@@ -38,6 +39,9 @@ table 'Time Intelligence'
 
 		calculationItem 'YoY Δ' = VAR _current = SELECTEDMEASURE() VAR _prior = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR)) RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)
 			ordinal: 10
+
+		calculationItem PQ = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, QUARTER))
+			ordinal: 11
 
 	column 'Time Calculation'
 		dataType: string
