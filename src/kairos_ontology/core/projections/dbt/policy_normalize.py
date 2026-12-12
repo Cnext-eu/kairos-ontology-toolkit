@@ -2685,6 +2685,12 @@ def _normalize_measures(facts: tuple[MeasureFact, ...]) -> tuple[MeasureSpec, ..
                     if fact.format_string_expression is not None
                     else ""
                 ),
+                home_table=(
+                    _optional_single(
+                        fact.home_table, "measure home table", "DD-267-measure-home-table"
+                    )
+                    or ""
+                ),
             )
         )
     return tuple(result)

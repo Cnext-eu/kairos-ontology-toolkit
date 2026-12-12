@@ -1,6 +1,6 @@
 # DD-113: Governed Semantic-Model Lifecycle
 
-**Status:** Accepted (security amended by [DD-263](dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md); measures and calendar roles amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md))
+**Status:** Accepted (security amended by [DD-263](dd-263-dynamic-row-level-security-is-generated-from-entitlement-tables-in-an-optional-module.md); measures and calendar roles amended by [DD-266](dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md); the measure home table amended by [DD-267](dd-267-a-measure-whose-dependencies-span-several-tables-names-its-home-table.md))
 **Date:** 2026-07-25
 **Affects:** DAX/TMDL, measures, calendar/time intelligence, incremental policy,
 RLS/OLS, perspectives and DirectLake readiness

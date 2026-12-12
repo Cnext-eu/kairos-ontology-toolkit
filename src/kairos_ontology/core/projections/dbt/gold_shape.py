@@ -436,6 +436,41 @@ def _relationship_endpoints_only(
     }
 
 
+def _declared_home_table(source, declared: str, candidates: set[str]) -> set[str]:
+    """Apply ``kairos-ext:measureHomeTable`` (DD-267) to a measure's candidate homes.
+
+    The term chooses between tables the dependencies already put in contention; it never
+    moves a measure the dependencies place unambiguously. Fail-closed both ways, like
+    ``goldExcludeRelationship``: a choice with nothing to choose between would outlive its
+    reason, and a table the measure does not read is not a choice.
+    """
+    measure_id = source.measure_id.value
+    if len(candidates) < 2:
+        _fail(
+            "measure.home-table-unused",
+            (
+                f"measure {measure_id!r} declares kairos-ext:measureHomeTable {declared!r}, "
+                "but its dependencies already place it"
+                + (f" on {next(iter(candidates))!r}" if candidates else "")
+                + "; remove the term"
+            ),
+            rule_id="DD-267-measure-home-table",
+            resource_uri=source.resource_uri,
+        )
+    chosen = [table for table in candidates if table.casefold() == declared.casefold()]
+    if not chosen:
+        _fail(
+            "measure.home-table-not-read",
+            (
+                f"measure {measure_id!r} declares kairos-ext:measureHomeTable {declared!r}, "
+                f"which is not one of the tables it reads: {tuple(sorted(candidates))!r}"
+            ),
+            rule_id="DD-267-measure-home-table",
+            resource_uri=source.resource_uri,
+        )
+    return {chosen[0]}
+
+
 def _check_measure_names(
     measures: tuple[GoldMeasureSpec, ...],
     tables: tuple[GoldTableSpec, ...],
@@ -565,12 +600,16 @@ def _shape_measures(
             # #1113: a measure that reads only a parameter -- a dynamic title -- lives on
             # the parameter's own table, the one object it is about.
             home_tables = {item.table_name for item in parameter_dependencies}
+        declared_home = getattr(source, "home_table", "") or ""
+        if declared_home:
+            home_tables = _declared_home_table(source, declared_home, home_tables)
         if len(home_tables) > 1:
             _fail(
                 "measure.ambiguous-home-table",
                 (
                     f"measure {source.measure_id.value!r} dependencies span multiple "
-                    f"home tables: {tuple(sorted(home_tables))!r}"
+                    f"home tables: {tuple(sorted(home_tables))!r}. Name the one it belongs "
+                    "on with kairos-ext:measureHomeTable"
                 ),
                 rule_id="DD-113-measure-dependencies",
                 resource_uri=source.resource_uri,

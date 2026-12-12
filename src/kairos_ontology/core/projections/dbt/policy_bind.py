@@ -181,6 +181,7 @@ def _measures(graph: Graph) -> tuple[MeasureFact, ...]:
             display_name=_values(graph, resource, EXT.measureDisplayName),
             parameter_dependencies=_values(graph, resource, EXT.measureParameterDependency),
             format_string_expression=_values(graph, resource, EXT.measureFormatStringExpression),
+            home_table=_values(graph, resource, EXT.measureHomeTable),
         )
         for resource in _subjects_of_type(graph, EXT.Measure)
     )
