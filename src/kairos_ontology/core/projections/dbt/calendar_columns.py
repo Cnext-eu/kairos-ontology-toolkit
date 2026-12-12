@@ -44,6 +44,10 @@ HOLIDAY_SEED_PREFIX: str = "seed:"
 #: The column of the holiday seed the calendar reads.
 HOLIDAY_SEED_DATE_COLUMN: str = "holiday_date"
 
+#: The seed column naming each holiday's locality (DD-268 §6); the profile's
+#: ``holidayCalendarCode`` selects one.
+HOLIDAY_SEED_CODE_COLUMN: str = "calendar_code"
+
 _SEED_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 

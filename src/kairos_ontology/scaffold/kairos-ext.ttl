@@ -1029,6 +1029,12 @@ kairos-ext:holidaySource a owl:AnnotationProperty ;
     rdfs:comment "Governed holiday source or explicit no-holiday policy. \"seed:<name>\" fills dim_date.is_holiday from the hub dbt seed of that name (a holiday_date column): true on every listed date, false on every other day. A value starting \"none-\" declares no holidays (false on every day); any other value names a source the generator cannot read, and is_holiday stays null."@en ;
     rdfs:domain kairos-ext:CalendarProfile .
 
+kairos-ext:holidayCalendarCode a owl:AnnotationProperty ;
+    rdfs:label "holiday calendar code"@en ;
+    rdfs:comment "The calendar_code whose dates mark dim_date.is_holiday, read from the holiday seed a \"seed:<name>\" holidaySource names (DD-268). Required with a seed source, refused with any other: the seed holds the holidays of every locality, one calendar_code each, and the calendar is the profile's default."@en ;
+    rdfs:domain kairos-ext:CalendarProfile ;
+    rdfs:range xsd:string .
+
 kairos-ext:calendarTimeZone a owl:AnnotationProperty ;
     rdfs:label "calendar time zone"@en ;
     rdfs:comment "IANA time zone used for date boundaries."@en ;

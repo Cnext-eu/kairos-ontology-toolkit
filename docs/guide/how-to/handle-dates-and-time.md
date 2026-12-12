@@ -107,6 +107,30 @@ Year, Week, Date). Direct Lake creates no automatic date hierarchy, so these are
 drill paths a report gets. A known-dates test on `dim_date` checks these columns in your
 dbt build on dates that are easy to get wrong, such as a leap day and ISO week 53.
 
+### Holidays
+
+A holiday is local, so the list is reference data the hub owns: a dbt seed with one row per
+locality and day.
+
+| Column | Meaning |
+|---|---|
+| `calendar_code` | The locality, such as `BE` or `US-NY` |
+| `holiday_date` | The day |
+| `holiday_name` | Optional label |
+
+Name it in the calendar profile with the locality `dim_date.is_holiday` marks:
+
+```turtle
+kairos-ext:holidaySource "seed:public_holidays" ;
+kairos-ext:holidayCalendarCode "BE" ;
+```
+
+Put the seed in `integration/transforms/dbt/seeds/`, in any subfolder. A name the hub does
+not have fails the compile (`calendar.missing-holiday-seed`). The build warns when the seed
+lists no date of that code in the calendar's last year: every later year would read "no
+holiday". Keep every locality in the one seed, with its own code, so a second country needs
+rows, not a new seed.
+
 ### Today: the as-of date
 
 `day_offset` is the number of days from the build's as-of date: 0 is today, -1 yesterday,
@@ -155,6 +179,8 @@ reported (`calendar.fiscal-year-not-applied`), and fiscal periods are yours to a
   combination, such as a date basis with `PY`, against a known figure.
 - **A placeholder date before 1899-12-30 now fails the build.** It already broke every
   query on its column; map it to null in the binding.
+- **Holidays stay off until you name a seed.** An existing `holidaySource` keeps its
+  meaning; a `seed:` source needs a `holidayCalendarCode`.
 - **`dim_date` changes every day.** `day_offset` is relative to the build, so the calendar
   is rebuilt with each run; a report shows the figures as of the last build.
 - **Clock reads in authored models are reported.** Move ageing to Gold or a measure, or use

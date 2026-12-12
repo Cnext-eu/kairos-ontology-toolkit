@@ -527,20 +527,23 @@ class TestKnownDates:
             / "_shared__gold_models.yml"
         )
         schema = yaml.safe_load(path.read_text(encoding="utf-8"))
-        (test,) = schema["models"][0]["data_tests"]
+        tests = schema["models"][0]["data_tests"]
+        (test,) = [item for item in tests if "kairos_calendar_known_dates" in item]
         assert test == {
             "kairos_calendar_known_dates": {
                 "arguments": {"expected": known_date_rows()},
                 "config": {"severity": "warn"},
             }
         }
+        # The scenario calendar reads a holiday seed, so the coverage test is there too.
+        assert any("kairos_holiday_seed_covers_calendar" in item for item in tests)
 
 
 class TestHolidaySource:
     """`holidaySource "seed:<name>"` fills `is_holiday` from a hub dbt seed."""
 
     @staticmethod
-    def _fact(holiday: str):
+    def _fact(holiday: str, code: str | None = "BE"):
         from kairos_ontology.core.projections.dbt.policy_specs import (
             AuthoredValuesFact,
             CalendarFact,
@@ -563,6 +566,7 @@ class TestHolidaySource:
             period_closure=value("none"),
             role_playing_dates=value("orderDate"),
             approval_status=value("approved"),
+            holiday_calendar_code=None if code is None else value(code),
         )
 
     @staticmethod
@@ -571,7 +575,8 @@ class TestHolidaySource:
 
         from kairos_ontology.core.projections.dbt.gold_render import _dbt_calendar_sql
 
-        return _dbt_calendar_sql(replace(_calendar(), holiday_source=holiday), adapter)
+        calendar = replace(_calendar(), holiday_source=holiday, holiday_calendar_code="BE")
+        return _dbt_calendar_sql(calendar, adapter)
 
     @pytest.mark.parametrize(
         ("source", "seed"),
@@ -598,11 +603,37 @@ class TestHolidaySource:
             _normalize_calendar(self._fact(source))
         assert excinfo.value.code == "calendar.invalid-holiday-source"
 
+    @pytest.mark.parametrize(
+        ("source", "code", "error"),
+        [
+            ("seed:holidays", None, "calendar.missing-holiday-calendar-code"),
+            ("none-approved", "BE", "calendar.holiday-calendar-code-without-seed"),
+            ("seed:holidays", "BE'; drop", "calendar.invalid-holiday-calendar-code"),
+            ("seed:holidays", "-BE", "calendar.invalid-holiday-calendar-code"),
+        ],
+    )
+    def test_the_calendar_code_goes_with_a_seed_and_only_with_one(self, source, code, error):
+        """DD-268 §6: the seed holds every locality's holidays; the code picks one."""
+        from kairos_ontology.core.projections.dbt.policy_normalize import (
+            PolicyNormalizationError,
+            _normalize_calendar,
+        )
+
+        with pytest.raises(PolicyNormalizationError) as excinfo:
+            _normalize_calendar(self._fact(source, code))
+        assert excinfo.value.code == error
+
+    def test_without_a_seed_no_code_is_needed(self):
+        from kairos_ontology.core.projections.dbt.policy_normalize import _normalize_calendar
+
+        assert _normalize_calendar(self._fact("none-approved", None)).holiday_calendar_code is None
+
     def test_a_seed_source_is_accepted_at_normalization(self):
         from kairos_ontology.core.projections.dbt.policy_normalize import _normalize_calendar
 
-        spec = _normalize_calendar(self._fact("seed:belgian_holidays"))
+        spec = _normalize_calendar(self._fact("seed:belgian_holidays", "US-NY"))
         assert spec.holiday_source.value == "seed:belgian_holidays"
+        assert spec.holiday_calendar_code.value == "US-NY"
 
     @pytest.mark.parametrize(
         ("adapter", "true_literal", "false_literal"),
@@ -618,6 +649,8 @@ class TestHolidaySource:
             f"else {false_literal} end as is_holiday"
         ) in sql
         assert "from {{ ref('belgian_holidays') }}" in sql
+        # Only the profile's locality: the seed holds every locality's holidays.
+        assert "    where calendar_code = 'BE'" in sql
         # Distinct dates, so a date listed twice cannot duplicate a calendar row.
         assert "select distinct cast(holiday_date as date) as holiday_date" in sql
         assert "left join (" in sql
@@ -629,3 +662,104 @@ class TestHolidaySource:
         assert "ref(" not in self._sql("none-approved", adapter)
         assert "cast(null as" in self._sql("external-approved", adapter)
         assert "ref(" not in self._sql("external-approved", adapter)
+
+
+class TestHolidaySeedCoverage:
+    """DD-268 §6: a seed that ends before the calendar does is reported in the build."""
+
+    def test_a_seed_calendar_carries_the_coverage_test(self):
+        from dataclasses import replace
+
+        from kairos_ontology.core.projections.dbt.gold_render import _holiday_coverage_tests
+
+        calendar = replace(
+            _calendar(),
+            holiday_source="seed:holidays",
+            holiday_calendar_code="BE",
+            end_date="2030-12-31",
+        )
+        assert _holiday_coverage_tests(calendar) == [
+            {
+                "kairos_holiday_seed_covers_calendar": {
+                    "arguments": {
+                        "seed": "holidays",
+                        "calendar_code": "BE",
+                        "last_year_start": "2030-01-01",
+                    },
+                    "config": {"severity": "warn"},
+                }
+            }
+        ]
+
+    def test_a_calendar_without_a_seed_has_none(self):
+        from dataclasses import replace
+
+        from kairos_ontology.core.projections.dbt.gold_render import _holiday_coverage_tests
+
+        assert _holiday_coverage_tests(replace(_calendar(), holiday_source="none-approved")) == []
+
+    def test_the_macro_filters_on_the_code_and_the_last_year(self):
+        from pathlib import Path
+
+        macro = (
+            Path(__file__).resolve().parents[1]
+            / "src/kairos_ontology/templates/dbt/macros/kairos_date_tests.sql"
+        ).read_text(encoding="utf-8")
+        body = macro.split("test_kairos_holiday_seed_covers_calendar", 1)[1].split("endmacro")[0]
+        assert "from {{ ref(seed) }}" in body
+        assert "where calendar_code = '{{ calendar_code }}'" in body
+        assert "< cast('{{ last_year_start }}' as date)" in body
+        assert "is null" in body
+
+
+class TestHolidaySeedExists:
+    """DD-268 §6: a holiday seed the hub does not have fails the compile, not the dbt build."""
+
+    @staticmethod
+    def _contract(source: str):
+        from types import SimpleNamespace
+
+        calendar = SimpleNamespace(holiday_source=SimpleNamespace(value=source))
+        return SimpleNamespace(policy=SimpleNamespace(gold=SimpleNamespace(calendar=calendar)))
+
+    @staticmethod
+    def _seed(hub, relative: str) -> None:
+        path = hub / "integration" / "transforms" / "dbt" / "seeds" / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("calendar_code,holiday_date\nBE,2026-01-01\n", encoding="utf-8")
+
+    def test_a_missing_seed_is_an_error_at_the_gold_extension(self, tmp_path):
+        from kairos_ontology.core.compiler.kernel import _holiday_seed_diagnostics
+
+        (diagnostic,) = _holiday_seed_diagnostics(
+            self._contract("seed:public_holidays"), tmp_path, "billing"
+        )
+        assert diagnostic.code == "calendar.missing-holiday-seed"
+        assert diagnostic.severity.value == "error"
+        assert "public_holidays" in diagnostic.message
+        assert diagnostic.location.path.endswith("billing-gold-ext.ttl")
+
+    def test_a_seed_in_a_subfolder_is_found(self, tmp_path):
+        from kairos_ontology.core.compiler.kernel import _holiday_seed_diagnostics
+
+        self._seed(tmp_path, "reference/public_holidays.csv")
+        assert _holiday_seed_diagnostics(
+            self._contract("seed:public_holidays"), tmp_path, "billing"
+        ) == []
+
+    def test_two_seeds_of_one_name_are_not_a_seed(self, tmp_path):
+        """dbt cannot tell them apart; the duplicate has its own lint error (#1145)."""
+        from kairos_ontology.core.compiler.kernel import _holiday_seed_diagnostics
+
+        self._seed(tmp_path, "a/public_holidays.csv")
+        self._seed(tmp_path, "b/public_holidays.csv")
+        (diagnostic,) = _holiday_seed_diagnostics(
+            self._contract("seed:public_holidays"), tmp_path, "billing"
+        )
+        assert diagnostic.code == "calendar.missing-holiday-seed"
+
+    @pytest.mark.parametrize("source", ["none-approved", "external-approved"])
+    def test_other_sources_need_no_seed(self, tmp_path, source):
+        from kairos_ontology.core.compiler.kernel import _holiday_seed_diagnostics
+
+        assert _holiday_seed_diagnostics(self._contract(source), tmp_path, "billing") == []

@@ -72,6 +72,9 @@ semantics.
   fails the dbt build on a value before 1899-12-30; map placeholder dates to null in the
   binding. Each product role also gets warnings for values outside the calendar and for more
   than 10% missing (`tests/gold/products/<product>/`).
+- **Holidays.** `holidaySource "seed:<name>"` plus `holidayCalendarCode "<code>"` marks
+  `is_holiday` from a hub seed with `calendar_code` and `holiday_date` columns. Keep every
+  locality in one seed; the compile fails when the seed is missing.
 - **Today.** `dim_date.day_offset` counts days from the build's as-of date in the calendar's
   zone (an IANA name). Put ageing and "last N days" here, not in a model that feeds Silver.
 - A `goldSourceVersion` pin goes stale when the domain's `owl:versionInfo` changes

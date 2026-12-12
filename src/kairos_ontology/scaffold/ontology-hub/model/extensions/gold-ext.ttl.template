@@ -97,8 +97,10 @@
 #     kairos-ext:fiscalYearStartMonth 1 ;
 #     kairos-ext:weekPattern "iso-8601-monday" ;
 #     kairos-ext:calendarLocale "en-US" ;
-#     kairos-ext:holidaySource "none-approved" ;   # or "seed:<seed_name>": a hub dbt seed with a
-#                                                 # holiday_date column fills dim_date.is_holiday
+#     kairos-ext:holidaySource "none-approved" ;   # or "seed:<seed_name>": a hub dbt seed with
+#                                                 # calendar_code and holiday_date columns fills
+#                                                 # dim_date.is_holiday, and then
+#     kairos-ext:holidayCalendarCode "BE" ;        # names the calendar_code it reads
 #     kairos-ext:calendarTimeZone "UTC" ;
 #     kairos-ext:periodClosurePolicy "approved-period-status" ;
 #     kairos-ext:calendarApprovalStatus "approved" .
