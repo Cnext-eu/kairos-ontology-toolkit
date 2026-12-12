@@ -15,8 +15,3 @@
   `semantic-model.role-playing-dimension` now covers a table with a row filter (`TREATAS`)
   and a role filtered together with another (a separate table). The `kairos-design-data-product`
   skill points to the guide. (#1205)
-
-### Known issues
-- **The row-level security check does not read calculation items.** A calculation item that
-  uses `USERELATIONSHIP` on a relationship whose table has a row filter passes
-  `compile --check` and fails when a query runs. Write such items with `TREATAS`.

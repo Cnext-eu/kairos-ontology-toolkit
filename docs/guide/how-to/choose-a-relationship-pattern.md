@@ -26,7 +26,7 @@ for a role or a direction that one measure, or a few, need.
 | **A separate table per role** | Users slice by the role, or filter by two roles at once (departure month *and* reporting period) | A role one measure needs | Works: every role is an active relationship | not available for `dim_date` yet (#1240) | — |
 | **`CROSSFILTER` in a measure** | One measure needs a relationship to filter the other way, or not at all (`NONE`) | The direction is right for every measure: decide it on the model | Works | the measure's DAX | the columns count as relationship endpoints |
 | **Both directions on the model** | A many-to-many bridge, where the far dimension must reach the fact | Any other relationship: it multiplies filter paths and makes routes ambiguous | Check the security coverage | `goldRelationshipCrossFilter` (bridges, DD-238) | `semantic-model.bridge-allocation` |
-| **Calculation group over date roles** | Many measures × several date roles ("by order / ship / reporting date") | One or two measures: write them | Its items must use `TREATAS`, not `USERELATIONSHIP` (see below) | `kairos-ext:CalculationGroup` (DD-262) | `gold.calculation-group-precedence-collision` |
+| **Calculation group over date roles** | Many measures × several date roles ("by order / ship / reporting date") | One or two measures: write them | Its items must use `TREATAS`, not `USERELATIONSHIP` | `kairos-ext:CalculationGroup` (DD-262) | `gold.calculation-group-precedence-collision`; its items are read by `security.userelationship-conflict` |
 
 ## Writing the measure-level patterns
 
@@ -86,11 +86,6 @@ tables it should not.
   dimension, and the toolkit refuses it as a Gold measure.
 - **Making a model relationship bidirectional for one measure.** Every measure and every
   visual then filters both ways. Use `CROSSFILTER` in that measure.
-- **`USERELATIONSHIP` against a table with a row filter.** Power BI refuses the query. Use
-  `TREATAS`, or give the role its own table.
-
-## Known limitation
-
-The row-level security check reads measures, not calculation items. A calculation item that
-uses `USERELATIONSHIP` on a relationship whose table has a row filter passes
-`compile --check`, and fails only when a query runs. Write such items with `TREATAS` as above.
+- **`USERELATIONSHIP` against a table with a row filter,** in a measure or in a calculation
+  item. Power BI refuses the query, and the toolkit refuses both at compile
+  (`security.userelationship-conflict`). Use `TREATAS`, or give the role its own table.
