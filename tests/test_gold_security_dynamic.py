@@ -1004,3 +1004,21 @@ def test_policies_of_several_products_report_their_own_errors(tmp_path: Path):
     assert [item.code for item in loaded.findings_for("a")] == [
         "security.identity-expression-unknown"
     ]
+
+
+
+def test_the_security_check_reads_the_calculation_groups(tmp_path: Path, monkeypatch):
+    """#1205: the RLS conflict reads calculation items too, so the product's calculation
+    groups must reach it."""
+    from kairos_ontology.core.projections.dbt import gold_shape
+
+    seen: list[object] = []
+    real = gold_shape.check_security_coverage
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("calculation_groups"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gold_shape, "check_security_coverage", spy)
+    _emit(tmp_path)
+    assert len(seen) == 1 and isinstance(seen[0], tuple), seen
