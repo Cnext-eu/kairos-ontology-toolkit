@@ -67,13 +67,49 @@ rules:
       Only one role can be active. The others are reported but filter nothing until a
       measure activates them, so "shipments by destination" silently uses the origin
       unless the role was designed. Dates normally stay one table with USERELATIONSHIP;
-      a role a report filters on constantly usually wants its own dimension.
+      a role a report filters on constantly, or filters together with another role,
+      usually wants its own dimension. On a table with a row filter, apply the role with
+      TREATAS over its relationship: Power BI refuses USERELATIONSHIP there. A TREATAS
+      measure counts as using the role. Choosing between the patterns:
+      docs/toolkit/how-to/choose-a-relationship-pattern.md.
     enforcement: advisory
     stage: compile --check
     check: gold.role-playing-dimension
     source: DD-112, #792
     excusable: true
     objects: [relationship]
+
+  - id: semantic-model.virtual-relationship-over-a-modelled-edge
+    statement: >
+      A measure applies a relationship virtually (TREATAS) only over a relationship the
+      model holds; between tables the model does not relate, add the relationship or the
+      dimension instead.
+    rationale: >
+      TREATAS over an inactive role is the row-level-security-safe form of USERELATIONSHIP,
+      and its columns count as the relationship's endpoints. Between unrelated tables it
+      is a filter path the model does not show, repeated in every measure that needs it
+      and slower than a real relationship; the compiler refuses such a measure as
+      measure.ambiguous-home-table. See docs/toolkit/how-to/choose-a-relationship-pattern.md.
+    enforcement: advisory
+    stage: design
+    check: none
+    source: "#1205, #1089, SQLBI"
+    excusable: false
+
+  - id: semantic-model.attributes-are-dimensions-not-lookup-measures
+    statement: >
+      The descriptive attributes of another table that a report shows beside a fact come
+      from a dimension the fact relates to, not from lookup measures.
+    rationale: >
+      Twenty measures of the form CALCULATE(MAX(fact_shipment[carrier_name]), ...) beside a
+      check fact are a shipment dimension written as DAX: no slicer or filter can use them,
+      each report copies them, and they work around semantic-model.fact-to-fact instead of
+      following it. One card showing one attribute of the selected row is fine.
+    enforcement: advisory
+    stage: design
+    check: none
+    source: "Kimball, #1205, #1241"
+    excusable: false
 
   - id: semantic-model.review-deactivated-relationships
     statement: >

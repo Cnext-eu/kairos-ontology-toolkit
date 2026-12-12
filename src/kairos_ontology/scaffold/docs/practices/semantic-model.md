@@ -42,11 +42,31 @@ A dimension does not reference another dimension that the same fact already reac
 
 A fact that references one dimension in several roles decides, per role, between one active relationship plus USERELATIONSHIP measures and a separate copy of the dimension.
 
-- **Why:** Only one role can be active. The others are reported but filter nothing until a measure activates them, so "shipments by destination" silently uses the origin unless the role was designed. Dates normally stay one table with USERELATIONSHIP; a role a report filters on constantly usually wants its own dimension.
+- **Why:** Only one role can be active. The others are reported but filter nothing until a measure activates them, so "shipments by destination" silently uses the origin unless the role was designed. Dates normally stay one table with USERELATIONSHIP; a role a report filters on constantly, or filters together with another role, usually wants its own dimension. On a table with a row filter, apply the role with TREATAS over its relationship: Power BI refuses USERELATIONSHIP there. A TREATAS measure counts as using the role. Choosing between the patterns: docs/toolkit/how-to/choose-a-relationship-pattern.md.
 - **Enforcement:** advisory, at `compile --check`
 - **Check:** `gold.role-playing-dimension`
 - **Source:** DD-112,
 - **Excusable:** yes, on a relationship
+
+### `semantic-model.virtual-relationship-over-a-modelled-edge`
+
+A measure applies a relationship virtually (TREATAS) only over a relationship the model holds; between tables the model does not relate, add the relationship or the dimension instead.
+
+- **Why:** TREATAS over an inactive role is the row-level-security-safe form of USERELATIONSHIP, and its columns count as the relationship's endpoints. Between unrelated tables it is a filter path the model does not show, repeated in every measure that needs it and slower than a real relationship; the compiler refuses such a measure as measure.ambiguous-home-table. See docs/toolkit/how-to/choose-a-relationship-pattern.md.
+- **Enforcement:** advisory (design guidance)
+- **Check:** none
+- **Source:** #1205, #1089, SQLBI
+- **Excusable:** no
+
+### `semantic-model.attributes-are-dimensions-not-lookup-measures`
+
+The descriptive attributes of another table that a report shows beside a fact come from a dimension the fact relates to, not from lookup measures.
+
+- **Why:** Twenty measures of the form CALCULATE(MAX(fact_shipment[carrier_name]), ...) beside a check fact are a shipment dimension written as DAX: no slicer or filter can use them, each report copies them, and they work around semantic-model.fact-to-fact instead of following it. One card showing one attribute of the selected row is fine.
+- **Enforcement:** advisory (design guidance)
+- **Check:** none
+- **Source:** Kimball, #1205, #1241
+- **Excusable:** no
 
 ### `semantic-model.review-deactivated-relationships`
 

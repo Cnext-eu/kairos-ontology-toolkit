@@ -303,6 +303,10 @@ confirm:
   snapshot, a date role per milestone for an accumulating one.
 - **Each role of a role-playing dimension is decided** (`semantic-model.role-playing-dimension`):
   one active relationship plus `USERELATIONSHIP` measures, or a separate copy of the dimension.
+  On a table with a row filter, apply the role with `TREATAS` over its relationship instead.
+  For which pattern fits, and the anti-patterns (`TREATAS` between unrelated tables, lookup
+  measures in place of a dimension, a bidirectional relationship for one measure's sake), see
+  `docs/toolkit/how-to/choose-a-relationship-pattern.md`.
 - **Every deactivated relationship is intended** (`semantic-model.ambiguous-path`). Only one
   filter path between two tables can be active. Keep the right one active with
   `kairos-ext:goldPrimaryRelationship`, add a `USERELATIONSHIP` measure, remove the redundant
