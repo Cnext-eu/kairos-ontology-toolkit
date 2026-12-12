@@ -3684,7 +3684,7 @@ def check_model_asset_placement(misplaced: tuple[str, ...], ontology_uri: str) -
         "gold.model-asset-in-domain-extension",
         (
             f"the domain Gold extension authors semantic-model terms ({', '.join(misplaced)}), "
-            "which are read only from model/products/<product>.ttl, one file per Gold "
+            "which are read only from model/products/<product>.ttl, one file per data "
             "product (DD-266). Copy them into the file of every product that reads this "
             "domain and remove them here: `kairos-ontology migrate-product-files` does both "
             f"(guide: {MIGRATION_GUIDE}). Found in the domain extension"

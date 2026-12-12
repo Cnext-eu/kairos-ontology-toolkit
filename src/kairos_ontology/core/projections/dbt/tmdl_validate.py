@@ -176,24 +176,6 @@ def _invoke_validator(folder: Path, *extra_args: str) -> dict:
     return payload
 
 
-def inspect_tmdl_folder(folder: Path) -> dict:
-    """The TOM SDK's own reading of an on-disk TMDL tree (issue #879).
-
-    The sibling of :func:`validate_tmdl_artifacts` for the *read* path: that one stages
-    generated artifacts and asks whether they are valid, this one points the same engine
-    at an export already on disk and asks what it contains (counts only;
-    ``core.tmdl_tom_reader`` asks for the full ``--inventory``).
-
-    Returns ``{"status": "unavailable", ...}`` when dotnet is absent. Never raises.
-    """
-    if shutil.which("dotnet") is None:
-        return {"status": "unavailable", "message": "dotnet SDK not found on PATH"}
-    try:
-        return _invoke_validator(Path(folder))
-    except Exception as exc:  # noqa: BLE001 - advisory path, never fatal
-        return {"status": "unavailable", "message": f"{type(exc).__name__}: {exc}"}
-
-
 def _run_validator(folder: Path) -> tuple[str, str]:
     """Run the bundled validator against *folder*; return (status, message)."""
     payload = _invoke_validator(folder)

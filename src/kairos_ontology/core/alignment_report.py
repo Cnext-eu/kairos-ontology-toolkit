@@ -1386,15 +1386,6 @@ def render_gap_groups_markdown(report: AlignmentReport, *, limit: int = 60) -> s
     return "\n".join(lines)
 
 
-def iter_gap_columns(report: AlignmentReport) -> Iterable[UnmappedColumn]:
-    """Yield gap columns worst-table-first, for callers driving a review."""
-    ranked = {table: index for index, (table, _) in enumerate(report.gaps_by_table())}
-    return sorted(
-        report.gap_columns,
-        key=lambda c: (ranked.get(f"{c.system}.{c.table}", 1 << 30), c.column),
-    )
-
-
 # ---------------------------------------------------------------------------
 # Evidence as a requirement, not a condition (DD-234)
 # ---------------------------------------------------------------------------

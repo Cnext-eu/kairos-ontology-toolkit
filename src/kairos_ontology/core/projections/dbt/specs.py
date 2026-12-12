@@ -210,20 +210,6 @@ class SourceBindingsFact:
     folded_source_targets: tuple[tuple[SourceRefFact, str], ...]
     warnings: tuple[str, ...]
 
-    def sources_for(self, class_uri: str) -> tuple[SourceRefFact, ...]:
-        """Return the committed source references for one class."""
-        return next(
-            (sources for uri, sources in self.class_to_sources if uri == class_uri),
-            (),
-        )
-
-    def contract_for(self, class_uri: str) -> ContractFact | None:
-        """Return the active transformation contract for one class."""
-        return next(
-            (contract for uri, contract in self.active_contracts if uri == class_uri),
-            None,
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class ClassBindingObservation:

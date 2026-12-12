@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import tomllib
 from dataclasses import asdict, dataclass, field
@@ -204,22 +203,6 @@ def default_annotation_paths(
             path = config.source_path.parent / path
         paths.append(path.resolve())
     return tuple(sorted(paths))
-
-
-def active_projection_allowlist(
-    context: ReferenceModuleContext,
-    domain: str,
-) -> set[str]:
-    """Return the explicit module-profile projection allow-list for a domain."""
-    activation = context.config.activation(domain)
-    if activation is None:
-        return set()
-    return {
-        uri
-        for module_id in activation.module_ids
-        if (module := context.module(module_id)) is not None
-        for uri in module.profile.projection_allowlist
-    }
 
 
 def active_default_annotation_paths(
@@ -857,21 +840,6 @@ def _find_term_module(
     return candidates[0] if len(candidates) == 1 else None
 
 
-def _fallback_document_iri(term_uri: str) -> str:
-    if "#" in term_uri:
-        return term_uri.rsplit("#", 1)[0]
-    if "/" in term_uri:
-        return term_uri.rsplit("/", 1)[0]
-    return term_uri
-
-
-def _is_local_term(term_uri: str, ontology_iri: str | None) -> bool:
-    if not ontology_iri:
-        return False
-    bare = ontology_iri.rstrip("#/")
-    return term_uri.startswith((bare + "#", bare + "/"))
-
-
 def build_managed_import_plan(
     *,
     domain: str,
@@ -1355,8 +1323,3 @@ def build_activation_inventory(
         ],
         "terms": [terms[uri] for uri in sorted(terms)],
     }
-
-
-def dump_activation_inventory(inventory: dict[str, Any]) -> str:
-    """Serialize activation inventory deterministically."""
-    return json.dumps(inventory, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
