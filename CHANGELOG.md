@@ -394,6 +394,160 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.38.0rc1] — 2026-12-12
+
+### Added
+- **A product file can select what its semantic model holds (DD-266 §4).** In
+  `model/products/<product>.ttl`, `kairos-ext:goldSelectTable "fact_invoice"` and
+  `kairos-ext:goldSelectColumn "fact_invoice.amount"` form an allow-list. Without either term
+  a product takes every table and column of its domains, as before. With them it takes only
+  the named tables, `dim_date` when it is named or a date role is authored, and in a table
+  with `goldSelectColumn` values only those columns plus the table's key and the key columns
+  of every relationship the model keeps, which come along hidden. A key to a table left out
+  is not reported as an unresolved relationship. Selection changes the semantic model only:
+  the Gold tables are built for every product, and a workspace Viewer still reads them over
+  the SQL endpoint, so it is discoverability, not security. Two products reading one domain
+  need the domain in `gold.shared_domains`. New refusals: `gold.unknown-selected-table`,
+  `gold.unknown-selected-column`, and `gold.product-domain-unused` for a listed domain that
+  contributes no table (a domain contributing only its calendar counts as used).
+
+### Changed
+- **`harvest-gold` proposes into the product file.** `<product>-proposal.ttl` and the review
+  report now tell you to merge into `model/products/<product>.ttl` (DD-266), and the proposal
+  is no longer grouped by owning domain: a product's measures and hidden columns are authored
+  in its one file, whichever domain owns the table.
+- **The `gold.model-asset-in-domain-extension` refusal names the guide at the path a hub
+  receives it**, `docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md`.
+- **Practice and BPA exceptions are documented in the product file.** The practices catalogue
+  (`docs/toolkit/practices/semantic-model.md`) and `BPA_PROFILE.md` say to record an exception
+  on the product file's `owl:Ontology` resource.
+- **The product DDL names a shared table's role.** A shared fact is commented "Shared fact
+  owned by domain ..."; a shared dimension keeps "Conformed dimension owned by domain ...".
+- **Gold now names its two parts: domain Gold tables and data products.** A domain builds its
+  **Gold tables** (facts, dimensions, bridges, calendar) from
+  `model/extensions/<domain>-gold-ext.ttl`. A **data product** is one Power BI semantic model
+  over them, declared in `kairos.yaml` (`gold.products`) and authored in
+  `model/products/<product>.ttl` and `model/security/<product>.ttl`. Docs, skills, templates
+  and compiler messages say "data product" where they said "Gold product"; the `kairos.yaml`
+  key `gold.products`, the vocabulary terms and the emitted artifacts are unchanged.
+- **New skill `kairos-design-data-product`** designs a data product: scope, the product file,
+  selection, insights and measures, report parameters and calculation groups, the model-shape
+  practices, harvesting Desktop edits, and row-level security. **`kairos-design-gold` now
+  designs a domain's Gold tables only.** `report-design-inspiration.md` and
+  `row-level-security.md` moved to the new skill. `next` routes a security review to it.
+- **Renamed how-tos:** *Design a Gold product* is now
+  [Design a data product](docs/guide/how-to/design-a-data-product.md)
+  (`design-a-data-product.md`), and *Secure a Gold product* is now
+  [Secure a data product](docs/guide/how-to/secure-a-data-product.md)
+  (`secure-a-data-product.md`). `update` removes the old managed copies from a hub, and the
+  moved skill files from `.claude/skills/kairos-design-gold/`; a file at those paths without
+  the managed marker is kept.
+
+### Changed (BREAKING)
+- **A Gold product's semantic model is authored in `model/products/<product>.ttl`, not in the
+  domain Gold extension (DD-266).** Measures, calendar date roles (`rolePlayingDate`),
+  `goldHideColumn`, `goldPrimaryRelationship`, `goldExcludeRelationship`,
+  `goldRelationshipCrossFilter`, `perspective`, parameters, calculation groups,
+  `bpaIgnoreRule` and `practiceException` now live in one file per product. A domain standing
+  alone as its own product uses `model/products/<domain>.ttl`. The domain extension keeps the
+  data: tables, schema, profile, `goldExcludeColumn` and the calendar profile itself. A domain
+  extension that still carries one of the moved terms fails `compile` and `emit-gold` with
+  `gold.model-asset-in-domain-extension`; there is no transition mode.
+
+  To migrate, create `model/products/<product>.ttl` for every product, with an
+  `owl:Ontology` resource of its own. Copy the moved terms of every domain the product reads
+  into it verbatim, product-level values onto that resource, `perspective` on the class and
+  `rolePlayingDate` on the domain's calendar profile, and delete them from the domain
+  extensions. A shared domain's terms are copied into each product that reads it. A term
+  that a product report listed under `references_outside_product` goes only into the files
+  of the products that hold its table. Emit every product before and after: the
+  `.SemanticModel` folders must be identical.
+
+  What changes for authors:
+  - A measure may read the tables of every domain its product holds; one domain's compile
+    refused that before.
+  - Model assets are checked by the product stage (`compile --all --check`, `emit-gold`), not
+    by a single-domain `compile <domain> --check`. A product with a product file fails
+    `compile` when it does not shape, instead of being noted as a warning.
+  - Nothing is deferred or skipped any more: a reference to a table the product does not
+    hold fails with the term's code.
+  - New refusals: `gold.unknown-product-file` (a product file that names no product of the
+    hub), `gold.data-term-in-product-file`, `gold.security-in-product-file`,
+    `gold.product-file-ontology-missing`, `gold.product-file-unparseable`,
+    `gold.product-calendar-unknown` (a date role on a calendar no domain of the product
+    declares) and `gold.perspective-unknown-table`.
+
+### Removed (BREAKING)
+- **Nothing is deferred or skipped in a Gold product any more (DD-266 §6).** Model assets are
+  authored per product, so each one names only tables its product holds, and a value naming
+  any other table fails when the product is shaped. A `goldPrimaryRelationship`,
+  `goldExcludeRelationship`, `goldRelationshipCrossFilter`, date role, parameter item or
+  `bpaIgnoreRule` that used to be deferred to another domain, or skipped in a product that did
+  not hold its table, now fails with that term's existing refusal code. Removed with it: the
+  `deferred_references` and `references_outside_product` keys of `*-gold-product.json`, the
+  `deferred_references` key of `compile --json`, the deferred-reference notes `compile`
+  printed, and the hub-wide `compile --all --check` pass that failed a shared domain's value
+  no product applied (#1168, #1193). The deferral of a bridge's endpoint to another domain
+  (#763) stays.
+
+### Fixed
+- **OpenTelemetry export is no longer switched off silently by OpenTelemetry 1.46.**
+  OpenTelemetry 1.46 moved `LoggingHandler` out of the module the toolkit imports it from. A
+  fresh install of the `otel` extra resolved 1.46, the import failed, and export turned
+  itself off with no message. The `otel` extra is now held below 1.46 until the toolkit
+  moves to the new import paths.
+- **OpenTelemetry export works on OpenTelemetry 1.46 and later.** 1.46 moved `LoggingHandler`
+  into the `opentelemetry-instrumentation-logging` package and made the logs SDK and the OTLP
+  log exporters public under new module names. The toolkit now imports each name from its
+  new location first and falls back to the old one, so installs from before 1.46 keep
+  working. The `otel` extra now requires OpenTelemetry `>=1.46.1` together with
+  `opentelemetry-instrumentation-logging`, which lifts the temporary `<1.46` cap.
+- **An incomplete OpenTelemetry install is reported, not silently ignored.** When
+  `OTEL_EXPORTER_OTLP_ENDPOINT` is set and the installed OpenTelemetry packages do not
+  provide what export needs, the run now logs one warning that names the missing import.
+  Before, export turned itself off without a word. An absent `otel` extra still stays silent.
+
+### Security
+- **Dependency minimums raised past 63 published advisories.** `pypdf` (a core dependency,
+  used to read business-discovery PDFs) now requires `>=6.21.4,<7`, which clears 18
+  advisories. The `documents` extra now requires `pillow>=13.0.0`: python-pptx pulls pillow
+  in with no useful minimum, and earlier versions carry 42 advisories. The `otel` extra now
+  requires OpenTelemetry `>=1.45.2`, which clears two `opentelemetry-api` CVEs. The lock also
+  moves certifi to 2026.11.20. Run `kairos-ontology update --upgrade` in a hub to pick up the
+  new minimums.
+
+### Performance
+- **Ontology closures are built faster.** Each domain's merged import closure is now held in
+  rdflib's lightweight `SimpleMemory` store instead of the default context-aware one. The
+  closure graph is only filled by copying triples and then read, so the per-triple context
+  bookkeeping was pure overhead. On a 17-domain hub, `compile --all` copies about 1.1M
+  triples into closures, and the time spent building them dropped by about a quarter. Output
+  is unchanged. Per-file parse graphs keep the default store, which JSON-LD imports require.
+- **`compile --all` scans each dbt model's SQL once instead of once per consumer.** Scope
+  resolution, the dependency walk, bound columns, bound relations and the plan-time closure
+  each re-scanned the same contracted SQL for `ref()` and `source()` calls and comments, in
+  every domain. The scanners now remember each SQL text they have seen. The text is the
+  cache key, so an edited file is always scanned afresh. Output is unchanged.
+- **The compiler parses YAML with libyaml's C loader again.** The speed-up from #968 was
+  silently undone in 5.24.0, when an automated security fix replaced the C safe loader with
+  the pure-Python `yaml.safe_load`. Since then every `compile` and `compile --all` has parsed
+  bindings, contracts, ledgers and dbt properties files several times more slowly. The C safe
+  loader is back, the dbt properties scan now uses it too, and a test fails if the loader is
+  swapped out again. Output is unchanged, and both loaders are safe loaders.
+
+### Documentation
+- **New how-to: [Migrate semantic-model assets to products](docs/guide/how-to/migrate-semantic-model-assets-to-products.md).**
+  What moves out of `<domain>-gold-ext.ttl` and what stays, the copy recipe (a shared domain's
+  terms into every product that reads it; a reference a product skipped only into the products
+  that hold its table), the before/after comparison of each `.SemanticModel` folder, what each
+  refusal means, and how to narrow a product afterwards. Every hub with Gold measures follows
+  it once when upgrading to this release.
+- **New template `model/products/product.ttl.template`** in the scaffold, with every
+  semantic-model term. `gold-ext.ttl.template` now carries the domain's Gold data only.
+- The Gold how-to, the user guide, the row-level security how-to, `kairos.yaml.template`, the
+  hub `AGENTS.md` and the `kairos-design-gold` and `kairos-help` skills describe the product
+  file, selection, and that a single-domain compile no longer checks a product's model.
+
 ## [5.37.1] — 2026-12-08
 
 ### Fixed
