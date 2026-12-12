@@ -23,6 +23,10 @@ from ..uri_utils import camel_to_snake
 from .gold_security.security_coverage import check_security_coverage, coverage_paths
 from .gold_security.security_shape import shape_security
 from .gold_specs import (
+    DATE_KEY_DERIVATION,
+    DATE_KEY_RULE,
+    date_key_name,
+    date_key_source,
     DimensionalGoldSpec,
     GoldCalculationGroupSpec,
     GoldCalculationItemSpec,
@@ -286,26 +290,6 @@ def _excluded_column_names(policy, table_name: str) -> frozenset[str]:
     )
 
 
-#: Provenance of the date key a business timestamp gets (DD-268): the derivation names the
-#: timestamp, never a `property:` tag. A copied `property:` tag would make a measure on the
-#: timestamp's property resolve to two columns (`_column_by_property`).
-DATE_KEY_RULE = "rule:DD-268"
-_DATE_KEY_DERIVATION = "derived:date-of:"
-
-
-def date_key_name(column_name: str) -> str:
-    """Return the name of the date key beside the timestamp *column_name* (DD-268)."""
-    return f"{column_name}_date"
-
-
-def date_key_source(column: GoldColumnSpec) -> str:
-    """Return the timestamp *column* is the date key of, or ``""`` (DD-268)."""
-    for item in column.provenance:
-        if item.startswith(_DATE_KEY_DERIVATION):
-            return item[len(_DATE_KEY_DERIVATION) :]
-    return ""
-
-
 def _date_key(column, resource_uri: str, taken: frozenset[str]) -> GoldColumnSpec:
     """Return the hidden date key beside the business timestamp *column* (DD-268).
 
@@ -333,7 +317,7 @@ def _date_key(column, resource_uri: str, taken: frozenset[str]) -> GoldColumnSpe
         nullable=column.nullable,
         role=column.role,
         comment=f"Day of {column.name}, as stored; relates the row to the calendar.",
-        provenance=(f"{_DATE_KEY_DERIVATION}{column.name}", DATE_KEY_RULE),
+        provenance=(f"{DATE_KEY_DERIVATION}{column.name}", DATE_KEY_RULE),
         hidden=True,
         expression=f"cast({column.name} as date)",
     )

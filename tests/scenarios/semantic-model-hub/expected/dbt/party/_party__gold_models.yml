@@ -67,7 +67,8 @@ models:
   - name: signed_up_on
     description: Calendar date the customer signed up on.
     data_type: DATE
-    tests: []
+    tests:
+    - kairos_date_in_engine_range
   - name: country_country_sk
     description: Surrogate reference to Country
     data_type: VARCHAR(8000)

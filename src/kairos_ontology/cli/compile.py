@@ -457,6 +457,40 @@ def _emit_product_security(hub: Path, shaped: dict[str, Any]) -> None:
     emit_artifact_batch([EmitPart(rendered, _SECURITY_MANIFEST_NAME)], target)
 
 
+#: The manifest of the product step's role-date tests (DD-268 §3), in their own folder.
+_DATE_CHECKS_MANIFEST_NAME = ".kairos-compile-manifest.gold-date-checks.json"
+
+
+def _emit_product_date_checks(hub: Path, shaped: dict[str, Any]) -> None:
+    """Write each product's role-date tests under ``tests/gold/products/<product>/``.
+
+    Same keep/remove rules as `_emit_product_security`: a product shaped in this run is
+    rendered afresh, a product this run did not shape keeps its previous files, and a
+    product that shaped without an approved calendar loses them.
+    """
+    from ..core.compiler.emit import EmitPart, emit_artifact_batch
+    from ..core.projections.dbt.gold_date_checks import (
+        DATE_CHECKS_DIR,
+        date_check_tests,
+        product_of,
+    )
+
+    target = (publish_root(hub) / _DBT_EMIT_SUBPATH).resolve(strict=False)
+    rendered: dict[str, str] = {}
+    folder = target / DATE_CHECKS_DIR
+    if folder.is_dir():
+        for path in sorted(folder.rglob("*.sql")):
+            relative = path.relative_to(target).as_posix()
+            product = product_of(relative)
+            if product is not None and product not in shaped:
+                rendered[relative] = path.read_text(encoding="utf-8")
+    for name, logical in sorted(shaped.items()):
+        rendered.update(date_check_tests(name, getattr(logical, "calendar", None)))
+    if not rendered and not (target / _DATE_CHECKS_MANIFEST_NAME).is_file():
+        return  # a hub without calendar roles gets no manifest for them
+    emit_artifact_batch([EmitPart(rendered, _DATE_CHECKS_MANIFEST_NAME)], target)
+
+
 def _log_gold_product_check(entry: tuple[str, list, str]) -> None:
     """Log one product's shape findings, or the note saying why it was not checked."""
     name, diagnostics, note = entry
@@ -1418,6 +1452,8 @@ def compile_cmd(
         if emit_mode:
             with spans.task_span("stage", "gold-security"):
                 _emit_product_security(hub, shaped_products)
+            with spans.task_span("stage", "gold-date-checks"):
+                _emit_product_date_checks(hub, shaped_products)
         # #1168: the one product-level finding that fails the run -- an exclusion that
         # applies in no product is the fail-closed check no single product can make.
         product_errors = any(
