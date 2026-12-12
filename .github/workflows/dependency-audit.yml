@@ -9,6 +9,7 @@ on:
     # Weekly audit (Mondays 06:42 UTC) so newly disclosed CVEs are caught even
     # without a code change.
     - cron: "42 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,39 +18,91 @@ jobs:
   pip-audit:
     name: pip-audit (uv.lock)
     runs-on: ubuntu-latest
+    outputs:
+      outcome: ${{ steps.audit.outcome }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # The pull-request base is needed to tell whether the PR changes dependencies.
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.0.1
         with:
           version: "0.12.5"
 
-      - name: Export locked dependencies
-        # Audit the fully resolved lockfile (all groups + optional extras) rather
-        # than the loose floors in pyproject.toml, so the exact pinned versions
-        # are checked.
-        # kairos-ontology-referencemodels is a GitHub-Release wheel, not on PyPI,
-        # so pip-audit cannot look it up. Exclude it from the audit requirements.
-        run: >
-          uv export --no-emit-project --all-groups --all-extras
-          --format requirements-txt
-          | grep -v 'kairos-ontology-referencemodels'
-          > requirements-audit.txt
+      - name: Does this pull request change dependencies?
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet "${{ github.event.pull_request.base.sha }}" HEAD -- uv.lock pyproject.toml; then
+            echo "dependencies=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "dependencies=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::This pull request changes uv.lock or pyproject.toml, so the audit blocks it."
+          fi
 
       - name: Run pip-audit
-        # PYSEC-2026-1845 is a dev/test-only pytest advisory whose fix (9.0.3)
-        # requires a major-version bump that conflicts with the `<9` pin; it is
-        # not shipped to users. Tracked for removal when the pin is widened.
-        #
-        # Non-blocking on pull_request: a newly disclosed CVE can fail this
-        # check with zero code change in the PR's own diff, which isn't a
-        # reason to block that PR's merge. It still runs and reports on every
-        # PR for visibility; push-to-main and the weekly schedule stay
-        # blocking, so a real vulnerability is still enforced before release.
-        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        id: audit
+        # Blocking on push to main, on the schedule, and on any pull request that changes
+        # uv.lock or pyproject.toml: that PR is where a vulnerable version gets in, and
+        # where it is cheapest to fix. Advisory on every other pull request: a newly
+        # disclosed CVE can fail this check with zero dependency change in the PR, which is
+        # not a reason to block its merge. The tracking issue (job below) makes that case
+        # visible instead.
+        continue-on-error: ${{ github.event_name == 'pull_request' && steps.changes.outputs.dependencies != 'true' }}
         run: >
-          uvx pip-audit --requirement requirements-audit.txt --strict
-          --ignore-vuln PYSEC-2026-1845
+          python3 scripts/dependency_audit.py audit
+          --report "$RUNNER_TEMP/dependency-audit.md"
+          --workdir "$RUNNER_TEMP"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+      - name: Report
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/dependency-audit.md" ]; then
+            cat "$RUNNER_TEMP/dependency-audit.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keep the report for the tracking issue
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-report
+          path: ${{ runner.temp }}/dependency-audit.md
+          if-no-files-found: ignore
+
+  tracking-issue:
+    # A red scheduled run notifies nobody, and this audit failed on main for seven weeks
+    # (2026-10-26 to 2026-12-12) unnoticed. On main and the schedule, keep one labelled
+    # issue in step with the result: opened on the first failure, refreshed on later
+    # ones, closed by the first passing run.
+    name: Tracking issue
+    needs: pip-audit
+    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch the report
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: dependency-audit-report
+          path: ${{ runner.temp }}
+
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python3 scripts/dependency_audit.py issue
+          --outcome "${{ needs.pip-audit.outputs.outcome || needs.pip-audit.result }}"
+          --report "$RUNNER_TEMP/dependency-audit.md"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

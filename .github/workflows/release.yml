@@ -128,6 +128,22 @@ jobs:
         with:
           version: "0.12.5"
 
+      - name: Dependency audit
+        # A stable release must not ship while the locked dependencies have published
+        # vulnerabilities: 5.35 to 5.37 did, because the audit ran on main but nothing
+        # consulted it here. Pre-releases (rc/beta/alpha) are test builds: they report
+        # and continue. Same script as dependency-audit.yml.
+        continue-on-error: >-
+          ${{ contains(needs.resolve.outputs.tag, 'rc')
+          || contains(needs.resolve.outputs.tag, 'beta')
+          || contains(needs.resolve.outputs.tag, 'alpha') }}
+        run: |
+          status=0
+          python3 scripts/dependency_audit.py audit \
+            --report "$RUNNER_TEMP/dependency-audit.md" --workdir "$RUNNER_TEMP" || status=$?
+          cat "$RUNNER_TEMP/dependency-audit.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
       - name: Build package
         run: uv build
 
