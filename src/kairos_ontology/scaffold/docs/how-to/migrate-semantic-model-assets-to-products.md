@@ -108,9 +108,17 @@ when that product's report from step 1 shows the product never applied it, and l
 one. A product with no report gets every value and is named in the output; step 5 then
 reports any value that does not apply.
 
-It writes with rdflib, so a rewritten domain extension keeps its triples but not its comments
-or layout, and the product files carry no comments. Restore any comment you want to keep
-from `git diff`. It never overwrites an existing product file.
+Comments move with the value they are written above. A value leaves its domain extension
+together with its comments and lands with them in every product file that gets it; the rest
+of the extension keeps its text, so `git diff` of an extension shows only deleted lines. Each
+product file has a `# From model/extensions/<domain>-gold-ext.ttl` section per domain. Every
+file is parsed again and must hold exactly the planned triples.
+
+The output names two exceptions. A file the command cannot write from its text (a statement
+whose subject is a blank node, a `@base` directive) is written by rdflib, without comments;
+so is a product file that reads such an extension. And a comment above a value that no
+product gets is listed, because no written file keeps it. Restore either from `git diff` if
+you want it. The command never overwrites an existing product file.
 
 To do it by hand instead: a product is each entry under `gold.products` in `kairos.yaml`, and each domain that stands
 alone as its own product. For each one, create `model/products/<product>.ttl`

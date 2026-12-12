@@ -206,6 +206,16 @@
       "reason": "extension"
     },
     {
+      "module": "core/projections/dbt/product_migration.py",
+      "function": "_parses_to",
+      "reason": "extension"
+    },
+    {
+      "module": "core/projections/dbt/product_migration.py",
+      "function": "_read_values",
+      "reason": "extension"
+    },
+    {
       "module": "core/projections/ddd_context_projector.py",
       "function": "_union_graph",
       "reason": "extension"

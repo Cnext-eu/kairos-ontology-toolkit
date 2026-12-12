@@ -177,3 +177,99 @@ def test_files_are_written_with_lf(hub: Path):
     assert _run(hub, "migrate-product-files", "--write").exit_code == 0
     for path in [*(hub / "model/products").glob("*.ttl"), *(hub / "model/extensions").glob("*")]:
         assert b"\r\n" not in path.read_bytes(), path.name
+
+
+# --- comments travel with their values (the files are written from the authored text) ---
+
+SHIP_TO_NOTE = "# A reference to billing's table: applied in `invoicing`, skipped in `customers`"
+PARTY_NOTE = (
+    "# The shared domain: read by products `invoicing` and `customers` (gold.shared_domains)."
+)
+
+
+def _comments(path: Path) -> list[str]:
+    from kairos_ontology.core.turtle_layout import comment_lines
+
+    return comment_lines(path.read_text(encoding="utf-8"))
+
+
+def test_a_comment_moves_with_its_value_into_the_products_that_get_it(hub: Path):
+    result = _run(hub, "migrate-product-files", "--write")
+    assert result.exit_code == 0, result.output
+    assert "Comments: kept" in result.output
+    assert SHIP_TO_NOTE in _comments(hub / "model/products/invoicing.ttl")
+    assert SHIP_TO_NOTE not in _comments(hub / "model/products/customers.ttl")
+    assert SHIP_TO_NOTE not in _comments(hub / "model/extensions/party-gold-ext.ttl")
+    # A comment above a statement that stays, stays.
+    assert PARTY_NOTE in _comments(hub / "model/extensions/party-gold-ext.ttl")
+
+
+def test_every_comment_lands_in_a_written_file(hub: Path):
+    originals = {
+        line
+        for name in ("billing", "party")
+        for line in _comments(hub / "model" / "extensions" / f"{name}-gold-ext.ttl")
+    }
+    plan = plan_product_migration(hub)
+    assert plan.dropped_comments == []
+    assert plan.layout_lost == []
+    write_product_migration(plan)
+    written = {
+        line
+        for path in [*(hub / "model/products").glob("*.ttl"), *(hub / "model/extensions").glob("*")]
+        for line in _comments(path)
+    }
+    assert originals <= written
+
+
+def test_the_rest_of_an_extension_keeps_its_text(hub: Path):
+    """A migrated extension is its original with lines cut out, and nothing rewritten."""
+    import difflib
+
+    before = (hub / "model/extensions/party-gold-ext.ttl").read_text(encoding="utf-8")
+    assert _run(hub, "migrate-product-files", "--write").exit_code == 0
+    after = (hub / "model/extensions/party-gold-ext.ttl").read_text(encoding="utf-8")
+    matcher = difflib.SequenceMatcher(a=before.splitlines(), b=after.splitlines(), autojunk=False)
+    for tag, a1, a2, b1, b2 in matcher.get_opcodes():
+        if tag in ("equal", "delete"):
+            continue
+        # Only a statement's new last line, whose ';' became '.'.
+        assert tag == "replace" and b2 - b1 == 1, (tag, before.splitlines()[a1:a2])
+        assert after.splitlines()[b1].rstrip().endswith(".")
+        assert after.splitlines()[b1].rstrip()[:-1].rstrip() in before
+
+
+def test_a_comment_above_a_value_no_product_gets_is_reported(hub: Path):
+    report = publish_root(hub) / "powerbi" / "invoicing" / "invoicing-gold-product.json"
+    content = json.loads(report.read_text(encoding="utf-8"))
+    customers = publish_root(hub) / "powerbi" / "customers" / "customers-gold-product.json"
+    content["references_outside_product"] = json.loads(customers.read_text(encoding="utf-8"))[
+        "references_outside_product"
+    ]
+    report.write_text(json.dumps(content), encoding="utf-8")
+
+    result = _run(hub, "migrate-product-files")
+    assert result.exit_code == 0, result.output
+    assert "Comments no written file keeps (2)" in result.output
+    assert "A reference to billing's table" in result.output
+
+
+def test_an_extension_the_layout_reader_cannot_keep_is_written_by_rdflib(hub: Path):
+    party = hub / "model/extensions/party-gold-ext.ttl"
+    party.write_text(
+        party.read_text(encoding="utf-8") + '\n[] kairos-ext:goldSchema "anonymous" .\n',
+        encoding="utf-8",
+    )
+    result = _run(hub, "migrate-product-files", "--write")
+    assert result.exit_code == 0, result.output
+    assert "Written by rdflib, without comments:" in result.output
+    assert "model/extensions/party-gold-ext.ttl" in result.output
+    # Both products read party, so both are written by rdflib too; billing keeps its text.
+    assert "model/products/customers.ttl" in result.output
+    assert PARTY_NOTE not in _comments(party)
+    assert "Comments no written file keeps" in result.output
+    assert _comments(hub / "model/extensions/billing-gold-ext.ttl") == [
+        line
+        for line in _comments(FIXTURE / "billing-gold-ext.ttl")
+        if "Names party's table" not in line
+    ]
