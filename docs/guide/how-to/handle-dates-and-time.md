@@ -107,6 +107,23 @@ Year, Week, Date). Direct Lake creates no automatic date hierarchy, so these are
 drill paths a report gets. A known-dates test on `dim_date` checks these columns in your
 dbt build on dates that are easy to get wrong, such as a leap day and ISO week 53.
 
+### Today: the as-of date
+
+`day_offset` is the number of days from the build's as-of date: 0 is today, -1 yesterday,
+1 tomorrow. The as-of date is the day the dbt run started, in the calendar's time zone, the
+same for every model in the run. Filter on `day_offset` for "last 7 days" or "overdue", and
+compute ageing in Gold or in a measure from it.
+
+Never read the clock in an authored model: `getdate()`, `current_date` and the older
+`kairos_current_date()` give the warehouse's zone, at the moment each model runs, so a build
+that crosses midnight disagrees with itself, and a value that changes every day without a
+source change ends up in Silver. `validate-dbt-contracts` warns on each one
+(`dbt-contract.clock-read`). Where a model truly needs the date, use
+`{{ kairos_as_of_date('<calendar time zone>') }}`.
+
+The calendar's time zone must be an IANA name such as `Europe/Brussels`; anything else fails
+the compile (`calendar.invalid-time-zone`).
+
 ## 6. Time Intelligence and your own calculation groups
 
 The generated Time Intelligence group is applied first: it takes the precedence one above
@@ -138,3 +155,7 @@ reported (`calendar.fiscal-year-not-applied`), and fiscal periods are yours to a
   combination, such as a date basis with `PY`, against a known figure.
 - **A placeholder date before 1899-12-30 now fails the build.** It already broke every
   query on its column; map it to null in the binding.
+- **`dim_date` changes every day.** `day_offset` is relative to the build, so the calendar
+  is rebuilt with each run; a report shows the figures as of the last build.
+- **Clock reads in authored models are reported.** Move ageing to Gold or a measure, or use
+  `kairos_as_of_date()`.

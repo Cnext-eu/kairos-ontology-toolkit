@@ -117,6 +117,12 @@ models:
       Pairs with week_number.'
     tests:
     - not_null
+  - name: day_offset
+    description: 'Whole days from the build''s as-of date: 0 on that day, -1 the day
+      before. Filter relative dates on it rather than on TODAY(), which is UTC in
+      the service.'
+    tests:
+    - not_null
   - name: fiscal_year_start_month
     description: Declared fiscal year start month, from the calendar profile.
     tests:

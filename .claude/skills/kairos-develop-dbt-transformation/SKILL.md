@@ -49,6 +49,13 @@ Use these conventions for hand-authored contracted transforms:
   Prefer the toolkit macros `kairos_clean_sentinel`, `kairos_normalize_key`,
   `kairos_survivor`, and `kairos_source_system_label` for portable cleanup,
   key normalization, deterministic survivor ranking, and source labels.
+- Never read the clock (`getdate()`, `current_date`, `kairos_current_date()`):
+  ageing such as "days overdue" changes daily without a source change, so it
+  belongs in Gold from `dim_date.day_offset`, not in a model that feeds Silver.
+  Where a model needs today, use `kairos_as_of_date('<calendar time zone>')`.
+  `validate-dbt-contracts` warns `dbt-contract.clock-read`. For date arithmetic
+  use dbt's `dbt.datediff`/`dbt.dateadd`/`dbt.date_trunc`, which are portable
+  between Fabric and Databricks (`docs/toolkit/how-to/handle-dates-and-time.md`).
 
 `stg_*` is internal to a hand-authored contracted transform and does not
 contradict the generated-Silver "no staging layer" rule. The EntityBinding

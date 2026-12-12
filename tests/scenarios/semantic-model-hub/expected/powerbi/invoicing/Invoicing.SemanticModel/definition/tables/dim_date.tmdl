@@ -105,6 +105,13 @@ table dim_date
 		sourceColumn: iso_year
 		summarizeBy: none
 
+	/// Whole days from the build's as-of date: 0 on that day, -1 the day before. Filter relative dates on it rather than on TODAY(), which is UTC in the service.
+	column day_offset
+		dataType: Int64
+		lineageTag: 88c3931c-8ec8-7ecd-7b67-1d7fcf9cbe9d
+		sourceColumn: day_offset
+		summarizeBy: none
+
 	/// Declared fiscal year start month, from the calendar profile.
 	column fiscal_year_start_month
 		dataType: Int64

@@ -361,6 +361,10 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
                 else "    year(dateadd(day, 3 - (((datediff(day, cast('19000101' as date), "
                 "date_day) % 7) + 7) % 7), date_day)) as iso_year,"
             ),
+            # DD-268 §4: days from the build's as-of date, in the calendar's zone. The SQL
+            # is the same every build; the value is rendered when dbt runs.
+            "    {{ dbt.datediff(kairos_as_of_date("
+            f"{_quoted(calendar.time_zone)}), 'date_day', 'day') }}}} as day_offset,",
             f"    {calendar.fiscal_year_start_month} as fiscal_year_start_month,",
             f"    {_quoted(calendar.week_pattern)} as week_pattern,",
             f"    {_quoted(calendar.locale)} as calendar_locale,",
@@ -678,6 +682,7 @@ def _ddl(
                 "    week_number INT NOT NULL,",
                 "    week_start_date DATE NOT NULL,",
                 "    iso_year INT NOT NULL,",
+                "    day_offset INT NOT NULL,",
                 "    fiscal_year_start_month INT NOT NULL,",
                 f"    week_pattern {text_type} NOT NULL,",
                 f"    calendar_locale {text_type} NOT NULL,",

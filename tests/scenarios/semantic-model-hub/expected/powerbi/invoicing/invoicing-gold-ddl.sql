@@ -87,6 +87,7 @@ CREATE TABLE gold_shared.dim_date (
     week_number INT NOT NULL,
     week_start_date DATE NOT NULL,
     iso_year INT NOT NULL,
+    day_offset INT NOT NULL,
     fiscal_year_start_month INT NOT NULL,
     week_pattern VARCHAR(128) NOT NULL,
     calendar_locale VARCHAR(128) NOT NULL,

@@ -3217,6 +3217,18 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             rule_id="DD-113-calendar",
             resource_uri=fact.resource_uri,
         )
+    time_zone = _text(fact.time_zone, "calendar time zone", "DD-113-calendar")
+    if not _is_time_zone(time_zone.value):
+        raise PolicyNormalizationError(
+            "calendar.invalid-time-zone",
+            (
+                f"calendarTimeZone {time_zone.value!r} is not an IANA time zone name, such as "
+                "'UTC' or 'Europe/Brussels'; the as-of date of every build is taken in it "
+                "(DD-268)"
+            ),
+            rule_id="DD-268-as-of-date",
+            resource_uri=fact.resource_uri,
+        )
     return CalendarProfileSpec(
         resource_uri=fact.resource_uri,
         start_date=start,
@@ -3233,11 +3245,7 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             "calendar holiday source",
             "DD-113-calendar",
         ),
-        time_zone=_text(
-            fact.time_zone,
-            "calendar time zone",
-            "DD-113-calendar",
-        ),
+        time_zone=time_zone,
         period_closure=_text(
             fact.period_closure,
             "period-closure policy",
@@ -3252,6 +3260,23 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         ),
         approval_status=approval_status,
     )
+
+
+def _is_time_zone(name: str) -> bool:
+    """Whether *name* is an IANA time zone, as dbt's `pytz` will read it (DD-268).
+
+    Checked here so a misspelt zone fails the compile, not every dbt build: the as-of date
+    macro converts the run's start time to this zone in Jinja.
+    """
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    if not name or name != name.strip():
+        return False
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+    return True
 
 
 def _one_linked(
