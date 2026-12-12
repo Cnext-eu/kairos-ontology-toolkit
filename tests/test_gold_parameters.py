@@ -543,3 +543,22 @@ class TestRenderAssertion:
         with pytest.raises(GoldContractError) as excinfo:
             assert_gold_semantics(artifacts)
         assert excinfo.value.code == "gold.calculated-table-exception-missing"
+
+
+def test_the_shape_check_reads_the_calculation_groups(tmp_path: Path, monkeypatch):
+    """#1205: an inactive role a calculation item applies is a designed role, so the
+    model-shape check must be handed the product's calculation groups."""
+    from kairos_ontology.core.projections.dbt import gold_shape
+
+    seen: list[tuple] = []
+    real = gold_shape.check_model_shape
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("calculation_groups"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gold_shape, "check_model_shape", spy)
+    plan = _plan(tmp_path, links=_ALL_LINKS, body=_ALL_BODY)
+    generate_gold_from_compile_plans([plan], GoldProductConfig(name="party", domains=("party",)))
+    assert seen, "the product was shaped without its model-shape check"
+    assert [group.group_id for group in seen[-1]] == ["scale"]

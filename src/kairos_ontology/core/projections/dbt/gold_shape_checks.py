@@ -24,7 +24,13 @@ from collections import deque
 
 from .bpa_profile import BpaIgnore
 from .gold_bpa_checks import GoldAdvisory, _scannable
-from .gold_specs import GoldContractError, GoldMeasureSpec, GoldRelationshipSpec, GoldTableSpec
+from .gold_specs import (
+    GoldCalculationGroupSpec,
+    GoldContractError,
+    GoldMeasureSpec,
+    GoldRelationshipSpec,
+    GoldTableSpec,
+)
 from .policy_specs import BridgeCardinality, FactType, GoldTableRole
 
 _RULE = "DD-240-practices"
@@ -72,6 +78,68 @@ _USERELATIONSHIP = re.compile(
     r"USERELATIONSHIP\s*\(\s*" + _REF.format("a") + r"\s*,\s*" + _REF.format("b") + r"\s*\)",
     re.IGNORECASE,
 )
+#: ``CROSSFILTER(a[x], b[y], <direction>)``: like USERELATIONSHIP, it names a relationship
+#: the model must hold, and only changes how that relationship filters (#1205).
+_CROSSFILTER = re.compile(
+    r"CROSSFILTER\s*\(\s*" + _REF.format("a") + r"\s*,\s*" + _REF.format("b") + r"\s*,",
+    re.IGNORECASE,
+)
+#: ``TREATAS(VALUES(a[x]), b[y])`` (or ``DISTINCT``): a virtual relationship. It names a
+#: relationship endpoint only when ``a[x] -> b[y]`` is a relationship of the model -- the
+#: RLS-safe way to apply an inactive role (#1205). Any other pair is a filter path the
+#: model does not have, and its columns stay values the measure reads.
+_TREATAS = re.compile(
+    r"TREATAS\s*\(\s*(?:VALUES|DISTINCT)\s*\(\s*"
+    + _REF.format("a")
+    + r"\s*\)\s*,\s*"
+    + _REF.format("b")
+    + r"\s*\)",
+    re.IGNORECASE,
+)
+
+
+def _pair(match: re.Match[str]) -> frozenset[tuple[str, str]]:
+    ends = []
+    for side in ("a", "b"):
+        table = match.group(f"{side}t") or match.group(f"{side}u") or ""
+        ends.append((table.replace("''", "'").casefold(), match.group(f"{side}c").casefold()))
+    return frozenset(ends)
+
+
+def modelled_edges(
+    relationships: tuple[GoldRelationshipSpec, ...],
+) -> set[frozenset[tuple[str, str]]]:
+    """Every relationship of the model as ``{(table, column), (table, column)}``."""
+    return {
+        frozenset(
+            {
+                (item.source_table.casefold(), item.source_column.casefold()),
+                (item.target_table.casefold(), item.target_column.casefold()),
+            }
+        )
+        for item in relationships
+    }
+
+
+def relationship_references(
+    scannable: str, modelled: set[frozenset[tuple[str, str]]]
+) -> list[tuple[re.Match[str], frozenset[tuple[str, str]]]]:
+    """The calls in *scannable* that name a relationship rather than read a value.
+
+    USERELATIONSHIP and CROSSFILTER always do: Power BI refuses either over a pair the
+    model does not relate. TREATAS does only over a pair that *modelled* holds.
+    """
+    found = [
+        (match, _pair(match))
+        for pattern in (_USERELATIONSHIP, _CROSSFILTER)
+        for match in pattern.finditer(scannable)
+    ]
+    found.extend(
+        (match, pair)
+        for match in _TREATAS.finditer(scannable)
+        if (pair := _pair(match)) in modelled
+    )
+    return found
 _SUM = re.compile(r"\bSUMX?\s*\(", re.IGNORECASE)
 #: What makes a snapshot measure semi-additive over time: it takes one date's value.
 _SEMI_ADDITIVE = re.compile(
@@ -170,20 +238,67 @@ def second_route(
     return None
 
 
-def activated_edges(measures: tuple[GoldMeasureSpec, ...]) -> set[frozenset[tuple[str, str]]]:
-    """Every ``{(table, column), (table, column)}`` a measure names in USERELATIONSHIP."""
-    edges: set[frozenset[tuple[str, str]]] = set()
-    for measure in measures:
-        if not measure.emitted:
-            continue
-        for match in _USERELATIONSHIP.finditer(_scannable(measure.expression)):
-            ends = []
-            for side in ("a", "b"):
-                table = match.group(f"{side}t") or match.group(f"{side}u") or ""
-                ends.append(
-                    (table.replace("''", "'").casefold(), match.group(f"{side}c").casefold())
-                )
-            edges.add(frozenset(ends))
+def dax_sources(
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> list[tuple[str, str]]:
+    """``(label, DAX)`` of every emitted measure and every calculation item.
+
+    A calculation item rewrites every measure it is applied to, so a relationship it
+    activates is activated in each of them: the checks over measure DAX must read it too.
+    """
+    sources = [
+        (f"measure {measure.measure_id!r}", measure.expression)
+        for measure in measures
+        if measure.emitted
+    ]
+    sources.extend(
+        (f"calculation item '{group.display_name}'[{item.name}]", item.expression)
+        for group in calculation_groups
+        for item in group.items
+    )
+    return sources
+
+
+def activations(
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> dict[frozenset[tuple[str, str]], list[str]]:
+    """Every ``{(table, column), (table, column)}`` named in USERELATIONSHIP, with the
+    measures and calculation items that name it."""
+    found: dict[frozenset[tuple[str, str]], list[str]] = {}
+    for label, expression in dax_sources(measures, calculation_groups):
+        for match in _USERELATIONSHIP.finditer(_scannable(expression)):
+            found.setdefault(_pair(match), []).append(label)
+    return found
+
+
+def activated_edges(
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> set[frozenset[tuple[str, str]]]:
+    """Every relationship a measure or calculation item names in USERELATIONSHIP."""
+    return set(activations(measures, calculation_groups))
+
+
+def used_edges(
+    measures: tuple[GoldMeasureSpec, ...],
+    relationships: tuple[GoldRelationshipSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> set[frozenset[tuple[str, str]]]:
+    """Every relationship a measure or calculation item applies: by USERELATIONSHIP, or
+    by TREATAS over it.
+
+    Not :func:`activated_edges`: the RLS conflict is USERELATIONSHIP's alone, and TREATAS
+    is the rewrite that avoids it (#1205). An inactive role a TREATAS measure applies is
+    a role the design uses, so the inactive-role advisory has nothing to ask.
+    """
+    edges = activated_edges(measures, calculation_groups)
+    modelled = modelled_edges(relationships)
+    for _, expression in dax_sources(measures, calculation_groups):
+        for match in _TREATAS.finditer(_scannable(expression)):
+            if (pair := _pair(match)) in modelled:
+                edges.add(pair)
     return edges
 
 
@@ -220,6 +335,7 @@ def check_model_shape(
     absent_keys: tuple[tuple[str, str, str, str], ...] = (),
     measures: tuple[GoldMeasureSpec, ...] = (),
     calendar_table: str = "",
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> tuple[GoldAdvisory, ...]:
     """Return the shape findings; fail an exception to a shape rule that excuses nothing.
 
@@ -268,7 +384,7 @@ def check_model_shape(
         return role.get(name) is kind
 
     # --- Deactivated edges -----------------------------------------------------------
-    activated = activated_edges(measures)
+    activated = used_edges(measures, relationships, calculation_groups)
     for item in relationships:
         if item.inactive_reason != "ambiguous-path" or _is_activated(item, activated):
             # A measure that activates the edge is the design answering the question

@@ -413,8 +413,12 @@ acme-inv:InvoicesByDate a kairos-ext:Measure ;
 """
 
 
-def _with_userelationship_measure(text: str, *, expression: str | None = None) -> str:
+def _with_userelationship_measure(
+    text: str, *, expression: str | None = None, fact_column: str | None = None
+) -> str:
     measure = _USERELATIONSHIP_MEASURE
+    if fact_column is not None:
+        measure = measure.replace('"fact_invoice.invoice_date"', f'"fact_invoice.{fact_column}"')
     if expression is not None:
         measure = measure.replace(
             "CALCULATE([Total Invoice Amount], USERELATIONSHIP(fact_invoice[invoice_date], "
@@ -459,6 +463,62 @@ def test_a_calendar_column_read_as_a_value_still_counts_as_a_home_table(tmp_path
     )
     with pytest.raises(GoldContractError, match="ambiguous-home-table"):
         _generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text))
+
+
+def _home_table(artifacts, measure_id: str = "invoice.total-by-invoice-date") -> str:
+    return next(
+        item["home_table"]
+        for item in _report(artifacts, "invoice")["measures"]
+        if item["id"] == measure_id
+    )
+
+
+def test_a_treatas_over_a_modelled_relationship_keeps_the_fact_as_its_home_table(
+    tmp_path: Path,
+):
+    """#1205: security.userelationship-conflict asks for this rewrite. A TREATAS over the
+    calendar relationship names its endpoints, as USERELATIONSHIP does (#1089), so the
+    rewrite must be authorable."""
+    text = _with_userelationship_measure(
+        _gold_text("invoice"),
+        expression=(
+            "CALCULATE([Total Invoice Amount], REMOVEFILTERS('dim_date'), "
+            "TREATAS(VALUES('dim_date'[full_date]), 'fact_invoice'[invoice_date]))"
+        ),
+    )
+    artifacts = _generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text))
+    assert _home_table(artifacts) == "fact_invoice"
+
+
+def test_a_treatas_over_a_pair_the_model_does_not_relate_still_spans_two_tables(
+    tmp_path: Path,
+):
+    """A TREATAS that invents a filter path is not a relationship endpoint: its columns
+    stay values the measure reads, so the home table is still ambiguous."""
+    text = _with_userelationship_measure(
+        _gold_text("invoice"),
+        expression=(
+            "CALCULATE([Total Invoice Amount], "
+            "TREATAS(VALUES(dim_date[full_date]), fact_invoice[total_amount]))"
+        ),
+        fact_column="total_amount",
+    )
+    with pytest.raises(GoldContractError, match="ambiguous-home-table"):
+        _generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text))
+
+
+def test_a_crossfilter_measure_keeps_the_fact_as_its_home_table(tmp_path: Path):
+    """#1205: CROSSFILTER names a relationship's endpoints exactly as USERELATIONSHIP does,
+    and used to fail measure.ambiguous-home-table the way #1089 did."""
+    text = _with_userelationship_measure(
+        _gold_text("invoice"),
+        expression=(
+            "CALCULATE([Total Invoice Amount], "
+            "CROSSFILTER(fact_invoice[invoice_date], dim_date[full_date], NONE))"
+        ),
+    )
+    artifacts = _generate("invoice", gold_path=_write_gold(tmp_path, "invoice", text))
+    assert _home_table(artifacts) == "fact_invoice"
 
 
 def test_approved_measure_keeps_base_column_and_emits_dax(invoice_gold):
