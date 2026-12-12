@@ -20,6 +20,7 @@ the [decision log](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main
 | Handle logic a binding cannot express | [Write a contracted dbt model](write-a-contracted-dbt-model.md) |
 | Produce the dbt artifacts | [Compile and emit](compile-and-emit.md) |
 | Deliver a Power BI semantic model | [Design a data product](design-a-data-product.md) |
+| Pick between USERELATIONSHIP, TREATAS, CROSSFILTER and a role-playing table, and spot the anti-patterns | [Choose a relationship pattern](choose-a-relationship-pattern.md) |
 | Move measures and other model assets out of the domain extensions (DD-266) | [Migrate semantic-model assets to data products](migrate-semantic-model-assets-to-products.md) |
 | Show each user only their own rows | [Secure a data product with row-level security](secure-a-data-product.md) |
 | Use the output downstream | [Consume from a dataplatform](consume-from-a-dataplatform.md) |
