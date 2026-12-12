@@ -394,6 +394,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.38.0rc3] — 2026-12-12
+
+### Changed
+- Minimum pyshacl is now 0.40.2 (was 0.30.1), and the toolkit's lock moves from 0.31.0 to 0.40.2 (owlrl 7.1.4 to 7.6.2 with it), so the toolkit's CI tests the versions a hub installs. The lock's older pyshacl is why the #1235 bug passed CI.
+- **`migrate-product-files` keeps comments: they move with the value they are written above.**
+  The command rewrote every domain extension with rdflib and wrote the product files the same
+  way, so a hub lost every comment in its Gold extensions: the rationale behind its measures,
+  relationship choices and practice exceptions. It now writes from the authored text. A value
+  leaves its extension with the comments above it and lands with them in each product file that
+  gets it, under a `# From model/extensions/<domain>-gold-ext.ttl` section; the rest of the
+  extension keeps its bytes, so its `git diff` shows only deleted lines. Every file is parsed
+  again and must hold exactly the planned triples. A file it cannot write from its text (a
+  blank-node subject, `@base`) is written by rdflib as before and named in the output, and so
+  is every comment no written file keeps (one above a value no product gets). On a 17-domain
+  hub it kept all 533 distinct comment lines, and the files held the same triples as before.
+
+### Fixed
+- The product report and compile manifest name a product's security policy file relative to the hub (`model/security/<product>.ttl`), not by its absolute path. Two clones of the same hub now emit identical bytes, and the report no longer reveals the local folder layout (#1204).
+- **`validate --all` passes SHACL again on 5.38.0 pre-releases** (#1235). Since 5.38.0rc1 the ontology closure is built on a store that is not context aware (#1225), and pyshacl 0.40, which hubs install, refuses such a store, so every domain failed SHACL and the managed `pr-validate.yml` failed on every hub. Validation now hands pyshacl a default-store copy and validates it in place: one copy, as before 5.38.0rc1, and the loader's cached closure is never changed. A crash inside SHACL now reads "SHACL could not run (<error type>): ..." instead of looking like a shape violation.
+
 ## [5.38.0rc2] — 2026-12-12
 
 ### Added
