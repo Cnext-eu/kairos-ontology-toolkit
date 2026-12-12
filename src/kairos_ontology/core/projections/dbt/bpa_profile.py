@@ -73,11 +73,6 @@ class Target(str, Enum):
     DATABRICKS = "databricks"
 
 
-def target_for_semantic_mode(semantic_mode: str) -> Target:
-    """Map a physical plan's ``semantic_mode`` to its profile target."""
-    return Target.FABRIC if semantic_mode == "directLake" else Target.DATABRICKS
-
-
 class DispositionKind(str, Enum):
     BY_CONSTRUCTION = "by-construction"
     COMPILE_DIAGNOSTIC = "compile-diagnostic"

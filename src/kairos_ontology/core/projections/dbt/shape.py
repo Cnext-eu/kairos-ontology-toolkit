@@ -45,20 +45,13 @@ from .specs import (
     SourceTableSpec,
     RuntimeModelSpec,
 )
-from ..uri_utils import camel_to_snake, dbt_source_name
+from ..uri_utils import dbt_source_name
 
 _STRING = CanonicalTypeSpec(CanonicalTypeKind.STRING)
 _HASH_STRING = CanonicalTypeSpec(CanonicalTypeKind.STRING, length=64)
 _BOOLEAN = CanonicalTypeSpec(CanonicalTypeKind.BOOLEAN)
 _INT64 = CanonicalTypeSpec(CanonicalTypeKind.INT64)
 _TIMESTAMP = CanonicalTypeSpec(CanonicalTypeKind.TIMESTAMP)
-
-
-def _model_piece(value: str) -> str:
-    result = re.sub(r"[^a-zA-Z0-9_]", "_", camel_to_snake(value)).strip("_")
-    if result and result[0].isdigit():
-        result = f"s_{result}"
-    return result or "source"
 
 
 def _generated_key_expression(inputs: tuple[str, ...]) -> str:

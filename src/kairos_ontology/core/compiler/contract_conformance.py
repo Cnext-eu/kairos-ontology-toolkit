@@ -54,27 +54,6 @@ def models_by_class(models) -> dict[str, SilverModelSpec]:
     return result
 
 
-def source_columns_to_properties(
-    binding: EntityBinding, source_columns: tuple[str, ...]
-) -> list[str]:
-    """Map authored SOURCE columns to the canonical property tokens that carry them.
-
-    Reuses the DD-133 §8b rule: a key column is meaningful only through the field whose
-    expression is *exactly* that source column. A column buried in a multi-column
-    expression, or with no field at all, yields nothing here -- the existing ``identity.*``
-    diagnostics already reject that binding, so this must not invent a mapping to paper
-    over it.
-    """
-    result: list[str] = []
-    for column in source_columns:
-        for field in binding.fields:
-            if isinstance(field.expression, ExprColumn) and field.expression.column == column:
-                if field.property not in result:
-                    result.append(field.property)
-                break
-    return result
-
-
 def source_columns_to_emitted(
     binding: EntityBinding, source_columns: tuple[str, ...], entity: ContractEntity
 ) -> list[str]:

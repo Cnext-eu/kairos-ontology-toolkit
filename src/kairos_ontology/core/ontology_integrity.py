@@ -1167,16 +1167,6 @@ def _declared_by_module(loaded: Any) -> dict[str, frozenset[str]]:
     return declared
 
 
-def _closure_imports(
-    ontologies: dict[str, DomainOntology], catalog_path: Optional[Path]
-) -> Optional[dict[str, set[str]]]:
-    """Every module in each domain's resolved closure, or ``None`` (see _closure_views)."""
-    views = _closure_views(ontologies, catalog_path)
-    if views is None:
-        return None
-    return {domain: set(view.modules) for domain, view in views.items()}
-
-
 def check_property_resemblance(
     ontologies: dict[str, DomainOntology],
     closure_terms: dict[str, Any],

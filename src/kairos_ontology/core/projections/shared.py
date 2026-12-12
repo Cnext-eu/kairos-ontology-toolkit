@@ -327,17 +327,6 @@ class OntologyClassInfo:
         }
 
 
-@dataclass
-class OntologyMetadata:
-    """Provenance metadata extracted from an owl:Ontology declaration."""
-
-    label: str = ""
-    version: str = ""
-    namespace: str = ""
-    file_name: str = ""
-    description: str = ""
-
-
 # ---------------------------------------------------------------------------
 # Canonical foreign-key projection contract
 # ---------------------------------------------------------------------------
@@ -405,14 +394,6 @@ class ForeignKeyDescriptor:
         if class_uri is None:
             return bool(self.max_cardinality_classes)
         return URIRef(str(class_uri)) in self.max_cardinality_classes
-
-    def qualifies_gold(
-        self,
-        *,
-        explicit_fact: bool = False,
-    ) -> bool:
-        """Return whether this relationship qualifies for Gold projection."""
-        return explicit_fact or self.is_silver_fk
 
     def physical_column_name(self, target_key_stem: str, *, layer: str) -> str:
         """Resolve the FK's physical source-column name for a projection layer."""
@@ -780,20 +761,6 @@ def bool_val(graph: Graph, subject: URIRef, predicate: URIRef, default: bool = F
     if val is None:
         return default
     return str(val).lower() in ("true", "1", "yes")
-
-
-def int_val(graph: Graph, subject: URIRef, predicate: URIRef, default: int = 0) -> int:
-    """Get an integer literal value from the graph, with a default.
-
-    Returns *default* if the value is missing or cannot be parsed as int.
-    """
-    val = graph.value(subject, predicate)
-    if val is None:
-        return default
-    try:
-        return int(str(val))
-    except ValueError:
-        return default
 
 
 # ---------------------------------------------------------------------------

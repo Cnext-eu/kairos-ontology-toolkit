@@ -290,33 +290,6 @@ def _sql_contains_any_token(sql_artifacts: dict[str, str], tokens: set[str]) -> 
     )
 
 
-def _samples_parse_as(sql_type: str, samples: list[str]) -> tuple[int, int]:
-    type_text = sql_type.lower()
-    total = len(samples)
-    if not samples:
-        return 0, 0
-    ok = 0
-    for sample in samples:
-        text = str(sample).strip()
-        if "int" in type_text or "decimal" in type_text or "numeric" in type_text:
-            try:
-                float(text.replace(",", "."))
-                ok += 1
-            except ValueError:
-                pass
-        elif "date" in type_text or "time" in type_text:
-            if re.match(r"^\d{4}-\d{2}-\d{2}", text) or re.match(
-                r"^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}", text
-            ):
-                ok += 1
-        elif "bool" in type_text or "bit" in type_text:
-            if text.lower() in {"0", "1", "true", "false", "yes", "no", "y", "n"}:
-                ok += 1
-        else:
-            ok += 1
-    return ok, total
-
-
 def _sample_shape(value: str) -> str:
     text = str(value).strip()
     if not text:

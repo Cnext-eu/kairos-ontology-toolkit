@@ -37,28 +37,6 @@ class SKOSParser:
 
         return graph
 
-    def get_synonyms_for_class(self, class_name: str, graph: Graph = None) -> List[str]:
-        """
-        Get all SKOS alternative labels for a class
-
-        Args:
-            class_name: Name of the OWL class (e.g., "Customer")
-            graph: Optional pre-loaded SKOS graph
-
-        Returns:
-            List of synonym strings
-        """
-        if graph is None:
-            graph = self.load_all_mappings()
-
-        synonyms = []
-        for alt_label in graph.objects(
-            subject=self.KAIROS[f"{class_name}Concept"], predicate=self.SKOS.altLabel
-        ):
-            synonyms.append(str(alt_label))
-
-        return synonyms
-
     def get_all_synonyms(self, graph: Graph = None) -> Dict[str, List[str]]:
         """
         Get synonyms for all classes in SKOS mappings
