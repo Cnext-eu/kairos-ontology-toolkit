@@ -46,9 +46,12 @@ def migrate_product_files_cmd(write: bool) -> None:
     the new toolkit. A product without that report gets every value, and is named in the
     output: run ``compile --all --check`` and remove what it reports.
 
-    The files are written with rdflib: a rewritten domain extension keeps its triples, not
-    its comments or layout. Review ``git diff`` before you commit. An existing product file
-    is never overwritten.
+    Comments move with what they are written above: a value leaves its domain extension
+    with its comments and lands with them in every product file that gets it, and the rest
+    of the extension keeps its text. A file that cannot be written that way (a blank-node
+    subject, ``@base``) is written by rdflib, without comments, and named in the output, as
+    is every comment no written file keeps. Review ``git diff`` before you commit. An
+    existing product file is never overwritten.
     """
     hub = find_hub_root(require_model=True)
     if hub is None:
@@ -83,6 +86,19 @@ def migrate_product_files_cmd(write: bool) -> None:
         for skipped in product.skipped:
             click.echo(f"    left out {skipped.term} {skipped.value!r}: {skipped.reason}")
 
+    if plan.layout_lost:
+        click.echo("Written by rdflib, without comments:")
+        for path, reason in plan.layout_lost:
+            click.echo(f"  {_relative(path, hub)}: {reason}")
+    else:
+        click.echo("Comments: kept; every file is written from its authored text.")
+    if plan.dropped_comments:
+        click.echo(f"Comments no written file keeps ({len(plan.dropped_comments)}):")
+        for path, line in plan.dropped_comments[:20]:
+            click.echo(f"  {_relative(path, hub)}: {line[:100]}")
+        if len(plan.dropped_comments) > 20:
+            click.echo(f"  ... and {len(plan.dropped_comments) - 20} more")
+
     if plan.conflicts:
         raise click.ClickException(
             "product files already exist: "
@@ -98,4 +114,4 @@ def migrate_product_files_cmd(write: bool) -> None:
         raise click.ClickException(str(exc)) from exc
     click.echo(f"Wrote {len(written)} files. Next:")
     click.echo("  kairos-ontology compile --all --check")
-    click.echo("  git diff   # comments in the rewritten domain extensions are not kept")
+    click.echo("  git diff")

@@ -246,7 +246,9 @@ the recipe: dry run by default, `--write` to apply. It:
   `excluded_relationships`. It names each value it leaves out. A product without a report gets
   every value and is named, so `compile --all --check` then reports any that does not apply;
 - removes the moved triples from the domain extensions;
-- reads and writes with rdflib, so a rewritten extension keeps its triples, not its comments;
+- reads and writes with rdflib, so a rewritten extension keeps its triples, not its comments
+  (amended after 5.38.0rc2: it now writes from the authored text, so comments move with their
+  values, and falls back to rdflib only for a file it cannot keep; see the changelog);
 - refuses to overwrite an existing product file.
 
 The guide documents the command first and keeps the manual recipe, with the exclusion case

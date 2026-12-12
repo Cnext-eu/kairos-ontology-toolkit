@@ -17,8 +17,13 @@ plans and writes the move the migration guide describes:
   (one it did not apply was never listed as skipped);
 - the moved triples are removed from the domain extensions.
 
-Everything is read and written with rdflib. A rewritten extension keeps its triples and
-prefixes, not its comments or layout.
+The plan is made with rdflib. The files are written from the authored text
+(:mod:`kairos_ontology.core.turtle_layout`): a value leaves its extension together with the
+comments written above it, and lands with them in every product file that gets it; nothing
+else in an extension changes. Each file written that way is parsed again and must hold exactly
+the planned triples. A file that does not, or that uses Turtle the layout reader does not keep
+(a blank-node subject, ``@base``), is written by rdflib instead, without comments, and the plan
+names it in :attr:`MigrationPlan.layout_lost`.
 """
 
 from __future__ import annotations
@@ -29,10 +34,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from rdflib import BNode, Graph, Literal, URIRef
+from rdflib.compare import isomorphic
 from rdflib.namespace import OWL, RDF
 
 from ...determinism import write_text_lf
 from ...hub_utils import publish_root
+from ...turtle_layout import LayoutUnsupported, TurtleLayout, comment_lines, read_layout
 from .gold_connection import implicit_gold_product, load_gold_products
 from .policy_bind import MODEL_ASSET_CLASSES, MODEL_ASSET_PREDICATES
 from .policy_rdf import EXT
@@ -72,6 +79,11 @@ class DomainMove:
     keep_subject: list = field(default_factory=list)
     #: Triples of Measure / Parameter / CalculationGroup / CalculationItem resources.
     resources: list = field(default_factory=list)
+    #: The rewritten extension, from its authored text; ``None`` until planned, or when the
+    #: layout could not be kept (then rdflib writes it).
+    text: str | None = None
+    #: Why the layout could not be kept.
+    layout_note: str | None = None
 
     @property
     def remaining(self) -> Graph:
@@ -97,6 +109,9 @@ class ProductPlan:
     report_found: bool
     skipped: list[SkippedValue] = field(default_factory=list)
     exists: bool = False
+    #: The product file, from the extensions' authored text; ``None`` when rdflib writes it.
+    text: str | None = None
+    layout_note: str | None = None
 
 
 @dataclass
@@ -105,10 +120,20 @@ class MigrationPlan:
 
     domains: dict[str, DomainMove]
     products: list[ProductPlan]
+    #: Comments of the extensions that no written file keeps, as ``(extension, comment)``:
+    #: written above a value no product got, or in a file written by rdflib.
+    dropped_comments: list[tuple[Path, str]] = field(default_factory=list)
 
     @property
     def conflicts(self) -> list[Path]:
         return [product.path for product in self.products if product.exists]
+
+    @property
+    def layout_lost(self) -> list[tuple[Path, str]]:
+        """Files written by rdflib, without their comments, and why."""
+        lost = [(move.path, move.layout_note) for move in self.domains.values() if move.layout_note]
+        lost += [(p.path, p.layout_note) for p in self.products if p.layout_note]
+        return lost
 
 
 def _local(term: URIRef) -> str:
@@ -207,7 +232,9 @@ def plan_product_migration(hub_root: Path) -> MigrationPlan:
     plans = [
         _plan_product(hub_root, product.name, tuple(product.domains), moves) for product in products
     ]
-    return MigrationPlan(domains=moves, products=plans)
+    plan = MigrationPlan(domains=moves, products=plans)
+    _plan_layouts(plan)
+    return plan
 
 
 def _plan_product(
@@ -270,6 +297,190 @@ def _plan_product(
     return plan
 
 
+# --- writing from the authored text ------------------------------------------------------
+
+_LEADING_BLANK_LINES = re.compile(r"\A(?:[ \t]*\r?\n)+")
+_RULE = "# " + "-" * 75
+
+#: Per statement, per predicate, per object: its triple and the graph it was read into.
+_Values = list[list[list[tuple[tuple, Graph]]]]
+
+
+def _product_header(product: ProductPlan) -> str:
+    return (
+        f"# The semantic model of data product `{product.name}` (DD-266), moved from the\n"
+        f"# Gold extensions of: {', '.join(product.domains)}.\n\n"
+    )
+
+
+def _subgraph(graph: Graph, node) -> Graph:
+    found = Graph()
+    for triple in _closure(graph, [node]):
+        found.add(triple)
+    return found
+
+
+def _read_values(layout: TurtleLayout) -> _Values:
+    """Each object's triple, read with the document's directives (rdflib is the authority)."""
+    directives = layout.directives_text()
+    values: _Values = []
+    for statement in layout.statements:
+        rows: list[list[tuple[tuple, Graph]]] = []
+        for predicate in statement.predicates:
+            row = []
+            for value in predicate.objects:
+                text = f"{directives}\n{statement.subject} {predicate.text} {value.text} .\n"
+                try:
+                    graph = Graph().parse(data=text, format="turtle")
+                except Exception as exc:  # noqa: BLE001 - any parse failure means "not kept"
+                    raise LayoutUnsupported(f"{value.text[:60]!r} does not read alone") from exc
+                top = [triple for triple in graph if not isinstance(triple[0], BNode)]
+                if len(top) != 1:
+                    raise LayoutUnsupported(f"{value.text[:60]!r} is not one value")
+                row.append((top[0], graph))
+            rows.append(row)
+        values.append(rows)
+    return values
+
+
+def _holds(target: Graph, triple: tuple, read: Graph, subject=None) -> bool:
+    """Whether *target* holds *triple* (a blank-node value: one with the same structure)."""
+    own_subject, predicate, value = triple
+    subject = own_subject if subject is None else subject
+    if not isinstance(value, BNode):
+        return (subject, predicate, value) in target
+    mine = _subgraph(read, value)
+    return any(
+        isinstance(candidate, BNode) and isomorphic(_subgraph(target, candidate), mine)
+        for candidate in target.objects(subject, predicate)
+    )
+
+
+def _parses_to(text: str, expected: Graph) -> bool:
+    try:
+        graph = Graph().parse(data=text, format="turtle")
+    except Exception:  # noqa: BLE001 - a text that does not parse is simply not kept
+        return False
+    return isomorphic(graph, expected)
+
+
+def _render_extension(move: DomainMove, layout: TurtleLayout, values: _Values) -> str:
+    """The extension's own text with the moved values, and the comments above them, cut out."""
+    remaining = move.remaining
+    parts: list[str] = []
+    for statement, rows in zip(layout.statements, values):
+        if statement.directive:
+            parts.append(statement.render())
+            continue
+        keep = {
+            index: [j for j, (triple, read) in enumerate(row) if _holds(remaining, triple, read)]
+            for index, row in enumerate(rows)
+        }
+        kept = sum(len(objects) for objects in keep.values())
+        if kept == statement.object_count():
+            parts.append(statement.render())
+        elif kept:
+            parts.append(statement.render(keep))
+        # Nothing kept: the statement leaves with the comments above it.
+    return "".join(parts) + layout.trailer
+
+
+def _render_product(product: ProductPlan, members: list[tuple[str, TurtleLayout, _Values]]) -> str:
+    """The product file, built from the moved values' text and the comments above them."""
+    prefixes: dict[str, str] = {}
+    for domain, layout, _ in members:
+        if layout.has_base():
+            raise LayoutUnsupported(f"{domain}'s extension declares a base IRI")
+        for name, namespace in layout.prefixes().items():
+            if prefixes.get(name, namespace) != namespace:
+                raise LayoutUnsupported(f"prefix {name}: means different things in the extensions")
+            prefixes[name] = namespace
+    if prefixes.get("owl", str(OWL)) != str(OWL):
+        raise LayoutUnsupported("prefix owl: is not the OWL namespace")
+    prefixes["owl"] = str(OWL)
+    blocks = [
+        "\n".join(
+            f"@prefix {name}: <{namespace}> ." for name, namespace in sorted(prefixes.items())
+        ),
+        f"<{product.iri}> a owl:Ontology .",
+    ]
+    for domain, layout, values in members:
+        section: list[str] = []
+        for statement, rows in zip(layout.statements, values):
+            if statement.directive:
+                continue
+            groups: dict = {}
+            for index, row in enumerate(rows):
+                for j, (triple, read) in enumerate(row):
+                    target = product.iri if triple[1] in PRODUCT_LEVEL else triple[0]
+                    if _holds(product.graph, triple, read, subject=target):
+                        groups.setdefault(target, {}).setdefault(index, []).append(j)
+            taken = sum(len(objects) for keep in groups.values() for objects in keep.values())
+            whole = len(groups) == 1 and taken == statement.object_count()
+            for target, keep in groups.items():
+                subject = f"<{target}>" if target != _statement_subject(rows) else None
+                if whole and subject is None:
+                    text = statement.render()
+                else:
+                    text = statement.render(keep, subject=subject, lead=whole)
+                section.append(_LEADING_BLANK_LINES.sub("", text))
+        if section:
+            divider = f"{_RULE}\n# From model/extensions/{domain}{_EXTENSION_SUFFIX}\n{_RULE}"
+            blocks.append(divider + "\n\n" + "\n\n".join(section))
+    return _product_header(product) + "\n\n".join(blocks) + "\n"
+
+
+def _statement_subject(rows: list[list[tuple[tuple, Graph]]]):
+    for row in rows:
+        for triple, _ in row:
+            return triple[0]
+    return None
+
+
+def _plan_layouts(plan: MigrationPlan) -> None:
+    """Render every file from its authored text, or record why rdflib must write it."""
+    layouts: dict[str, tuple[TurtleLayout, _Values]] = {}
+    originals: dict[str, str] = {}
+    for domain, move in plan.domains.items():
+        originals[domain] = move.path.read_text(encoding="utf-8")
+        try:
+            layout = read_layout(originals[domain])
+            layouts[domain] = (layout, _read_values(layout))
+        except LayoutUnsupported as exc:
+            move.layout_note = str(exc)
+            continue
+        text = _render_extension(move, *layouts[domain])
+        if _parses_to(text, move.remaining):
+            move.text = text
+        else:  # pragma: no cover - a renderer defect, never the input's
+            move.layout_note = "the kept text does not hold the remaining triples"
+    for product in plan.products:
+        missing = [d for d in product.domains if d in plan.domains and d not in layouts]
+        if missing:
+            product.layout_note = f"the extension of {', '.join(missing)} is written by rdflib"
+            continue
+        members = [(d, *layouts[d]) for d in product.domains if d in layouts]
+        try:
+            text = _render_product(product, members)
+        except LayoutUnsupported as exc:
+            product.layout_note = str(exc)
+            continue
+        if _parses_to(text, product.graph):
+            product.text = text
+        else:  # pragma: no cover - a renderer defect, never the input's
+            product.layout_note = "the copied text does not hold the planned triples"
+    written = {
+        line
+        for text in [m.text for m in plan.domains.values()] + [p.text for p in plan.products]
+        if text
+        for line in comment_lines(text)
+    }
+    for domain, move in plan.domains.items():
+        for line in comment_lines(originals[domain]):
+            if line not in written:
+                plan.dropped_comments.append((move.path, line))
+
+
 def _turtle(graph: Graph, header: str = "") -> str:
     text = graph.serialize(format="turtle")
     return header + text if text.endswith("\n") else header + text + "\n"
@@ -290,13 +501,10 @@ def write_product_migration(plan: MigrationPlan) -> list[Path]:
     written: list[Path] = []
     for product in plan.products:
         product.path.parent.mkdir(parents=True, exist_ok=True)
-        header = (
-            f"# The semantic model of data product `{product.name}` (DD-266), moved from the\n"
-            f"# Gold extensions of: {', '.join(product.domains)}.\n\n"
-        )
-        write_text_lf(product.path, _turtle(product.graph, header))
+        text = product.text or _turtle(product.graph, _product_header(product))
+        write_text_lf(product.path, text)
         written.append(product.path)
     for move in plan.domains.values():
-        write_text_lf(move.path, _turtle(move.remaining))
+        write_text_lf(move.path, move.text or _turtle(move.remaining))
         written.append(move.path)
     return written
