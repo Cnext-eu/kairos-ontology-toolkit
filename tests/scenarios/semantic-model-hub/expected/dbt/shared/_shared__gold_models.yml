@@ -7,6 +7,54 @@ models:
     calendar_approved: true
     calendar_start: '2020-01-01'
     calendar_end: '2030-12-31'
+  data_tests:
+  - kairos_calendar_known_dates:
+      arguments:
+        expected:
+        - full_date: '2018-12-31'
+          year_month: 2018-12
+          month_start_date: '2018-12-01'
+          day_of_week: 1
+          week_number: 1
+          week_start_date: '2018-12-31'
+          iso_year: 2019
+        - full_date: '2020-12-31'
+          year_month: 2020-12
+          month_start_date: '2020-12-01'
+          day_of_week: 4
+          week_number: 53
+          week_start_date: '2020-12-28'
+          iso_year: 2020
+        - full_date: '2021-01-03'
+          year_month: 2021-01
+          month_start_date: '2021-01-01'
+          day_of_week: 7
+          week_number: 53
+          week_start_date: '2020-12-28'
+          iso_year: 2020
+        - full_date: '2021-01-04'
+          year_month: 2021-01
+          month_start_date: '2021-01-01'
+          day_of_week: 1
+          week_number: 1
+          week_start_date: '2021-01-04'
+          iso_year: 2021
+        - full_date: '2024-02-29'
+          year_month: 2024-02
+          month_start_date: '2024-02-01'
+          day_of_week: 4
+          week_number: 9
+          week_start_date: '2024-02-26'
+          iso_year: 2024
+        - full_date: '2026-01-01'
+          year_month: 2026-01
+          month_start_date: '2026-01-01'
+          day_of_week: 4
+          week_number: 1
+          week_start_date: '2025-12-29'
+          iso_year: 2026
+      config:
+        severity: warn
   columns:
   - name: date_key
     description: YYYYMMDD date key.
@@ -31,11 +79,28 @@ models:
     tests:
     - not_null
   - name: month_name
-    description: Full month name, in the calendar locale.
+    description: Full month name, in the warehouse's language (English by default).
+    tests:
+    - not_null
+  - name: year_month
+    description: Year and month as yyyy-MM, e.g. 2026-12.
+    tests:
+    - not_null
+  - name: month_start_date
+    description: First day of the month; a date-typed month for axes and month-level
+      relationships.
     tests:
     - not_null
   - name: day_of_month
     description: Day of the month, 1-31.
+    tests:
+    - not_null
+  - name: day_of_week
+    description: ISO 8601 day of the week, 1 (Monday) to 7 (Sunday).
+    tests:
+    - not_null
+  - name: weekday_name
+    description: Full weekday name, in the warehouse's language (English by default).
     tests:
     - not_null
   - name: week_number
@@ -45,6 +110,11 @@ models:
   - name: week_start_date
     description: Monday that starts the ISO week; sorts and groups weeks across a
       year boundary.
+    tests:
+    - not_null
+  - name: iso_year
+    description: 'ISO 8601 week-numbering year: the year of the week''s Thursday.
+      Pairs with week_number.'
     tests:
     - not_null
   - name: fiscal_year_start_month

@@ -89,7 +89,25 @@ What to do with a bad value is yours to decide: null it in the binding, correct 
 source, or widen the calendar. The model never invents a date. A role that is sparse by
 design, such as a payment date, warns on every build until a per-role threshold exists.
 
-## 5. Time Intelligence and your own calculation groups
+## 5. What the calendar gives you
+
+`dim_date` holds what is true of a day everywhere: one row per day, Gregorian and ISO-week
+attributes. Besides the year, quarter, month and day numbers it has:
+
+| Column | Meaning |
+|---|---|
+| `month_name`, `weekday_name` | Names in the warehouse's language (English by default), sorted by `month_number` and `day_of_week` |
+| `year_month` | `yyyy-MM` text, which sorts in order on an axis |
+| `month_start_date` | The month's first day, a date-typed month |
+| `day_of_week` | ISO, 1 = Monday to 7 = Sunday |
+| `week_number`, `week_start_date`, `iso_year` | The ISO week, its Monday, and the year it belongs to: 2021-01-03 is in week 53 of 2020 |
+
+Two hierarchies drill it: **Calendar** (Year, Quarter, Month, Day) and **ISO Week** (ISO
+Year, Week, Date). Direct Lake creates no automatic date hierarchy, so these are the only
+drill paths a report gets. A known-dates test on `dim_date` checks these columns in your
+dbt build on dates that are easy to get wrong, such as a leap day and ISO week 53.
+
+## 6. Time Intelligence and your own calculation groups
 
 The generated Time Intelligence group is applied first: it takes the precedence one above
 your highest calculation group. Its items shift the calendar filter (`PY` moves it a year
@@ -107,7 +125,7 @@ gaps, such as all Mondays. The group also has `PQ`, the previous quarter. Year-t
 quarter-to-date follow the calendar year; a fiscal year that starts in another month is
 reported (`calendar.fiscal-year-not-applied`), and fiscal periods are yours to author.
 
-## 6. Upgrading a hub
+## 7. Upgrading a hub
 
 - **Incremental Gold facts need one full refresh** to receive the new key columns:
   `dbt build --select <model> --full-refresh`. Gold incremental models now fail on a schema
