@@ -69,12 +69,13 @@ parquet = [
 # the package import must never fail when the extra is absent. Activated by OTEL_*
 # environment variables; export failure never affects CLI exit codes.
 otel = [
-    # >=1.45.2 for two opentelemetry-api CVEs. <1.46: 1.46 moved LoggingHandler out of
-    # opentelemetry.sdk._logs, which silently disables our OTel export; lifted by the
-    # migration to the new import paths.
-    "opentelemetry-api>=1.45.2,<1.46",
-    "opentelemetry-sdk>=1.45.2,<1.46",
-    "opentelemetry-exporter-otlp>=1.45.2,<1.46",
+    # >=1.46.1: the public opentelemetry.sdk.logs API, and past the opentelemetry-api CVEs
+    # fixed in 1.45.2. Since 1.46 LoggingHandler ships in the instrumentation package,
+    # whose 0.Nb versions move in lockstep with the SDK (shared semantic-conventions pin).
+    "opentelemetry-api>=1.46.1,<2.0.0",
+    "opentelemetry-sdk>=1.46.1,<2.0.0",
+    "opentelemetry-exporter-otlp>=1.46.1,<2.0.0",
+    "opentelemetry-instrumentation-logging>=0.67b1,<1.0.0",
 ]
 # Langfuse LLM tracing (DD-184). Opt-in and off by default: activated only when
 # LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and LANGFUSE_HOST are all set. A missing
@@ -140,12 +141,13 @@ parquet = [
     "pyarrow>=14.0.0",
 ]
 otel = [
-    # >=1.45.2 for two opentelemetry-api CVEs. <1.46: 1.46 moved LoggingHandler out of
-    # opentelemetry.sdk._logs, which silently disables our OTel export; lifted by the
-    # migration to the new import paths.
-    "opentelemetry-api>=1.45.2,<1.46",
-    "opentelemetry-sdk>=1.45.2,<1.46",
-    "opentelemetry-exporter-otlp>=1.45.2,<1.46",
+    # >=1.46.1: the public opentelemetry.sdk.logs API, and past the opentelemetry-api CVEs
+    # fixed in 1.45.2. Since 1.46 LoggingHandler ships in the instrumentation package,
+    # whose 0.Nb versions move in lockstep with the SDK (shared semantic-conventions pin).
+    "opentelemetry-api>=1.46.1,<2.0.0",
+    "opentelemetry-sdk>=1.46.1,<2.0.0",
+    "opentelemetry-exporter-otlp>=1.46.1,<2.0.0",
+    "opentelemetry-instrumentation-logging>=0.67b1,<1.0.0",
 ]
 langfuse = [
     "langfuse>=4.14.0,<5.0.0",
