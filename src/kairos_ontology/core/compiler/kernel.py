@@ -4036,7 +4036,7 @@ _GENERIC_TEST_RE = re.compile(r"\{%-?\s*test\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 def _declared_dbt_models(text: str) -> frozenset[str]:
     """The model names a dbt properties document declares under ``models:``."""
     try:
-        document = yaml.safe_load(text)
+        document = yaml_io.safe_load(text)
     except yaml.YAMLError:
         return frozenset()
     if not isinstance(document, dict):
