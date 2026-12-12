@@ -12,3 +12,11 @@
 - **A measure using `CROSSFILTER` can be authored.** `CROSSFILTER(a[x], b[y], <direction>)`
   names a relationship's endpoints, just like `USERELATIONSHIP`, but it failed
   `measure.ambiguous-home-table` the way `USERELATIONSHIP` did before #1089. (#1205)
+- **A calculation item that activates a relationship to a table with a row filter is now
+  refused.** `security.userelationship-conflict` read only measures. A calculation item with
+  `USERELATIONSHIP`, such as a date-basis group switching date roles, rewrites every measure
+  it applies to. It passed `compile --check`, then failed in Power BI when a query ran. It
+  now fails at compile, and the message names the calculation item (or measure) that
+  activates the relationship. Calculation items that apply an inactive role, with
+  `USERELATIONSHIP` or with `TREATAS` over its relationship, also count as using the role.
+  (#1205)

@@ -2849,6 +2849,7 @@ def _shape_dimensional_product(
             absent_keys=absent_keys,
             measures=ordered_measures,
             calendar_table=CALENDAR_TABLE if calendar is not None and calendar.approved else "",
+            calculation_groups=calculation_groups,
         )
     registry_names: list[tuple[str, str]] = []
     registry_columns: list[tuple[str, frozenset[str]]] = []
@@ -3034,7 +3035,11 @@ def with_security(spec: DimensionalGoldSpec, policy: SecurityPolicySpec) -> Dime
     """
     security = shape_security(policy, spec.tables, _table_aliases(spec.tables))
     advisories = check_security_coverage(
-        security, spec.tables, spec.relationships, spec.measures
+        security,
+        spec.tables,
+        spec.relationships,
+        spec.measures,
+        calculation_groups=spec.calculation_groups,
     )
     security = replace(
         security, coverage=coverage_paths(security, spec.tables, spec.relationships)

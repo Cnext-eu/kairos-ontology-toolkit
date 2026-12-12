@@ -15,6 +15,8 @@ from kairos_ontology.core.projections.dbt.gold_security.security_coverage import
     check_security_coverage,
 )
 from kairos_ontology.core.projections.dbt.gold_specs import (
+    GoldCalculationGroupSpec,
+    GoldCalculationItemSpec,
     GoldContractError,
     GoldGrantTableSpec,
     GoldMeasureSpec,
@@ -180,11 +182,50 @@ def test_userelationship_against_a_secured_table_fails():
     )
     with pytest.raises(GoldContractError, match="security.userelationship-conflict") as caught:
         check_security_coverage(security, TABLES, edges, (measure,))
-    # #1205: the advice is the exact measure to write, not just a function name.
+    # #1205: the advice names what activates the relationship, and the exact measure to
+    # write, not just a function name.
+    assert "measure 'm' activates fact_job.billed_sk -> dim_customer" in str(caught.value)
     assert (
         "CALCULATE(<measure>, REMOVEFILTERS('dim_customer'), "
         "TREATAS(VALUES('dim_customer'[dim_customer_sk]), 'fact_job'[billed_sk]))"
     ) in str(caught.value)
+
+
+def _date_basis(expression: str) -> GoldCalculationGroupSpec:
+    return GoldCalculationGroupSpec(
+        resource_uri="urn:test#DateBasis",
+        group_id="date_basis",
+        display_name="Date Basis",
+        precedence=20,
+        items=(
+            GoldCalculationItemSpec("Calendar", 0, "SELECTEDMEASURE()", "", ()),
+            GoldCalculationItemSpec("Billed", 1, expression, "", ()),
+        ),
+    )
+
+
+def test_a_calculation_item_activating_a_relationship_to_a_secured_table_fails():
+    """A calculation item rewrites every measure it applies to, so USERELATIONSHIP in it
+    fails at query time exactly as in a measure. It used to pass: only measures were read."""
+    edges = EDGES + (_edge("fact_job", "dim_customer", active=False, column="billed_sk"),)
+    security = _security(_grant_list("CustomerPermissions", ("fact_job", ("client_code",))))
+    group = _date_basis(
+        "CALCULATE ( SELECTEDMEASURE (), "
+        "USERELATIONSHIP ( fact_job[billed_sk], dim_customer[dim_customer_sk] ) )"
+    )
+    with pytest.raises(GoldContractError, match="security.userelationship-conflict") as caught:
+        check_security_coverage(security, TABLES, edges, (), calculation_groups=(group,))
+    assert "calculation item 'Date Basis'[Billed] activates" in str(caught.value)
+
+
+def test_a_calculation_item_applying_the_role_with_treatas_is_accepted():
+    edges = EDGES + (_edge("fact_job", "dim_customer", active=False, column="billed_sk"),)
+    security = _security(_grant_list("CustomerPermissions", ("fact_job", ("client_code",))))
+    group = _date_basis(
+        "CALCULATE ( SELECTEDMEASURE (), REMOVEFILTERS ( dim_customer ), "
+        "TREATAS ( VALUES ( dim_customer[dim_customer_sk] ), fact_job[billed_sk] ) )"
+    )
+    assert check_security_coverage(security, TABLES, edges, (), calculation_groups=(group,)) == ()
 
 
 def test_treatas_against_a_secured_table_is_the_accepted_rewrite():

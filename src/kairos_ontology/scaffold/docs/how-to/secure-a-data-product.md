@@ -538,8 +538,9 @@ side to the many side. When the whole product is shaped (`emit-gold`, or `compil
 - every **fact and bridge** is reached by **every** grant table, since a user's rows are the
   AND of them. A fact no filter reaches would show all its rows to every user
   (`security.uncovered-table`);
-- an inactive relationship does not count, and a measure may not activate one to a filtered
-  table with `USERELATIONSHIP` (`security.userelationship-conflict`). Apply the role with
+- an inactive relationship does not count, and neither a measure nor a calculation item may
+  activate one to a filtered table with `USERELATIONSHIP` (`security.userelationship-conflict`).
+  A calculation item counts because it rewrites every measure it applies to. Apply the role with
   `TREATAS` over the same relationship instead:
   `CALCULATE([Total Revenue], REMOVEFILTERS('dim_date'), TREATAS(VALUES('dim_date'[full_date]), 'fact_charge'[job_reporting_period_date]))`.
   Declare both columns as `measureColumnDependency`. They count as the relationship's

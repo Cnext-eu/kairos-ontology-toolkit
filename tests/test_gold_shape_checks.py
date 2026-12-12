@@ -29,6 +29,8 @@ from kairos_ontology.core.projections.dbt.gold_shape_checks import (
     second_route,
 )
 from kairos_ontology.core.projections.dbt.gold_specs import (
+    GoldCalculationGroupSpec,
+    GoldCalculationItemSpec,
     GoldContractError,
     GoldMeasureSpec,
     GoldRelationshipSpec,
@@ -223,6 +225,35 @@ class TestRolePlaying:
         )
         measure = _measure("m", "fact_shipment", expression)
         findings = check_model_shape(tables, relationships, (), measures=(measure,))
+        assert _only(findings, "gold.role-playing-dimension") == []
+
+    @pytest.mark.parametrize("function", ["USERELATIONSHIP", "TREATAS"])
+    def test_a_role_a_calculation_item_applies_is_intended(self, function):
+        """A date-basis calculation group is the usual way to apply a role to every
+        measure; the role it applies is designed, like one a measure applies."""
+        tables, relationships, inactive = self._two_roles()
+        if function == "USERELATIONSHIP":
+            body = (
+                f"USERELATIONSHIP(fact_shipment[{inactive.source_column}], "
+                f"dim_location[{inactive.target_column}])"
+            )
+        else:
+            body = (
+                f"TREATAS(VALUES(dim_location[{inactive.target_column}]), "
+                f"fact_shipment[{inactive.source_column}])"
+            )
+        group = GoldCalculationGroupSpec(
+            resource_uri="urn:g",
+            group_id="role",
+            display_name="Role",
+            precedence=20,
+            items=(
+                GoldCalculationItemSpec(
+                    "Destination", 0, f"CALCULATE(SELECTEDMEASURE(), {body})", "", ()
+                ),
+            ),
+        )
+        findings = check_model_shape(tables, relationships, (), calculation_groups=(group,))
         assert _only(findings, "gold.role-playing-dimension") == []
 
     def test_a_treatas_over_a_pair_the_model_does_not_relate_uses_no_role(self):

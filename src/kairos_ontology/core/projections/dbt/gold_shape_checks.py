@@ -24,7 +24,13 @@ from collections import deque
 
 from .bpa_profile import BpaIgnore
 from .gold_bpa_checks import GoldAdvisory, _scannable
-from .gold_specs import GoldContractError, GoldMeasureSpec, GoldRelationshipSpec, GoldTableSpec
+from .gold_specs import (
+    GoldCalculationGroupSpec,
+    GoldContractError,
+    GoldMeasureSpec,
+    GoldRelationshipSpec,
+    GoldTableSpec,
+)
 from .policy_specs import BridgeCardinality, FactType, GoldTableRole
 
 _RULE = "DD-240-practices"
@@ -232,33 +238,65 @@ def second_route(
     return None
 
 
-def activated_edges(measures: tuple[GoldMeasureSpec, ...]) -> set[frozenset[tuple[str, str]]]:
-    """Every ``{(table, column), (table, column)}`` a measure names in USERELATIONSHIP."""
-    edges: set[frozenset[tuple[str, str]]] = set()
-    for measure in measures:
-        if not measure.emitted:
-            continue
-        for match in _USERELATIONSHIP.finditer(_scannable(measure.expression)):
-            edges.add(_pair(match))
-    return edges
+def dax_sources(
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> list[tuple[str, str]]:
+    """``(label, DAX)`` of every emitted measure and every calculation item.
+
+    A calculation item rewrites every measure it is applied to, so a relationship it
+    activates is activated in each of them: the checks over measure DAX must read it too.
+    """
+    sources = [
+        (f"measure {measure.measure_id!r}", measure.expression)
+        for measure in measures
+        if measure.emitted
+    ]
+    sources.extend(
+        (f"calculation item '{group.display_name}'[{item.name}]", item.expression)
+        for group in calculation_groups
+        for item in group.items
+    )
+    return sources
+
+
+def activations(
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> dict[frozenset[tuple[str, str]], list[str]]:
+    """Every ``{(table, column), (table, column)}`` named in USERELATIONSHIP, with the
+    measures and calculation items that name it."""
+    found: dict[frozenset[tuple[str, str]], list[str]] = {}
+    for label, expression in dax_sources(measures, calculation_groups):
+        for match in _USERELATIONSHIP.finditer(_scannable(expression)):
+            found.setdefault(_pair(match), []).append(label)
+    return found
+
+
+def activated_edges(
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> set[frozenset[tuple[str, str]]]:
+    """Every relationship a measure or calculation item names in USERELATIONSHIP."""
+    return set(activations(measures, calculation_groups))
 
 
 def used_edges(
     measures: tuple[GoldMeasureSpec, ...],
     relationships: tuple[GoldRelationshipSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> set[frozenset[tuple[str, str]]]:
-    """Every relationship a measure applies: by USERELATIONSHIP, or by TREATAS over it.
+    """Every relationship a measure or calculation item applies: by USERELATIONSHIP, or
+    by TREATAS over it.
 
     Not :func:`activated_edges`: the RLS conflict is USERELATIONSHIP's alone, and TREATAS
     is the rewrite that avoids it (#1205). An inactive role a TREATAS measure applies is
     a role the design uses, so the inactive-role advisory has nothing to ask.
     """
-    edges = activated_edges(measures)
+    edges = activated_edges(measures, calculation_groups)
     modelled = modelled_edges(relationships)
-    for measure in measures:
-        if not measure.emitted:
-            continue
-        for match in _TREATAS.finditer(_scannable(measure.expression)):
+    for _, expression in dax_sources(measures, calculation_groups):
+        for match in _TREATAS.finditer(_scannable(expression)):
             if (pair := _pair(match)) in modelled:
                 edges.add(pair)
     return edges
@@ -297,6 +335,7 @@ def check_model_shape(
     absent_keys: tuple[tuple[str, str, str, str], ...] = (),
     measures: tuple[GoldMeasureSpec, ...] = (),
     calendar_table: str = "",
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> tuple[GoldAdvisory, ...]:
     """Return the shape findings; fail an exception to a shape rule that excuses nothing.
 
@@ -345,7 +384,7 @@ def check_model_shape(
         return role.get(name) is kind
 
     # --- Deactivated edges -----------------------------------------------------------
-    activated = used_edges(measures, relationships)
+    activated = used_edges(measures, relationships, calculation_groups)
     for item in relationships:
         if item.inactive_reason != "ambiguous-path" or _is_activated(item, activated):
             # A measure that activates the edge is the design answering the question
