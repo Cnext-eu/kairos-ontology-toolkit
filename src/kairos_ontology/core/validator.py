@@ -184,6 +184,20 @@ class _ShaclOutcome:
     import_complete: Optional[bool]
 
 
+def _shacl_data_graph(closure: Graph) -> Graph:
+    """A default-store copy of *closure* for pyshacl to validate in place (#1235).
+
+    The loader builds closures on a store that is not context aware (#1225), and pyshacl
+    0.40 wraps its data graph in a ``Dataset`` over the same store, which such a store
+    refuses. With RDFS inference pyshacl would clone the graph anyway, so copying here and
+    validating ``inplace`` costs one copy, as before #1225, and the RDFS closure is
+    materialised into the copy, never into the loader's cached graph.
+    """
+    copy = Graph()
+    copy += closure
+    return copy
+
+
 def _shacl_validate_one(
     ontology_file: str,
     shapes_turtle: str,
@@ -209,10 +223,11 @@ def _shacl_validate_one(
         shapes_graph = Graph()
         shapes_graph.parse(data=shapes_turtle, format="turtle")
         conforms, _report_graph, report_text = shacl_validate(
-            loaded.graph,
+            _shacl_data_graph(loaded.graph),
             shacl_graph=shapes_graph,
             inference="rdfs",
             abort_on_first=False,
+            inplace=True,
         )
         return _ShaclOutcome(
             file=ontology_file,
@@ -228,7 +243,7 @@ def _shacl_validate_one(
             file=ontology_file,
             conforms=False,
             report_text="",
-            error=str(exc),
+            error=f"SHACL could not run ({type(exc).__name__}): {exc}",
             profile=None,
             closure_hash=None,
             import_complete=None,
@@ -264,9 +279,9 @@ def _run_shacl_validations(
     only separate processes actually overlap them. On a real 16-ontology hub this was the
     single largest CI step at 161s.
 
-    Deliberately *not* ``inplace=True`` on pyshacl: the data graph is the object held in
-    the loader's in-process cache, so materialising the RDFS closure into it would poison
-    every later phase in the same process.
+    pyshacl validates ``inplace``, but on a copy (:func:`_shacl_data_graph`), never on the
+    object held in the loader's in-process cache: materialising the RDFS closure into that
+    would poison every later phase in the same process.
 
     Order is the caller's, not completion order, so counts, the error list and the printed
     report stay byte-identical to the serial path.
