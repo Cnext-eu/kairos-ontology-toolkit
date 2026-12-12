@@ -359,6 +359,19 @@ def _data_quality_rules(
     return tuple(sorted(rules, key=lambda rule: rule.resource_uri))
 
 
+def _hub_relative(path: Path, folder: Path) -> str:
+    """*path* relative to the hub root, with forward slashes (#1204).
+
+    The policy file's path is written into the product report, which is tracked output: an
+    absolute path made it differ per machine and leaked the local folder layout. *folder*
+    is ``<hub>/model/security``, so the hub root is two levels up.
+    """
+    try:
+        return path.relative_to(folder.parent.parent).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
 def load_product_security(folder: Path) -> ProductSecurity:
     """Every data product's security policy, from ``model/security/*.ttl`` (DD-263).
 
@@ -373,11 +386,12 @@ def load_product_security(folder: Path) -> ProductSecurity:
     for path in files:
         own = Graph().parse(path, format="turtle")
         graph += own
+        shown = _hub_relative(path, folder)
         for policy in _subjects_of_type(own, EXT.SecurityPolicy):
-            sources.setdefault(str(policy), str(path))
+            sources.setdefault(str(policy), shown)
         links = retired_links(own)
         if links:
-            retired.append((str(path), ", ".join(links)))
+            retired.append((shown, ", ".join(links)))
     return normalize_product_policies(bind_security(graph, sources), retired=tuple(retired))
 
 
