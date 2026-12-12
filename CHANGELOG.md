@@ -394,6 +394,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.38.0rc4] — 2026-12-12
+
+### Added
+- **`kairos-ext:measureHomeTable` names the table a measure lives on when its dependencies
+  span several (DD-267).** A ratio of a fact measure and a dimension measure, such as
+  `DIVIDE([Total Invoice Amount], [Customer Count])`, failed `measure.ambiguous-home-table`
+  with no way to resolve it. Both placements are correct, and the DAX does not say which table
+  the ratio belongs on. Declare `kairos-ext:measureHomeTable "fact_invoice"` on the measure in
+  the product file. The value must be one of the competing tables
+  (`measure.home-table-not-read`). The term is refused on a measure whose dependencies
+  already decide its home (`measure.home-table-unused`), so it cannot quietly outlive its
+  reason. `measure.ambiguous-home-table` now names the term. This closes the remaining part of
+  #1111. (#1111)
+- **PR Validation renders the Power BI release archive.** A new `powerbi` job in the managed
+  `pr-validate.yml` runs `package-powerbi-release` as a dry run, so a model that fails the
+  package checks, the Best Practice Analyzer assertions or the TMDL check blocks the merge
+  instead of failing the release after the tag. The job summary shows the archive SHA-256 that
+  the release will record for that commit (#1244).
+
+### Changed
+- **`dbt-artifacts.zip` is deterministic and ships with a `.sha256` file.** It was built with
+  `zip -r`, which stamps each member with its checkout time, so every run produced a different
+  SHA-256. It is now packed with fixed timestamps and sorted members, like
+  `powerbi-semantic-model.zip`, and its digest appears in the release evidence. The archive no
+  longer contains directory entries; extraction recreates the folders from the file paths (#1244).
+
+### Fixed
+- **The `TREATAS` rewrite that `security.userelationship-conflict` asks for can now be
+  authored.** On a fact with a row filter, Power BI refuses `USERELATIONSHIP`, and the
+  diagnostic told you to use `TREATAS` instead. The rewrite then failed with
+  `measure.ambiguous-home-table`, because only `USERELATIONSHIP` arguments counted as
+  relationship endpoints (#1089). `TREATAS(VALUES(a[x]), b[y])` now counts the same way when
+  `a[x] -> b[y]` is a relationship of the model, active or inactive. A measure that applies an
+  inactive role this way also counts as using that role, so `gold.role-playing-dimension` and
+  `gold.ambiguous-path` no longer report it. A `TREATAS` over a pair the model does not relate
+  still counts as reading two tables. The conflict message now gives the exact measure to
+  write, including `REMOVEFILTERS` on the dimension. (#1205)
+- **A measure using `CROSSFILTER` can be authored.** `CROSSFILTER(a[x], b[y], <direction>)`
+  names a relationship's endpoints, just like `USERELATIONSHIP`, but it failed
+  `measure.ambiguous-home-table` the way `USERELATIONSHIP` did before #1089. (#1205)
+- **A calculation item that activates a relationship to a table with a row filter is now
+  refused.** `security.userelationship-conflict` read only measures. A calculation item with
+  `USERELATIONSHIP`, such as a date-basis group switching date roles, rewrites every measure
+  it applies to. It passed `compile --check`, then failed in Power BI when a query ran. It
+  now fails at compile, and the message names the calculation item (or measure) that
+  activates the relationship. Calculation items that apply an inactive role, with
+  `USERELATIONSHIP` or with `TREATAS` over its relationship, also count as using the role.
+  (#1205)
+
+### Performance
+- **A hub release takes minutes, not ~17, and a failed publish step re-runs alone.** The
+  managed `release-projections.yml` no longer runs `project --target all`, whose output it never
+  attached. It skips `validate --ontologies --shapes` when the tag points at a `main` commit
+  whose `Full validation` run passed; any other tag, a hotfix tag included, is still validated.
+  The run is split into four jobs: `preflight` stops it in seconds when a published release
+  already holds the tag; `validate` and `build` run side by side; `build` uploads the assets to a
+  draft release; `publish` publishes the draft. When publishing fails, "Re-run failed jobs"
+  repeats only that step. The draft is the hand-off instead of `actions/upload-artifact`, which
+  does not run on GitHub Enterprise Server. Hubs pick the workflow up with
+  `update --refresh-workflows` (#1244).
+
+### Documentation
+- **New how-to: Choose a relationship pattern** (`docs/toolkit/how-to/choose-a-relationship-pattern.md`).
+  For each way a filter can reach a fact, it says when to use it, when it is an
+  anti-pattern, how it behaves under row-level security, and which toolkit term and check
+  apply. It covers active and inactive relationships, `USERELATIONSHIP`, `TREATAS` over a
+  modelled relationship, a separate table per role, `CROSSFILTER` in a measure, both
+  directions on the model, and calculation groups over date roles. It also covers
+  `kairos-ext:measureHomeTable` for a measure that reads two tables. It names the
+  anti-patterns: fact-to-fact relationships, lookup measures that stand in for a dimension,
+  `TREATAS` between unrelated tables, a bidirectional relationship for one measure's sake,
+  and `USERELATIONSHIP` against a table with a row filter. (#1205)
+- **Two new semantic-model practices** (design guidance):
+  `semantic-model.virtual-relationship-over-a-modelled-edge` and
+  `semantic-model.attributes-are-dimensions-not-lookup-measures`.
+  `semantic-model.role-playing-dimension` now covers a table with a row filter (`TREATAS`)
+  and a role filtered together with another (a separate table). The `kairos-design-data-product`
+  skill points to the guide. (#1205)
+- **A hub release is cut by pushing the tag only.** The managed `CICD.md` and the
+  `kairos-toolkit-ops` skill say not to run `gh release create` by hand, and how to recover when
+  someone did (#1244).
+
 ## [5.38.0rc3] — 2026-12-12
 
 ### Changed
