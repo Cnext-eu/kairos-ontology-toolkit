@@ -330,5 +330,6 @@ during cleanup.
 | [DD-265](decisions/dd-265-row-level-security-is-generated-from-grant-tables-or-across-grants-and-inside-one.md) | Row-level security is generated from grant tables: OR across grants, AND inside one | Accepted | 2026-12-08 |
 | [DD-266](decisions/dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md) | Semantic-model assets are authored per Gold product, not per domain | Accepted | 2026-12-11 |
 | [DD-267](decisions/dd-267-a-measure-whose-dependencies-span-several-tables-names-its-home-table.md) | A measure whose dependencies span several tables names its home table | Accepted | 2026-12-12 |
+| [DD-268](decisions/dd-268-the-calendar-holds-what-is-true-everywhere-and-local-time-holidays-and-today-are-declared.md) | The calendar holds what is true everywhere, and local time, holidays and today are declared | Proposed | 2026-12-12 |
 
 ---
