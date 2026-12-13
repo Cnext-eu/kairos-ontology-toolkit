@@ -87,6 +87,11 @@
     },
     {
       "module": "core/compiler/kernel.py",
+      "function": "_calendar_seed_names",
+      "reason": "extension"
+    },
+    {
+      "module": "core/compiler/kernel.py",
       "function": "_parse_source_relations",
       "reason": "bronze-vocabulary"
     },

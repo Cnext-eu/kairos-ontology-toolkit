@@ -175,6 +175,98 @@ def _holiday_seed_diagnostics(
     ]
 
 
+_SEEDS_PREFIX = "integration/transforms/dbt/seeds/"
+
+
+def _calendar_seed_names(gold_extension: Path) -> tuple[str, ...]:
+    """The hub seeds a domain's calendar profile reads (``holidaySource``), sorted, without
+    repeats.
+
+    Read straight from the Gold extension, because the scope is built before the policy
+    is normalized; a malformed value is left to normalization to report.
+    """
+    if not gold_extension.is_file():
+        return ()
+    from rdflib import Graph
+
+    from ..projections.dbt.policy_rdf import EXT
+
+    graph = Graph()
+    try:
+        graph.parse(gold_extension, format="turtle")
+    except Exception:  # noqa: BLE001 -- a broken extension is reported by its own stage
+        return ()
+    names: list[str] = []
+    for value in sorted(str(item) for item in graph.objects(None, EXT.holidaySource)):
+        try:
+            seed = holiday_seed_name(value)
+        except ValueError:
+            continue
+        if seed is not None and seed not in names:
+            names.append(seed)
+    return tuple(names)
+
+
+def _calendar_seed_files(root: Path, gold_extension: Path) -> list[Path]:
+    """The seed CSVs, and their sibling properties files, a calendar profile reads."""
+    from .dbt_lineage import _find_seed_csv
+
+    files: list[Path] = []
+    for seed in _calendar_seed_names(gold_extension):
+        csv_path = _find_seed_csv(root, seed)
+        if csv_path is None:
+            continue
+        files.append(csv_path)
+        for suffix in sorted(SEED_PROPERTIES_SUFFIXES):
+            sibling = csv_path.with_suffix(suffix)
+            if sibling.is_file():
+                files.append(sibling)
+    return files
+
+
+def _calendar_seed_dependencies(
+    scope: BuildScope, planned: tuple[PlannedDbtDependency, ...]
+) -> tuple[PlannedDbtDependency, ...]:
+    """Publish the seeds the calendar reads, which no binding's closure may reach.
+
+    ``dim_date`` ``ref()``s the ``holidaySource`` seed; a seed was otherwise emitted only
+    when a contracted binding's closure reached it, so the generated project referenced a
+    seed it did not contain and failed ``dbt parse``. A seed a closure already publishes
+    keeps that entry.
+    """
+    gold_extension = Path(scope.hub_root) / "model" / "extensions" / f"{scope.domain}-gold-ext.ttl"
+    wanted = set(_calendar_seed_names(gold_extension))
+    if not wanted:
+        return planned
+    taken = {item.path.casefold() for item in planned}
+    added: list[PlannedDbtDependency] = []
+    for item in scope.inputs:
+        name = item.name.replace("\\", "/")
+        if not name.startswith(_SEEDS_PREFIX) or Path(name).stem not in wanted:
+            continue
+        suffix = Path(name).suffix
+        if suffix == ".csv":
+            kind, model_name = "seed", Path(name).stem
+        elif suffix in SEED_PROPERTIES_SUFFIXES:
+            kind, model_name = "seed_properties", ""
+        else:
+            continue
+        path = name.removeprefix("integration/transforms/dbt/")
+        if path.casefold() in taken:
+            continue
+        taken.add(path.casefold())
+        added.append(
+            PlannedDbtDependency(
+                path=path,
+                source_path=name,
+                content=item.content,
+                kind=kind,
+                model_name=model_name,
+            )
+        )
+    return tuple(sorted((*planned, *added), key=lambda item: item.path))
+
+
 def _gold_stage_file(hub_root: str | Path, domain: str, code: str) -> Path:
     """The file an author edits to fix a Gold-stage diagnostic.
 
@@ -1374,6 +1466,14 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
         )
     relations.extend(dbt_relations)
     inputs.extend(dbt_provenance)
+    # The seed the calendar reads joins the closure: it decides dim_date.is_holiday, so a
+    # seed edit must change the hash (DD-268).
+    known_inputs = {item.name for item in inputs}
+    for path in _calendar_seed_files(root, gold_extension):
+        name = path.relative_to(root).as_posix()
+        if name not in known_inputs:
+            known_inputs.add(name)
+            inputs.append(ProvenanceInput(name, path.read_text(encoding="utf-8")))
     for path_text in ontology_paths:
         path = Path(path_text)
         if path.is_file():
@@ -5110,6 +5210,7 @@ def build_compile_plan(hub_root: str | Path, domain: str) -> CompilePlan:
     dbt_dependencies, dependency_diagnostics = _planned_dbt_dependencies(
         dbt_closures, scope, artifact_paths
     )
+    dbt_dependencies = _calendar_seed_dependencies(scope, dbt_dependencies)
     diagnostics.extend(closure_diagnostics)
     diagnostics.extend(dependency_diagnostics)
     conformance_owner = {
