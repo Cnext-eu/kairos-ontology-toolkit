@@ -3238,8 +3238,8 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
                 f"holidaySource {holiday_source.value!r}: the calendar no longer reads a "
                 "holiday seed. Keep the holiday list as hub reference data with its own "
                 "binding, and pick the locality in a working-day measure; set holidaySource "
-                "to a policy such as 'none-approved' (DD-268 §6, how-to 'Handle dates and "
-                "time')"
+                "to a policy such as 'none-approved' (DD-268 section 6, how-to 'Handle dates "
+                "and time')"
             ),
             rule_id="DD-268-holidays",
             resource_uri=fact.resource_uri,
