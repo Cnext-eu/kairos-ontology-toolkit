@@ -937,8 +937,6 @@ class CalendarFact:
     period_closure: AuthoredValuesFact
     role_playing_dates: AuthoredValuesFact
     approval_status: AuthoredValuesFact
-    #: ``kairos-ext:holidayCalendarCode`` (DD-268 §6); None when not authored.
-    holiday_calendar_code: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1216,9 +1214,6 @@ class CalendarProfileSpec:
     period_closure: EffectiveValue[str]
     role_playing_dates: EffectiveValue[tuple[str, ...]]
     approval_status: EffectiveValue[str]
-    #: The holiday seed's ``calendar_code`` that marks ``is_holiday`` (DD-268 §6). Set
-    #: exactly when the holiday source is a seed.
-    holiday_calendar_code: EffectiveValue[str] | None = None
 
     @property
     def approved(self) -> bool:

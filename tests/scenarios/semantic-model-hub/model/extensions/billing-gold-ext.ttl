@@ -17,8 +17,7 @@ billing:BillingCalendar a kairos-ext:CalendarProfile ;
   kairos-ext:fiscalYearStartMonth 1 ;
   kairos-ext:weekPattern "iso-8601-monday" ;
   kairos-ext:calendarLocale "en-BE" ;
-  kairos-ext:holidaySource "seed:public_holidays" ;
-  kairos-ext:holidayCalendarCode "BE" ;
+  kairos-ext:holidaySource "none-approved" ;
   kairos-ext:calendarTimeZone "Europe/Brussels" ;
   kairos-ext:periodClosurePolicy "finance-approved-period-status" ;
   kairos-ext:calendarApprovalStatus "approved" .

@@ -330,9 +330,6 @@ class GoldCalendarSpec:
     period_closure: str
     roles: tuple[GoldCalendarRoleSpec, ...]
     approved: bool
-    #: The holiday seed's ``calendar_code`` whose dates mark ``is_holiday`` (DD-268 §6);
-    #: empty unless the holiday source is a seed.
-    holiday_calendar_code: str = ""
     #: The other calendar profiles, identical in every setting, that contributed roles to
     #: this one (#859). Empty for a product with one declaring domain.
     contributing_profiles: tuple[str, ...] = ()

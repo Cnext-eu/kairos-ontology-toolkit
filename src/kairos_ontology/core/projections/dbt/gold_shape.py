@@ -1222,9 +1222,6 @@ def _shape_calendar(
         week_pattern=source.week_pattern.value,
         locale=source.locale.value,
         holiday_source=source.holiday_source.value,
-        holiday_calendar_code=(
-            source.holiday_calendar_code.value if source.holiday_calendar_code else ""
-        ),
         time_zone=source.time_zone.value,
         period_closure=source.period_closure.value,
         roles=tuple(sorted(roles, key=lambda item: item.role_name.casefold())),
@@ -2260,17 +2257,10 @@ _CALENDAR_IDENTITY = (
     "week_pattern",
     "locale",
     "holiday_source",
-    "holiday_calendar_code",
     "time_zone",
     "period_closure",
     "approval_status",
 )
-
-
-def _setting(calendar, name: str):
-    """A calendar setting's value; None for an optional setting that was not authored."""
-    value = getattr(calendar, name)
-    return None if value is None else value.value
 
 
 def _product_calendar(members):
@@ -2298,7 +2288,7 @@ def _product_calendar(members):
         different = [
             name
             for name in _CALENDAR_IDENTITY
-            if _setting(base, name) != _setting(other, name)
+            if getattr(base, name).value != getattr(other, name).value
         ]
         if different:
             names = ", ".join(m.ontology_name for m in declaring)

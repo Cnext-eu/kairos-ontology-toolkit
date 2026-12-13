@@ -125,16 +125,16 @@ New date SQL uses dbt's cross-database macros (`dateadd`, `datediff`, `date_trun
 A branch per adapter is kept only where dbt has none: ISO weekday, week and year (Fabric
 depends on the session's first day of the week), and day and month names.
 
-**6. A holiday list is local reference data.** `holidaySource "seed:<name>"` names a hub seed
-with `holiday_date` and `calendar_code` columns; `holiday_name` is optional. The profile names
-one default calendar code (`kairos-ext:holidayCalendarCode`, required with a seed), and
-`dim_date.is_holiday` is true on that code's dates. A seed the hub does not have fails the
-compile, not the dbt build. The seed
-follows the reference-seed rules of [DD-257](dd-257-a-reference-list-is-shipped-loaded-by-the-hub-or-owned-by-a-source-and-its-extensions.md)
-and [DD-260](dd-260-a-generated-seed-lives-in-the-reference-seed-folder-and-is-regenerated-where-it-lives.md).
-A seed that ends before the calendar does is reported, because later years would read "no
-holiday". `calendar_code` is required from the start: adding it later would break every hub's
-seed.
+**6. A holiday list is hub reference data, not a calendar setting.** Which days count as
+holidays for business-day logic is a business convention: public, regional, port and company
+closures, per country or region, changed by government decisions rather than toolkit releases.
+The hub models its holiday list like any other reference list
+([DD-257](dd-257-a-reference-list-is-shipped-loaded-by-the-hub-or-owned-by-a-source-and-its-extensions.md),
+[DD-260](dd-260-a-generated-seed-lives-in-the-reference-seed-folder-and-is-regenerated-where-it-lives.md)):
+a seed with a class and a binding, published through that binding as every hub seed is. A
+working-day measure reads it and picks the locality. `dim_date` stays the same for every
+reader: `holidaySource` records the hub's policy, `is_holiday` is false for a `none-...` value
+and empty for any other, and the toolkit generates no holiday join.
 
 **7. The toolkit owns what the engine requires; the hub owns business conventions.** What a
 hub can set:
@@ -142,7 +142,7 @@ hub can set:
 | A hub wants | It sets |
 |---|---|
 | A different range, language or time zone | The calendar profile |
-| Its own holiday list | A seed and a default calendar code (section 6) |
+| Its own holiday list | A reference list with its binding (section 6) |
 | Its own period comparisons | An authored calculation group (DD-262) |
 | No date key beside a timestamp | Exclude the timestamp from the Gold table |
 | Fiscal, 4-4-5 or company periods, Sunday-start weeks, its own labels, columns from an enterprise calendar it already has | A calendar extension table |
@@ -154,7 +154,7 @@ Rules:
 
 - the key is unique and date-typed; a day the table does not list gets empty values;
 - a column name the generated calendar already uses is refused;
-- a table that ends before the calendar does is reported, as for holidays;
+- a table that ends before the calendar does is reported;
 - period comparisons over its columns are authored calculation groups. The generated Time
   Intelligence group stays on the Gregorian calendar.
 
@@ -216,13 +216,20 @@ Each waits for a hub that needs it; none is blocked by this record.
 - **A per-product order for Time Intelligence.** No authored group has needed to run
   before it; a product term can set it when one does.
 - **Working days:** weekend patterns per country, a day-per-calendar table, lead times in
-  working days. The `calendar_code` on the holiday seed is the hook.
+  working days, over the hub's holiday list of section 6.
 - **Generated fiscal periods, week-based and rolling items, sequence columns.** A hub that
   needs fiscal or other periods before then supplies them through the extension table of
   section 7.
 - **Translations** of object names, and labels in more than one language.
 
 ### Rejected
+
+- **A holiday seed the calendar reads** (`holidaySource "seed:<name>"` with
+  `holidayCalendarCode`, shipped in 5.38.0 and removed before any hub used it). The generated
+  `dim_date` `ref()`ed hub data that no binding declared, so the seed was not published with the
+  generated project and needed a publication path of its own; it also marked one locality for
+  every product. A country table on top of it (#1261) would have kept the same holidays in a
+  second seed.
 
 - **A column per locality or language** (`is_holiday_be`, `month_name_nl`). It grows with every
   country and makes a shared calendar mean something different per reader.

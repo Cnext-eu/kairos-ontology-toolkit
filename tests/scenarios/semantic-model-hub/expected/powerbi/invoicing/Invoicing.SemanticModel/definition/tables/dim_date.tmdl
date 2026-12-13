@@ -147,7 +147,7 @@ table dim_date
 		sourceColumn: period_closure_policy
 		summarizeBy: none
 
-	/// Whether the date is a holiday: true on a date the holiday seed lists, false when the profile declares no holidays, null when no holiday source is configured.
+	/// Whether the date is a holiday; null when no holiday source is configured.
 	column is_holiday
 		dataType: Boolean
 		lineageTag: 3b1c8a11-3052-0490-293c-71b9f04c34f5
