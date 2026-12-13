@@ -45,7 +45,10 @@ visible for reports that need the time of day.
 
 - **DAX names the key.** `USERELATIONSHIP(fact_payment[posted_at_date], dim_date[full_date])`.
   A measure or calculation item that still names the timestamp fails the compile
-  (`calendar.dax-names-timestamp-role`), with the key to use.
+  (`calendar.dax-names-timestamp-role`), with the key to use. Change the measure's
+  `measureColumnDependency` too: list `fact_payment.posted_at_date`, and keep
+  `fact_payment.posted_at` only if the expression still reads the timestamp itself, for
+  example in `ISBLANK`.
 - **`goldPrimaryRelationship` may name either.** `"fact_payment.posted_at -> dim_date.full_date"`
   is read as the key.
 - **A role on an audit timestamp fails** (`calendar.timestamp-role-without-date-key`). Bind
