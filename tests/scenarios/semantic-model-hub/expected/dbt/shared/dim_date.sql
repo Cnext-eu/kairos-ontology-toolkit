@@ -20,6 +20,7 @@ select
     datepart(iso_week, date_day) as week_number,
     cast(dateadd(day, -(((datediff(day, cast('19000101' as date), date_day) % 7) + 7) % 7), date_day) as date) as week_start_date,
     year(dateadd(day, 3 - (((datediff(day, cast('19000101' as date), date_day) % 7) + 7) % 7), date_day)) as iso_year,
+    {{ dbt.datediff(kairos_as_of_date('Europe/Brussels'), 'date_day', 'day') }} as day_offset,
     1 as fiscal_year_start_month,
     'iso-8601-monday' as week_pattern,
     'en-BE' as calendar_locale,

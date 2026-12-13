@@ -108,6 +108,12 @@ CALENDAR_COLUMNS: tuple[CalendarColumn, ...] = (
         "ISO 8601 week-numbering year: the year of the week's Thursday. Pairs with week_number.",
     ),
     CalendarColumn(
+        "day_offset",
+        "int32",
+        "Whole days from the build's as-of date: 0 on that day, -1 the day before. "
+        "Filter relative dates on it rather than on TODAY(), which is UTC in the service.",
+    ),
+    CalendarColumn(
         "fiscal_year_start_month",
         "int32",
         "Declared fiscal year start month, from the calendar profile.",

@@ -300,6 +300,20 @@ registry. T-SQL has many valid types the registry never names — `nvarchar`, `t
 findings. The rule therefore reports only what is known-wrong and stays silent on everything
 it has no opinion about. Only `fabric-warehouse` is populated today.
 
+### Clock reads (`dbt-contract.clock-read`, DD-268)
+
+A warning for any authored model under `models/` that reads the clock: `getdate()`,
+`getutcdate()`, `sysdatetime()`, `sysutcdatetime()`, `current_date`, `current_timestamp`,
+`now()`, `unix_timestamp()`, `kairos_current_date()` or `kairos_current_timestamp()`.
+Comments (`--`, `/* */`, `{# #}`) are stripped first, and one finding per model lists every
+spelling it found. Unlike the layering warnings it is not limited to `stg_`/`int_merged__`
+models: the cost is the same in any of them. Each read uses the warehouse's zone at the
+moment the model runs, so a build that crosses midnight disagrees with itself, and a value
+relative to today changes in Silver every day. The remedy is `dim_date.day_offset` in Gold,
+or `kairos_as_of_date()`, which converts `run_started_at` to the given IANA zone in Jinja
+and so gives one date for the whole run on both adapters. Generated models are not linted;
+their audit timestamps (`_loaded_at`) are meant to be the load moment.
+
 Seed column-docs YAML is dbt's plain `seeds:` properties form and deliberately carries no
 `meta.kairos` — a seed is not a bindable virtual source, so it is never contract-parsed.
 

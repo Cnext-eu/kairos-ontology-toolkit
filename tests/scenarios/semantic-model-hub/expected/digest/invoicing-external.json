@@ -207,6 +207,12 @@
           "hidden": false,
           "key": false
         },
+        "day_offset": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
         "fiscal_year_start_month": {
           "data_type": "Int64",
           "format": "",

@@ -32,6 +32,9 @@ dependencies = [
     "pyarrow>=14.0.0",
     # JSON-Schema validation of archetype catalog files (issue #203 / DD-090).
     "jsonschema>=4.0.0",
+    # IANA time-zone data for zoneinfo, which has none on Windows: a calendar's declared
+    # time zone is validated at compile time (DD-268). Apache-2.0, data only.
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
