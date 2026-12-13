@@ -77,7 +77,22 @@ If it stores UTC, bind the role to a date the source computed in the calendar's 
 `spark.sql.session.timeZone` set to `UTC` so the key is the stored day. Fabric's
 `datetime2` has no zone and needs nothing.
 
-## 4. Upgrading a hub
+## 4. Role dates are checked in the dbt build
+
+The checks run on your data, as dbt tests:
+
+| Check | Level | Fires when |
+|---|---|---|
+| `kairos_date_in_engine_range` on every business date and timestamp column | error | A value is before 1899-12-30. Power BI cannot represent it, and every query on the column fails. |
+| `<product>__<role>__date_in_calendar` | warning | A role's value is outside the calendar's start and end date. The row matches no date. |
+| `<product>__<role>__date_missing` | warning | More than 10% of the rows have no date in the role. They leave every period view filtered by it. |
+
+The product tests are written to `tests/gold/products/<product>/` by `compile --emit`.
+What to do with a bad value is yours to decide: null it in the binding, correct it at the
+source, or widen the calendar. The model never invents a date. A role that is sparse by
+design, such as a payment date, warns on every build until a per-role threshold exists.
+
+## 5. Upgrading a hub
 
 - **Incremental Gold facts need one full refresh** to receive the new key columns:
   `dbt build --select <model> --full-refresh`. Gold incremental models now fail on a schema
@@ -85,3 +100,5 @@ If it stores UTC, bind the role to a date the source computed in the calendar's 
 - **Measures and calculation items** that relate a timestamp role through the timestamp
   must name the key; the compile lists each one.
 - **Hand-made date columns** beside a timestamp, added as a workaround, can go.
+- **A placeholder date before 1899-12-30 now fails the build.** It already broke every
+  query on its column; map it to null in the binding.

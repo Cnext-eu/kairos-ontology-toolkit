@@ -105,6 +105,26 @@ class GoldColumnSpec:
     expression: str = ""
 
 
+#: Provenance of the date key a business timestamp gets (DD-268): the derivation names the
+#: timestamp, never a `property:` tag. A copied `property:` tag would make a measure on the
+#: timestamp's property resolve to two columns (`_column_by_property`).
+DATE_KEY_RULE = "rule:DD-268"
+DATE_KEY_DERIVATION = "derived:date-of:"
+
+
+def date_key_name(column_name: str) -> str:
+    """Return the name of the date key beside the timestamp *column_name* (DD-268)."""
+    return f"{column_name}_date"
+
+
+def date_key_source(column: GoldColumnSpec) -> str:
+    """Return the timestamp *column* is the date key of, or ``""`` (DD-268)."""
+    for item in column.provenance:
+        if item.startswith(DATE_KEY_DERIVATION):
+            return item[len(DATE_KEY_DERIVATION) :]
+    return ""
+
+
 @dataclass(frozen=True, slots=True)
 class GoldTableSpec:
     resource_uri: str

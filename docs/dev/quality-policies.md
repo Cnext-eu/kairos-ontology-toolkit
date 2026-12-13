@@ -344,6 +344,17 @@ Produces `MeasureSpec`.
 - Plus `weekPattern`, `locale`, `holidaySource`, `timeZone`, `periodClosure`, and
   `rolePlayingDates`. Produces `CalendarProfileSpec`.
 
+Role dates are checked on the hub's data, as dbt tests (DD-268 §3):
+
+| Code | Level | dbt test | Written by |
+|---|---|---|---|
+| `calendar.role-date-outside-engine-range` | error | generic `kairos_date_in_engine_range` on every business date and timestamp column of a domain Gold table: a value before 1899-12-30 breaks every query on the column | the domain (`gold_render._schema_yaml`) |
+| `calendar.role-date-outside-calendar` | warn | singular `tests/gold/products/<product>/<product>__<role>__date_in_calendar.sql` | the product step of `compile --emit` (`gold_date_checks.py`) |
+| `calendar.role-date-missing` | warn | singular `..._date_missing.sql`: more than 10% of the rows have no date | the product step |
+
+A role on a timestamp is checked on its date key. Only an approved calendar writes the
+product tests.
+
 ### 4.4 Row-level security — DD-263
 
 Security is authored per Gold product and read only from `model/security/*.ttl`
@@ -423,6 +434,7 @@ macros run as data tests).
 | **Data quality (DD-115)** | one **singular dbt test** per DQ rule over the rule's result relation (`severity=error` for `block`, else `warn`; tagged `kairos-dq` + category) | `quality_renderers.py` `render_dq_test` |
 | **Gold tables (DD-112)** | `not_null` on non-nullable columns; `unique` on the primary key | `gold_render.py` |
 | **Gold calendar (DD-113)** | `not_null` + `unique` on `date_key` and `full_date` of the generated `dim_date` (only when the calendar is approved) | `gold_render.py` |
+| **Role dates (DD-268)** | `kairos_date_in_engine_range` (error) on business date/timestamp columns; per product and role, singular tests for values outside the calendar and for more than 10% missing (warn) | `gold_render.py`, `gold_date_checks.py` |
 | **Measures (DD-113)** | governed `validationTests` references (required for `validated`/`approved` lifecycle) carried as test evidence | `_normalize_measures` |
 | **Security RLS/OLS (DD-113)** | governed `positiveTests` + `negativeTests` references (evidence required) | `_normalize_security` |
 | **Multi-source (DD-108)** | `reconciliationTests` references (row-level, approved only for exactly-equivalent) carried in model metadata | `shape.py` metadata |

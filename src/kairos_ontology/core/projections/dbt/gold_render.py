@@ -29,6 +29,8 @@ from .gold_security.security_render import (
     security_tmdl,
 )
 from .gold_specs import (
+    GoldColumnSpec,
+    date_key_source,
     DimensionalGoldSpec,
     GoldCalculationGroupSpec,
     GoldCalendarSpec,
@@ -47,7 +49,13 @@ from .gold_tmdl import (
     _quoted,
     _tmdl_text,
 )
-from .policy_specs import CanonicalTypeKind, CanonicalTypeSpec, GoldTableRole, ParameterKind
+from .policy_specs import (
+    CanonicalTypeKind,
+    CanonicalTypeSpec,
+    GoldTableRole,
+    ParameterKind,
+    SilverColumnRole,
+)
 from ..shared import er_edge, mermaid_frontmatter, mermaid_provenance_comment
 
 
@@ -338,6 +346,25 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
     )
 
 
+#: DD-268 §3, `calendar.role-date-outside-engine-range`: the generic test in
+#: `kairos_date_tests.sql`. It fails the build, because one value outside the range the
+#: Power BI engine represents breaks every query on the column, whatever product reads it.
+ENGINE_RANGE_TEST = "kairos_date_in_engine_range"
+
+
+def _is_business_date(column: GoldColumnSpec) -> bool:
+    """Whether *column* is a business date or timestamp the engine-range test covers.
+
+    A timestamp's date key is left out: it is the timestamp's own day, so the timestamp's
+    test covers it. Technical columns (audit, history) are written by the pipeline.
+    """
+    return (
+        column.canonical_type.kind in {CanonicalTypeKind.DATE, CanonicalTypeKind.TIMESTAMP}
+        and column.role == SilverColumnRole.BUSINESS.value
+        and not date_key_source(column)
+    )
+
+
 def _schema_yaml(
     spec: DimensionalGoldSpec,
     physical: GoldPhysicalPlan,
@@ -346,6 +373,7 @@ def _schema_yaml(
     models: list[dict] = []
     for table in spec.tables:
         plan = physical_by_name[table.name]
+        dated = {column.name for column in table.columns if _is_business_date(column)}
         columns = []
         for column in plan.columns:
             tests: list[str] = []
@@ -353,6 +381,8 @@ def _schema_yaml(
                 tests.append("not_null")
             if column.name == plan.primary_key:
                 tests.append("unique")
+            if column.name in dated:
+                tests.append(ENGINE_RANGE_TEST)
             columns.append(
                 {
                     "name": column.name,
