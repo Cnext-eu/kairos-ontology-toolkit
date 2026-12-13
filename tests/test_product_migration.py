@@ -99,15 +99,18 @@ def test_the_migration_gives_the_hand_migrated_files(hub: Path):
     assert result.exit_code == 0, result.output
     for relative in (
         "model/products/customers.ttl",
-        "model/extensions/billing-gold-ext.ttl",
         "model/extensions/party-gold-ext.ttl",
     ):
         assert _same(hub / relative, baseline.HUB / relative), relative
-    # The scenario's invoicing product has grown since its migration (DD-268 added a
-    # timestamp role), so the hand-migrated file is kept as it was.
+    # The scenario has grown since its migration (DD-268 added a timestamp role to the
+    # invoicing product and a holiday seed to the billing calendar), so those two
+    # hand-migrated files are kept as they were.
     assert _same(hub / "model/products/invoicing.ttl", FIXTURE / "products" / "invoicing.ttl"), (
         "model/products/invoicing.ttl"
     )
+    assert _same(
+        hub / "model/extensions/billing-gold-ext.ttl", FIXTURE / "migrated" / "billing-gold-ext.ttl"
+    ), "model/extensions/billing-gold-ext.ttl"
 
 
 def test_the_migrated_hub_compiles(hub: Path):

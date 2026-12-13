@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from ..uri_utils import camel_to_snake
-from .calendar_columns import ISO_WEEK_PATTERNS
+from .calendar_columns import ISO_WEEK_PATTERNS, holiday_seed_name
 from .diagnostics import (
     Diagnostic,
     DiagnosticCollector,
@@ -3152,6 +3152,55 @@ def _normalize_report_objects(
     )
 
 
+#: A holiday calendar code is rendered into a SQL string literal, so it is checked, not quoted.
+_HOLIDAY_CALENDAR_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
+def _holiday_calendar_code(fact: CalendarFact, seed: str | None) -> EffectiveValue[str] | None:
+    """The seed's ``calendar_code`` that marks ``is_holiday`` (DD-268 §6).
+
+    Required with a ``seed:`` holiday source, because the seed holds every locality's
+    holidays and the calendar can mark only one; refused with any other source, where it
+    would silently mean nothing.
+    """
+    authored = fact.holiday_calendar_code
+    if seed is None:
+        if authored is not None and authored.values:
+            raise PolicyNormalizationError(
+                "calendar.holiday-calendar-code-without-seed",
+                (
+                    "holidayCalendarCode only applies to a holidaySource \"seed:<name>\"; "
+                    "remove it or name the holiday seed (DD-268)"
+                ),
+                rule_id="DD-268-holidays",
+                resource_uri=fact.resource_uri,
+            )
+        return None
+    if authored is None or not authored.values:
+        raise PolicyNormalizationError(
+            "calendar.missing-holiday-calendar-code",
+            (
+                f"holidaySource \"seed:{seed}\" needs a holidayCalendarCode: the seed holds "
+                "the holidays of every locality, one calendar_code each, and the calendar "
+                "marks the dates of one (DD-268)"
+            ),
+            rule_id="DD-268-holidays",
+            resource_uri=fact.resource_uri,
+        )
+    code = _text(authored, "holiday calendar code", "DD-268-holidays")
+    if not _HOLIDAY_CALENDAR_CODE.fullmatch(code.value):
+        raise PolicyNormalizationError(
+            "calendar.invalid-holiday-calendar-code",
+            (
+                f"holidayCalendarCode {code.value!r} must be letters, digits, '_', '.' or "
+                "'-', starting with a letter or digit, such as 'BE' or 'US-NY' (DD-268)"
+            ),
+            rule_id="DD-268-holidays",
+            resource_uri=fact.resource_uri,
+        )
+    return code
+
+
 def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
     start = _text(fact.start_date, "calendar start date", "DD-113-calendar")
     end = _text(fact.end_date, "calendar end date", "DD-113-calendar")
@@ -3229,6 +3278,17 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             rule_id="DD-268-as-of-date",
             resource_uri=fact.resource_uri,
         )
+    holiday_source = _text(fact.holiday_source, "calendar holiday source", "DD-113-calendar")
+    try:
+        seed = holiday_seed_name(holiday_source.value)
+    except ValueError as error:
+        raise PolicyNormalizationError(
+            "calendar.invalid-holiday-source",
+            str(error),
+            rule_id="DD-113-calendar",
+            resource_uri=fact.resource_uri,
+        ) from error
+    holiday_calendar_code = _holiday_calendar_code(fact, seed)
     return CalendarProfileSpec(
         resource_uri=fact.resource_uri,
         start_date=start,
@@ -3240,11 +3300,8 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         ),
         week_pattern=week_pattern,
         locale=_text(fact.locale, "calendar locale", "DD-113-calendar"),
-        holiday_source=_text(
-            fact.holiday_source,
-            "calendar holiday source",
-            "DD-113-calendar",
-        ),
+        holiday_source=holiday_source,
+        holiday_calendar_code=holiday_calendar_code,
         time_zone=time_zone,
         period_closure=_text(
             fact.period_closure,

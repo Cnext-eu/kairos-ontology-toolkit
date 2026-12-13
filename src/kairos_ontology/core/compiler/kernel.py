@@ -36,6 +36,7 @@ from ..projections.dbt.canonical_hash import temporal_match_count_column
 from ..projections.dbt.diagnostics import ExecutionMode
 from ..projections.dbt.mapping_specs import SourceMappings
 from ..projections.dbt.mapping_renderers import quote_mapping_identifier
+from ..projections.dbt.calendar_columns import holiday_seed_name
 from ..projections.dbt.policy_bind import EXT as _EXT_NS
 from ..projections.dbt.policy_bind import _data_quality_rules, bind_policy_facts
 from ..projections.dbt.gold_specs import GoldContractError
@@ -139,6 +140,39 @@ def security_extension_path(hub_root: str | Path, domain: str) -> Path:
     """The retired ``<domain>-security-ext.ttl``: security now lives in ``model/security/``
     (DD-263), so this file, when it still exists, is only refused."""
     return Path(hub_root) / "model" / "extensions" / f"{domain}-security-ext.ttl"
+
+
+def _holiday_seed_diagnostics(
+    contract, hub_root: str | Path, domain: str
+) -> list[CompileDiagnostic]:
+    """DD-268 §6: a holiday seed the hub does not have fails the compile, not the dbt build.
+
+    The calendar renders ``ref('<seed>')``; without the seed every ``dbt build`` of the hub
+    fails at parse, long after the author could have fixed the name.
+    """
+    from .dbt_lineage import _find_seed_csv
+
+    gold = getattr(getattr(contract, "policy", None), "gold", None)
+    calendar = getattr(gold, "calendar", None)
+    if calendar is None:
+        return []
+    seed = holiday_seed_name(calendar.holiday_source.value)
+    if seed is None or _find_seed_csv(Path(hub_root), seed) is not None:
+        return []
+    return [
+        CompileDiagnostic(
+            code="calendar.missing-holiday-seed",
+            message=(
+                f"holidaySource names the seed {seed!r}, but the hub has no single "
+                f"{seed}.csv under integration/transforms/dbt/seeds/; add it, with "
+                "holiday_date and calendar_code columns, or fix the name (DD-268)"
+            ),
+            location=SourceLocation(
+                path=str(_gold_stage_file(hub_root, domain, "calendar.missing-holiday-seed"))
+            ),
+            rule_id="DD-268-holidays",
+        )
+    ]
 
 
 def _gold_stage_file(hub_root: str | Path, domain: str, code: str) -> Path:
@@ -4972,6 +5006,7 @@ def build_compile_plan(hub_root: str | Path, domain: str) -> CompilePlan:
                 contracted_input_uris=contracted_input_uris,
             )
             contract = normalize_contract(merged, ExecutionMode.FAIL_FAST)
+            diagnostics.extend(_holiday_seed_diagnostics(contract, scope.hub_root, context.domain))
             shaped = _project_relationship_match_counts(
                 shape_project(contract), tuple(valid_bindings), context
             )

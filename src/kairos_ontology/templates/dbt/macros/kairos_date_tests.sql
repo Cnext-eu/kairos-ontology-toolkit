@@ -11,6 +11,16 @@ from {{ model }}
 where cast({{ column_name }} as date) < cast('1899-12-30' as date)
 {% endmacro %}
 
+-- DD-268 §6: the holiday seed must list a date of the calendar code in the calendar's last
+-- year; otherwise every later year reads "no holiday". Returns one row when it does not.
+{% macro test_kairos_holiday_seed_covers_calendar(model, seed, calendar_code, last_year_start) %}
+select max(cast(holiday_date as date)) as last_holiday
+from {{ ref(seed) }}
+where calendar_code = '{{ calendar_code }}'
+having max(cast(holiday_date as date)) is null
+    or max(cast(holiday_date as date)) < cast('{{ last_year_start }}' as date)
+{% endmacro %}
+
 -- DD-268 §5: the generated dim_date, checked on dates its SQL is easy to get wrong on. The
 -- expected values are computed by the toolkit from the date alone; a date outside the
 -- calendar's range is not in dim_date and is skipped by the join.

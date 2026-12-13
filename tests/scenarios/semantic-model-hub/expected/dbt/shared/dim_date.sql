@@ -26,5 +26,11 @@ select
     'en-BE' as calendar_locale,
     'Europe/Brussels' as calendar_time_zone,
     'finance-approved-period-status' as period_closure_policy,
-    cast(0 as bit) as is_holiday
+    case when holiday.holiday_date is not null then cast(1 as bit) else cast(0 as bit) end as is_holiday
 from date_spine
+left join (
+    select distinct cast(holiday_date as date) as holiday_date
+    from {{ ref('public_holidays') }}
+    where calendar_code = 'BE'
+) as holiday
+    on holiday.holiday_date = cast(date_day as date)

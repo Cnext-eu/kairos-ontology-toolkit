@@ -55,6 +55,13 @@ models:
           iso_year: 2026
       config:
         severity: warn
+  - kairos_holiday_seed_covers_calendar:
+      arguments:
+        seed: public_holidays
+        calendar_code: BE
+        last_year_start: '2030-01-01'
+      config:
+        severity: warn
   columns:
   - name: date_key
     description: YYYYMMDD date key.
@@ -144,4 +151,6 @@ models:
     tests:
     - not_null
   - name: is_holiday
-    description: Whether the date is a holiday; null when no holiday source is configured.
+    description: 'Whether the date is a holiday: true on a date the holiday seed lists,
+      false when the profile declares no holidays, null when no holiday source is
+      configured.'

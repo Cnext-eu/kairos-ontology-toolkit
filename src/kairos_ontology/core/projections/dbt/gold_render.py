@@ -11,7 +11,13 @@ from datetime import date
 import yaml
 
 from .bpa_profile import ignore_annotation, is_bpa_rule
-from .calendar_columns import CALENDAR_COLUMNS, known_date_rows
+from .calendar_columns import (
+    CALENDAR_COLUMNS,
+    HOLIDAY_SEED_CODE_COLUMN,
+    HOLIDAY_SEED_DATE_COLUMN,
+    holiday_seed_name,
+    known_date_rows,
+)
 from .capabilities import physical_canonical_type
 from .gold_assert import assert_gold_semantics
 from .gold_connection import (
@@ -240,6 +246,69 @@ def _dbt_current_sql(table: GoldTableSpec, physical: GoldPhysicalTablePlan) -> s
     )
 
 
+def _is_holiday_sql(
+    holiday_source: str, boolean_type: str, false_literal: str, databricks: bool
+) -> str:
+    """The ``is_holiday`` select item for the calendar's holiday source.
+
+    ``seed:<name>`` reads the hub seed joined in ``_holiday_join_sql``; ``none-...`` is FALSE
+    on every day; any other source is NULL, because the generator cannot read it.
+    """
+    if holiday_seed_name(holiday_source) is not None:
+        true_literal = "true" if databricks else f"cast(1 as {boolean_type})"
+        return (
+            f"    case when holiday.{HOLIDAY_SEED_DATE_COLUMN} is not null "
+            f"then {true_literal} else {false_literal} end as is_holiday"
+        )
+    if holiday_source.startswith("none-"):
+        return f"    {false_literal} as is_holiday"
+    return f"    cast(null as {boolean_type}) as is_holiday"
+
+
+def _holiday_join_sql(holiday_source: str, calendar_code: str = "") -> list[str]:
+    """The join to a ``seed:<name>`` holiday source, or nothing for any other source.
+
+    The seed's dates are made distinct first, so a date listed twice (two holidays on one
+    day, or one holiday entered twice) cannot duplicate a calendar row. Only the profile's
+    calendar code is read (DD-268 §6): the seed holds every locality's holidays.
+    """
+    seed = holiday_seed_name(holiday_source)
+    if seed is None:
+        return []
+    column = HOLIDAY_SEED_DATE_COLUMN
+    return [
+        "left join (",
+        f"    select distinct cast({column} as date) as {column}",
+        f"    from {{{{ ref('{seed}') }}}}",
+        f"    where {HOLIDAY_SEED_CODE_COLUMN} = '{calendar_code}'",
+        ") as holiday",
+        f"    on holiday.{column} = cast(date_day as date)",
+    ]
+
+
+def _holiday_coverage_tests(calendar: GoldCalendarSpec) -> list[dict]:
+    """DD-268 §6: warn when the holiday seed lists no date in the calendar's last year.
+
+    Every later year would read "no holiday", so a seed nobody extended shows in the build
+    instead of as a wrong working-day count. Nothing for a calendar without a seed.
+    """
+    seed = holiday_seed_name(calendar.holiday_source)
+    if seed is None:
+        return []
+    return [
+        {
+            "kairos_holiday_seed_covers_calendar": {
+                "arguments": {
+                    "seed": seed,
+                    "calendar_code": calendar.holiday_calendar_code,
+                    "last_year_start": f"{calendar.end_date[:4]}-01-01",
+                },
+                "config": {"severity": "warn"},
+            }
+        }
+    ]
+
+
 def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
     """Render the governed calendar model for one adapter (#776).
 
@@ -370,12 +439,9 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
             f"    {_quoted(calendar.locale)} as calendar_locale,",
             f"    {_quoted(calendar.time_zone)} as calendar_time_zone,",
             f"    {_quoted(calendar.period_closure)} as period_closure_policy,",
-            (
-                f"    {false_literal} as is_holiday"
-                if calendar.holiday_source.startswith("none-")
-                else f"    cast(null as {boolean_type}) as is_holiday"
-            ),
+            _is_holiday_sql(calendar.holiday_source, boolean_type, false_literal, databricks),
             "from date_spine",
+            *_holiday_join_sql(calendar.holiday_source, calendar.holiday_calendar_code),
             "",
         ]
     )
@@ -567,7 +633,8 @@ def render_gold_dbt_artifacts(
                                     "arguments": {"expected": known_date_rows()},
                                     "config": {"severity": "warn"},
                                 }
-                            }
+                            },
+                            *_holiday_coverage_tests(spec.calendar),
                         ],
                         "columns": [
                             {
@@ -2103,6 +2170,7 @@ def gold_product_report(
                 "week_pattern": spec.calendar.week_pattern,
                 "locale": spec.calendar.locale,
                 "holiday_source": spec.calendar.holiday_source,
+                "holiday_calendar_code": spec.calendar.holiday_calendar_code,
                 "time_zone": spec.calendar.time_zone,
                 "period_closure": spec.calendar.period_closure,
                 "roles": [
