@@ -18,7 +18,12 @@ from .gold_shape_checks import (
     timestamp_role_references,
 )
 from .gold_materialize import _TMDL_TYPES
-from .calendar_columns import CALENDAR_COLUMN_NAMES, CALENDAR_DATE_TABLE_KEY
+from .calendar_columns import (
+    CALENDAR_COLUMN_NAMES,
+    CALENDAR_DATE_TABLE_KEY,
+    HOLIDAY_TABLE,
+    HOLIDAY_TABLE_COLUMN_NAMES,
+)
 from ..uri_utils import camel_to_snake
 from .gold_security.security_coverage import check_security_coverage, coverage_paths
 from .gold_security.security_shape import shape_security
@@ -395,6 +400,7 @@ def _column_by_property(
     dependency: str,
     *,
     has_calendar: bool = False,
+    holiday_table: bool = False,
 ) -> tuple[str, str] | None:
     exact = [
         (table.name, column.name)
@@ -418,6 +424,8 @@ def _column_by_property(
         # needs `dim_date[full_date]` as a declared column dependency. Resolving it
         # here is what makes that measure authorable at all.
         if has_calendar and table_name == CALENDAR_TABLE and column_name in _CALENDAR_COLUMNS:
+            return table_name, column_name
+        if holiday_table and table_name == HOLIDAY_TABLE and column_name in HOLIDAY_TABLE_COLUMN_NAMES:
             return table_name, column_name
         if any(
             table.name == table_name and any(column.name == column_name for column in table.columns)
@@ -572,6 +580,7 @@ def _shape_measures(
     tables: tuple[GoldTableSpec, ...],
     *,
     has_calendar: bool | None = None,
+    holiday_table: bool | None = None,
     parameters: dict[str, GoldParameterSpec] | None = None,
     relationships: tuple[GoldRelationshipSpec, ...] = (),
 ) -> tuple[GoldMeasureSpec, ...]:
@@ -590,6 +599,11 @@ def _shape_measures(
     """
     if has_calendar is None:
         has_calendar = policy.gold.calendar is not None
+    if holiday_table is None:
+        holiday_table = (
+            policy.gold.calendar is not None
+            and policy.gold.calendar.holiday_table_seed is not None
+        )
     parameters = parameters or {}
     modelled = modelled_edges(relationships)
     by_resource = {item.resource_uri: item for item in policy.gold.measures}
@@ -618,7 +632,9 @@ def _shape_measures(
         measure_dependencies = tuple(shape(item) for item in source.dependencies.measures.value)
         column_dependencies: list[tuple[str, str]] = []
         for dependency in source.dependencies.columns.value:
-            resolved = _column_by_property(tables, dependency, has_calendar=has_calendar)
+            resolved = _column_by_property(
+                tables, dependency, has_calendar=has_calendar, holiday_table=holiday_table
+            )
             if resolved is None:
                 _fail(
                     "measure.missing-column-dependency",
@@ -737,6 +753,7 @@ def _shape_measures(
             known_tables = (
                 {item.name for item in tables}
                 | ({"dim_date"} if has_calendar else set())
+                | ({HOLIDAY_TABLE} if holiday_table else set())
                 | {item.table_name for item in parameter_dependencies}
             )
             referenced_tables = {
@@ -836,6 +853,7 @@ def _resolve_parameter_items(
     measures: tuple[GoldMeasureSpec, ...],
     *,
     has_calendar: bool,
+    holiday_table: bool = False,
 ) -> tuple[GoldParameterSpec, ...]:
     """Resolve each field parameter's items to emitted columns and measures.
 
@@ -856,6 +874,14 @@ def _resolve_parameter_items(
             {
                 f"{CALENDAR_TABLE}.{name}".casefold(): (CALENDAR_TABLE, name)
                 for name in CALENDAR_COLUMN_NAMES
+            }
+        )
+    if holiday_table:
+        table_names.add(HOLIDAY_TABLE.casefold())
+        columns.update(
+            {
+                f"{HOLIDAY_TABLE}.{name}".casefold(): (HOLIDAY_TABLE, name)
+                for name in HOLIDAY_TABLE_COLUMN_NAMES
             }
         )
     emitted = {item.measure_id.casefold(): item for item in measures if item.emitted}
@@ -912,6 +938,7 @@ def _shape_calculation_groups(
     *,
     has_calendar: bool,
     time_intelligence: bool,
+    holiday_table: bool = False,
 ) -> tuple[GoldCalculationGroupSpec, ...]:
     """Shape every authored calculation group against the product (#1113, DD-262).
 
@@ -927,6 +954,7 @@ def _shape_calculation_groups(
     known_tables = (
         {table.name for table in tables}
         | ({CALENDAR_TABLE} if has_calendar else set())
+        | ({HOLIDAY_TABLE} if holiday_table else set())
         | {item.table_name for item in parameters}
     )
     model_names = {item.name for item in measures if item.emitted}
@@ -964,7 +992,9 @@ def _shape_calculation_groups(
             for item in group.items:
                 dependencies: list[tuple[str, str]] = []
                 for dependency in item.column_dependencies:
-                    found = _column_by_property(tables, dependency, has_calendar=has_calendar)
+                    found = _column_by_property(
+                        tables, dependency, has_calendar=has_calendar, holiday_table=holiday_table
+                    )
                     if found is None:
                         _fail(
                             "calculation-group.missing-column-dependency",
@@ -1038,6 +1068,7 @@ def _check_report_object_names(
     *,
     has_calendar: bool,
     time_intelligence: bool,
+    holiday_table: bool = False,
 ) -> None:
     """Parameters and calculation groups are tables: their names are the model's (#1113).
 
@@ -1051,8 +1082,12 @@ def _check_report_object_names(
         taken[CALENDAR_TABLE.casefold()] = f"calendar table {CALENDAR_TABLE!r}"
     if time_intelligence:
         taken["time intelligence"] = "the Time Intelligence calculation group"
-    files = {table.name.casefold() for table in tables} | (
-        {CALENDAR_TABLE.casefold()} if has_calendar else set()
+    if holiday_table:
+        taken[HOLIDAY_TABLE.casefold()] = f"holiday table {HOLIDAY_TABLE!r}"
+    files = (
+        {table.name.casefold() for table in tables}
+        | ({CALENDAR_TABLE.casefold()} if has_calendar else set())
+        | ({HOLIDAY_TABLE.casefold()} if holiday_table else set())
     )
     objects = [
         (item.parameter_id, item.display_name, "parameter", item.resource_uri, "DD-262-parameter")
@@ -1224,6 +1259,9 @@ def _shape_calendar(
         holiday_source=source.holiday_source.value,
         holiday_calendar_code=(
             source.holiday_calendar_code.value if source.holiday_calendar_code else ""
+        ),
+        holiday_table_seed=(
+            source.holiday_table_seed.value if source.holiday_table_seed else ""
         ),
         time_zone=source.time_zone.value,
         period_closure=source.period_closure.value,
@@ -2261,6 +2299,7 @@ _CALENDAR_IDENTITY = (
     "locale",
     "holiday_source",
     "holiday_calendar_code",
+    "holiday_table_seed",
     "time_zone",
     "period_closure",
     "approval_status",
@@ -2464,6 +2503,7 @@ def _shape_bpa_ignores(
     relationships: tuple[GoldRelationshipSpec, ...],
     *,
     has_calendar: bool,
+    holiday_table: bool = False,
     parameters: tuple[GoldParameterSpec, ...] = (),
     calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> tuple[BpaIgnore, ...]:
@@ -2482,6 +2522,11 @@ def _shape_bpa_ignores(
     if has_calendar:
         table_names["dim_date"] = "dim_date"
         columns.update({f"dim_date.{name}": f"dim_date.{name}" for name in CALENDAR_COLUMN_NAMES})
+    if holiday_table:
+        table_names[HOLIDAY_TABLE] = HOLIDAY_TABLE
+        columns.update(
+            {f"{HOLIDAY_TABLE}.{name}": f"{HOLIDAY_TABLE}.{name}" for name in HOLIDAY_TABLE_COLUMN_NAMES}
+        )
     # #1113: a parameter or calculation group is a table a practice exception may name.
     for parameter in parameters:
         table_names[parameter.table_name.casefold()] = parameter.table_name
@@ -2882,6 +2927,9 @@ def _shape_dimensional_product(
         ordered = _select_columns(ordered, selected_columns, relationships, members)
 
     base_parameters = _product_parameters(members)
+    # The country holiday table rides on the calendar (holidayTableSource): a measure may
+    # read it, and its name is taken, wherever the calendar is.
+    holiday_table = calendar is not None and bool(calendar.holiday_table_seed)
     parameter_map = {item.parameter_id.casefold(): item for item in base_parameters}
     measures: list[GoldMeasureSpec] = []
     measure_owner: dict[str, str] = {}
@@ -2890,6 +2938,7 @@ def _shape_dimensional_product(
             member.policy,
             ordered,
             has_calendar=calendar is not None,
+            holiday_table=holiday_table,
             parameters=parameter_map,
             relationships=relationships,
         ):
@@ -2965,6 +3014,7 @@ def _shape_dimensional_product(
         ),
         has_calendar=calendar is not None,
         time_intelligence=time_intelligence,
+        holiday_table=holiday_table,
     )
     parameters = _resolve_parameter_items(
         members,
@@ -2972,6 +3022,7 @@ def _shape_dimensional_product(
         ordered,
         ordered_measures,
         has_calendar=time_intelligence,
+        holiday_table=holiday_table and time_intelligence,
     )
     calculation_groups = _shape_calculation_groups(
         members,
@@ -2980,6 +3031,7 @@ def _shape_dimensional_product(
         parameters,
         has_calendar=calendar is not None,
         time_intelligence=time_intelligence,
+        holiday_table=holiday_table,
     )
     bpa_ignores = _shape_bpa_ignores(
         members,
@@ -2987,6 +3039,7 @@ def _shape_dimensional_product(
         ordered_measures,
         relationships,
         has_calendar=calendar is not None and calendar.approved,
+        holiday_table=holiday_table and calendar.approved,
         parameters=parameters,
         calculation_groups=calculation_groups,
     )

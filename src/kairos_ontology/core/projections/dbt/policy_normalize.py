@@ -3201,6 +3201,40 @@ def _holiday_calendar_code(fact: CalendarFact, seed: str | None) -> EffectiveVal
     return code
 
 
+def _holiday_table_seed(fact: CalendarFact) -> EffectiveValue[str] | None:
+    """The seed of the country holiday table ``dim_public_holiday``, or None.
+
+    ``holidayTableSource "seed:<name>"`` names a hub seed holding every country's public
+    holidays (``country_code``, ``holiday_date``, ``holiday_name``, ``source``). It is
+    independent of ``holidaySource``: ``dim_date`` stays country-neutral, and a
+    business-day measure picks the country from this table.
+    """
+    authored = fact.holiday_table_source
+    if authored is None or not authored.values:
+        return None
+    source = _text(authored, "holiday table source", "DD-268-holidays")
+    try:
+        seed = holiday_seed_name(source.value, "holidayTableSource")
+    except ValueError as error:
+        raise PolicyNormalizationError(
+            "calendar.invalid-holiday-table-source",
+            str(error),
+            rule_id="DD-268-holidays",
+            resource_uri=fact.resource_uri,
+        ) from error
+    if seed is None:
+        raise PolicyNormalizationError(
+            "calendar.invalid-holiday-table-source",
+            (
+                f"holidayTableSource {source.value!r} must be \"seed:<name>\", naming the hub "
+                "seed of the country holiday table (DD-268)"
+            ),
+            rule_id="DD-268-holidays",
+            resource_uri=fact.resource_uri,
+        )
+    return replace(source, value=seed)
+
+
 def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
     start = _text(fact.start_date, "calendar start date", "DD-113-calendar")
     end = _text(fact.end_date, "calendar end date", "DD-113-calendar")
@@ -3289,6 +3323,7 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             resource_uri=fact.resource_uri,
         ) from error
     holiday_calendar_code = _holiday_calendar_code(fact, seed)
+    holiday_table_seed = _holiday_table_seed(fact)
     return CalendarProfileSpec(
         resource_uri=fact.resource_uri,
         start_date=start,
@@ -3302,6 +3337,7 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         locale=_text(fact.locale, "calendar locale", "DD-113-calendar"),
         holiday_source=holiday_source,
         holiday_calendar_code=holiday_calendar_code,
+        holiday_table_seed=holiday_table_seed,
         time_zone=time_zone,
         period_closure=_text(
             fact.period_closure,

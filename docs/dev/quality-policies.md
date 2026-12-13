@@ -352,6 +352,14 @@ Produces `MeasureSpec`.
   `kairos_holiday_seed_covers_calendar` when the seed lists no date of that code in the
   calendar's last year. `none-…` is false on every day; any other value leaves `is_holiday`
   null (DD-268 §6).
+- `holidayTableSource` `seed:<name>` adds the country holiday table `dim_public_holiday`
+  (columns `country_code`, `holiday_date`, `holiday_name`, `source`) beside a country-neutral
+  `dim_date`. The value must be `seed:` plus a dbt seed name
+  (`invalid-holiday-table-source`); a missing seed fails the compile
+  (`calendar.missing-holiday-seed`), and so does a missing column
+  (`calendar.holiday-table-seed-columns`). The table's tests fail the build on a duplicate
+  (country, day), a code that is not two letters, and a country without a holiday in a
+  calendar year.
 - Plus `weekPattern`, `locale`, `holidaySource`, `timeZone`, `periodClosure`, and
   `rolePlayingDates`. Produces `CalendarProfileSpec`.
 

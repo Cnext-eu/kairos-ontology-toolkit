@@ -1035,6 +1035,12 @@ kairos-ext:holidayCalendarCode a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:CalendarProfile ;
     rdfs:range xsd:string .
 
+kairos-ext:holidayTableSource a owl:AnnotationProperty ;
+    rdfs:label "holiday table source"@en ;
+    rdfs:comment "\"seed:<name>\": the hub seed of the country holiday table dim_public_holiday, one row per country and holiday (country_code, holiday_date, holiday_name, source). Independent of holidaySource: dim_date stays country-neutral, and a business-day measure picks the country from the table. Each country must list a holiday in every calendar year, or the build fails (DD-268)."@en ;
+    rdfs:domain kairos-ext:CalendarProfile ;
+    rdfs:range xsd:string .
+
 kairos-ext:calendarTimeZone a owl:AnnotationProperty ;
     rdfs:label "calendar time zone"@en ;
     rdfs:comment "IANA time zone used for date boundaries."@en ;

@@ -18,6 +18,7 @@ ref table fact_invoice
 ref table fact_payment
 ref table dim_date
 ref table 'Time Intelligence'
+ref table dim_public_holiday
 ref table 'Finance measure'
 ref table 'Date Basis'
 ref expression 'DirectLake - Kairos Gold'

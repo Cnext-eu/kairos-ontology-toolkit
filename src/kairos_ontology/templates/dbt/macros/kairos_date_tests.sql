@@ -21,6 +21,53 @@ having max(cast(holiday_date as date)) is null
     or max(cast(holiday_date as date)) < cast('{{ last_year_start }}' as date)
 {% endmacro %}
 
+-- The country holiday table (holidayTableSource): one row per country and day. Returns
+-- each (country, day) listed more than once.
+{% macro test_kairos_holiday_table_unique(model) %}
+select country_code, holiday_date, count(*) as row_count
+from {{ model }}
+group by country_code, holiday_date
+having count(*) > 1
+{% endmacro %}
+
+-- The country holiday table must list at least one holiday for every country in every
+-- year of the calendar: a year it misses counts every day as a working day, silently.
+-- Returns each (country, year) without a holiday.
+{% macro test_kairos_holiday_table_covers_calendar(model, first_year, last_year) %}
+with calendar_years as (
+{%- for year in range(first_year | int, (last_year | int) + 1) %}
+    select {{ year }} as year_number{% if not loop.last %} union all{% endif %}
+{%- endfor %}
+),
+countries as (
+    select distinct country_code from {{ model }}
+),
+covered as (
+    select distinct country_code, year(holiday_date) as year_number from {{ model }}
+)
+select countries.country_code, calendar_years.year_number
+from countries
+cross join calendar_years
+left join covered
+    on covered.country_code = countries.country_code
+    and covered.year_number = calendar_years.year_number
+where covered.country_code is null
+{% endmacro %}
+
+-- An ISO 3166-1 alpha-2 country code: two letters (the holiday table upper-cases them).
+-- Which codes exist is the hub's governed country list, checked by the hub's own seed test.
+{% macro test_kairos_country_code_format(model, column_name) %}
+select {{ column_name }}
+from {{ model }}
+where {{ column_name }} is not null and (
+{%- if target.type in ('spark', 'databricks') %}
+    not ({{ column_name }} rlike '^[A-Za-z]{2}$')
+{%- else %}
+    len({{ column_name }}) <> 2 or {{ column_name }} like '%[^A-Za-z]%'
+{%- endif %}
+)
+{% endmacro %}
+
 -- DD-268 §5: the generated dim_date, checked on dates its SQL is easy to get wrong on. The
 -- expected values are computed by the toolkit from the date alone; a date outside the
 -- calendar's range is not in dim_date and is skipped by the join.

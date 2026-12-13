@@ -13,6 +13,8 @@ import yaml
 from .bpa_profile import ignore_annotation, is_bpa_rule
 from .calendar_columns import (
     CALENDAR_COLUMNS,
+    HOLIDAY_TABLE,
+    HOLIDAY_TABLE_COLUMNS,
     HOLIDAY_SEED_CODE_COLUMN,
     HOLIDAY_SEED_DATE_COLUMN,
     holiday_seed_name,
@@ -309,6 +311,82 @@ def _holiday_coverage_tests(calendar: GoldCalendarSpec) -> list[dict]:
     ]
 
 
+#: Physical widths of the country holiday table's text columns on Fabric. Databricks
+#: ``string`` has none.
+_HOLIDAY_TABLE_WIDTHS = {"country_code": 2, "holiday_name": 200, "source": 400}
+
+
+def _dbt_holiday_table_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
+    """Render ``dim_public_holiday``: the hub seed of ``holidayTableSource``, typed.
+
+    One row per country and holiday. ``country_code`` is trimmed and upper-cased so a
+    lower-case seed row cannot read as a second country.
+    """
+    databricks = adapter == "databricks"
+
+    def text(column: str, expression: str) -> str:
+        width = _HOLIDAY_TABLE_WIDTHS[column]
+        kind = "string" if databricks else f"varchar({width})"
+        return f"    cast({expression} as {kind}) as {column}"
+
+    return "\n".join(
+        [
+            "{{ config(materialized='table', schema='gold_shared') }}",
+            "",
+            "-- Public holidays per country (holidayTableSource). dim_date stays country-neutral;",
+            "-- a business-day measure picks the country from this table.",
+            "select",
+            text("country_code", "upper(trim(country_code))") + ",",
+            "    cast(holiday_date as date) as holiday_date,",
+            text("holiday_name", "holiday_name") + ",",
+            text("source", "source"),
+            f"from {{{{ ref('{calendar.holiday_table_seed}') }}}}",
+            "",
+        ]
+    )
+
+
+def _holiday_table_model(calendar: GoldCalendarSpec) -> dict:
+    """The ``_shared__gold_models.yml`` entry of ``dim_public_holiday`` and its tests.
+
+    Unlike the calendar's warnings these fail the build: a country whose list misses a
+    calendar year counts every day of that year as a working day, silently.
+    """
+    return {
+        "name": HOLIDAY_TABLE,
+        "description": (
+            "Public holidays per country, one row per country and holiday, from the hub "
+            f"seed {calendar.holiday_table_seed!r}. dim_date stays country-neutral."
+        ),
+        "meta": {
+            "calendar_profile": calendar.resource_uri,
+            "holiday_seed": calendar.holiday_table_seed,
+        },
+        "data_tests": [
+            "kairos_holiday_table_unique",
+            {
+                "kairos_holiday_table_covers_calendar": {
+                    "arguments": {
+                        "first_year": int(calendar.start_date[:4]),
+                        "last_year": int(calendar.end_date[:4]),
+                    },
+                }
+            },
+        ],
+        "columns": [
+            {
+                "name": column.name,
+                "description": column.description,
+                "data_tests": [
+                    "not_null",
+                    *(["kairos_country_code_format"] if column.name == "country_code" else []),
+                ],
+            }
+            for column in HOLIDAY_TABLE_COLUMNS
+        ],
+    }
+
+
 def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
     """Render the governed calendar model for one adapter (#776).
 
@@ -589,6 +667,8 @@ def gold_dbt_artifact_paths(spec, physical) -> set[str]:
                 "models/gold/shared/_shared__gold_models.yml",
             }
         )
+        if spec.calendar.holiday_table_seed:
+            paths.add(f"models/gold/shared/{HOLIDAY_TABLE}.sql")
     return paths
 
 
@@ -611,6 +691,10 @@ def render_gold_dbt_artifacts(
         artifacts["models/gold/shared/dim_date.sql"] = _dbt_calendar_sql(
             spec.calendar, physical.adapter
         )
+        if spec.calendar.holiday_table_seed:
+            artifacts[f"models/gold/shared/{HOLIDAY_TABLE}.sql"] = _dbt_holiday_table_sql(
+                spec.calendar, physical.adapter
+            )
         artifacts["models/gold/shared/_shared__gold_models.yml"] = yaml.safe_dump(
             {
                 "version": 2,
@@ -650,7 +734,12 @@ def render_gold_dbt_artifacts(
                             }
                             for column in CALENDAR_COLUMNS
                         ],
-                    }
+                    },
+                    *(
+                        [_holiday_table_model(spec.calendar)]
+                        if spec.calendar.holiday_table_seed
+                        else []
+                    ),
                 ],
             },
             sort_keys=False,
@@ -958,6 +1047,11 @@ def _model_tmdl(spec: DimensionalGoldSpec, physical: GoldPhysicalPlan) -> str:
             *(
                 ("ref table dim_date", f"ref table '{_TIME_INTELLIGENCE_TABLE}'")
                 if has_calendar
+                else ()
+            ),
+            *(
+                (f"ref table {HOLIDAY_TABLE}",)
+                if has_calendar and spec.calendar.holiday_table_seed
                 else ()
             ),
             # #1113: parameters and authored calculation groups are tables too.
@@ -1325,6 +1419,42 @@ def _date_tmdl(
         lines.append("")
     lines.extend(_calendar_hierarchies())
     lines.extend(_partition("dim_date", "gold_shared", product, connection))
+    return "\n".join(lines)
+
+
+def _holiday_table_tmdl(
+    product: GoldPhysicalPlan,
+    connection: GoldDatabricksConnectionSpec | None,
+    *,
+    ignores: BpaIgnoreIndex | None = None,
+) -> str:
+    """The country holiday table: no relationships, by design.
+
+    A relationship to ``dim_date`` would make it a snowflake of the calendar and filter
+    nothing a business-day measure needs; the measure names the country and reads the
+    dates itself, as ``NETWORKDAYS``' holiday table.
+    """
+    ignores = ignores or {}
+    lines = [
+        f"table {HOLIDAY_TABLE}",
+        f"\tlineageTag: {_guid(HOLIDAY_TABLE)}",
+        *ignore_annotation(ignores.get(("table", HOLIDAY_TABLE), ()), indent="\t"),
+        "",
+    ]
+    for column in HOLIDAY_TABLE_COLUMNS:
+        lines.append(f"\t/// {column.description}")
+        lines.append(f"\tcolumn {column.name}")
+        lines.append(f"\t\tdataType: {_CALENDAR_TMDL_TYPES[column.kind]}")
+        lines.append(f"\t\tlineageTag: {_guid(f'{HOLIDAY_TABLE}.{column.name}')}")
+        lines.append(f"\t\tsourceColumn: {column.name}")
+        lines.append("\t\tsummarizeBy: none")
+        lines.extend(
+            ignore_annotation(
+                ignores.get(("column", f"{HOLIDAY_TABLE}.{column.name}"), ()), indent="\t\t"
+            )
+        )
+        lines.append("")
+    lines.extend(_partition(HOLIDAY_TABLE, "gold_shared", product, connection))
     return "\n".join(lines)
 
 
@@ -2299,6 +2429,10 @@ def render_powerbi_artifacts(
             connection,
             ignores=ignores,
         )
+        if spec.calendar.holiday_table_seed:
+            artifacts[f"{definition}/tables/{HOLIDAY_TABLE}.tmdl"] = _holiday_table_tmdl(
+                physical, connection, ignores=ignores
+            )
         artifacts[f"{definition}/calculationGroups/time-intelligence.tmdl"] = (
             _time_intelligence_tmdl(
                 spec.calendar, time_intelligence_precedence(spec.calculation_groups)

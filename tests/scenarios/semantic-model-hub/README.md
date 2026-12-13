@@ -38,6 +38,7 @@ before the migration.
 | Asset | Came from | Emitted (invoicing) |
 |---|---|---|
 | calendar, roles `InvoiceDate`, `DueDate`, `PaymentDate` | billing | `dim_date`; one date role active, two inactive; Time Intelligence calculation group |
+| `holidayTableSource "seed:country_holidays"` (BE and NL on the same dates) | billing | `dim_public_holiday` in every product with the calendar, no relationships |
 | `goldPrimaryRelationship` `fact_invoice.invoice_date -> dim_date.full_date` | billing | the invoice date is the active role (without it, the due date wins) |
 | `goldPrimaryRelationship` `fact_payment.invoice_sk -> fact_invoice.invoice_sk` | billing | the fact-to-fact edge stays active; `fact_payment.customer_sk` is the one deactivated |
 | `goldExcludeRelationship` head-office country | party | the edge is absent |

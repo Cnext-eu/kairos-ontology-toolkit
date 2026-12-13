@@ -60,7 +60,8 @@
     "dim_customer",
     "fact_invoice",
     "dim_date",
-    "Time Intelligence"
+    "Time Intelligence",
+    "dim_public_holiday"
   ],
   "parameters": {},
   "perspectives": {},
@@ -299,6 +300,36 @@
         },
         "year_number": {
           "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        }
+      },
+      "hidden": false,
+      "measures": {}
+    },
+    "dim_public_holiday": {
+      "columns": {
+        "country_code": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "holiday_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "holiday_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "source": {
+          "data_type": "String",
           "format": "",
           "hidden": false,
           "key": false

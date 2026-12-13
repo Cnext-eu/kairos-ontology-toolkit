@@ -36,7 +36,7 @@ from ..projections.dbt.canonical_hash import temporal_match_count_column
 from ..projections.dbt.diagnostics import ExecutionMode
 from ..projections.dbt.mapping_specs import SourceMappings
 from ..projections.dbt.mapping_renderers import quote_mapping_identifier
-from ..projections.dbt.calendar_columns import holiday_seed_name
+from ..projections.dbt.calendar_columns import HOLIDAY_TABLE_COLUMNS, holiday_seed_name
 from ..projections.dbt.policy_bind import EXT as _EXT_NS
 from ..projections.dbt.policy_bind import _data_quality_rules, bind_policy_facts
 from ..projections.dbt.gold_specs import GoldContractError
@@ -147,8 +147,10 @@ def _holiday_seed_diagnostics(
 ) -> list[CompileDiagnostic]:
     """DD-268 §6: a holiday seed the hub does not have fails the compile, not the dbt build.
 
-    The calendar renders ``ref('<seed>')``; without the seed every ``dbt build`` of the hub
-    fails at parse, long after the author could have fixed the name.
+    The calendar renders ``ref('<seed>')`` for ``holidaySource``, and the country holiday
+    table for ``holidayTableSource``; without the seed every ``dbt build`` of the hub fails
+    at parse, long after the author could have fixed the name. The holiday table also
+    needs its columns, read from the seed's header row.
     """
     from .dbt_lineage import _find_seed_csv
 
@@ -156,23 +158,157 @@ def _holiday_seed_diagnostics(
     calendar = getattr(gold, "calendar", None)
     if calendar is None:
         return []
+    location = SourceLocation(
+        path=str(_gold_stage_file(hub_root, domain, "calendar.missing-holiday-seed"))
+    )
+    diagnostics: list[CompileDiagnostic] = []
     seed = holiday_seed_name(calendar.holiday_source.value)
-    if seed is None or _find_seed_csv(Path(hub_root), seed) is not None:
-        return []
-    return [
-        CompileDiagnostic(
-            code="calendar.missing-holiday-seed",
-            message=(
-                f"holidaySource names the seed {seed!r}, but the hub has no single "
-                f"{seed}.csv under integration/transforms/dbt/seeds/; add it, with "
-                "holiday_date and calendar_code columns, or fix the name (DD-268)"
-            ),
-            location=SourceLocation(
-                path=str(_gold_stage_file(hub_root, domain, "calendar.missing-holiday-seed"))
-            ),
-            rule_id="DD-268-holidays",
+    if seed is not None and _find_seed_csv(Path(hub_root), seed) is None:
+        diagnostics.append(
+            CompileDiagnostic(
+                code="calendar.missing-holiday-seed",
+                message=(
+                    f"holidaySource names the seed {seed!r}, but the hub has no single "
+                    f"{seed}.csv under integration/transforms/dbt/seeds/; add it, with "
+                    "holiday_date and calendar_code columns, or fix the name (DD-268)"
+                ),
+                location=location,
+                rule_id="DD-268-holidays",
+            )
         )
-    ]
+    authored_table_seed = getattr(calendar, "holiday_table_seed", None)
+    table_seed = authored_table_seed.value if authored_table_seed else None
+    if table_seed is None:
+        return diagnostics
+    required = tuple(column.name for column in HOLIDAY_TABLE_COLUMNS)
+    csv_path = _find_seed_csv(Path(hub_root), table_seed)
+    if csv_path is None:
+        diagnostics.append(
+            CompileDiagnostic(
+                code="calendar.missing-holiday-seed",
+                message=(
+                    f"holidayTableSource names the seed {table_seed!r}, but the hub has no "
+                    f"single {table_seed}.csv under integration/transforms/dbt/seeds/; add "
+                    f"it, with the columns {', '.join(required)}, or fix the name (DD-268)"
+                ),
+                location=location,
+                rule_id="DD-268-holidays",
+            )
+        )
+        return diagnostics
+    try:
+        header = csv_path.read_text(encoding="utf-8-sig").splitlines()[0]
+    except (OSError, UnicodeError, IndexError):
+        header = ""
+    present = {name.strip().strip('"').casefold() for name in header.split(",")}
+    missing = [name for name in required if name not in present]
+    if missing:
+        diagnostics.append(
+            CompileDiagnostic(
+                code="calendar.holiday-table-seed-columns",
+                message=(
+                    f"the holiday table seed {table_seed!r} has no column "
+                    f"{', '.join(missing)}; dim_public_holiday reads {', '.join(required)} "
+                    "(DD-268)"
+                ),
+                location=SourceLocation(path=str(csv_path)),
+                rule_id="DD-268-holidays",
+            )
+        )
+    return diagnostics
+
+
+_SEEDS_PREFIX = "integration/transforms/dbt/seeds/"
+
+
+def _calendar_seed_names(gold_extension: Path) -> tuple[str, ...]:
+    """The hub seeds a domain's calendar profile reads (``holidaySource``,
+    ``holidayTableSource``), in authored order without repeats.
+
+    Read straight from the Gold extension, because the scope is built before the policy
+    is normalized; a malformed value is left to normalization to report.
+    """
+    if not gold_extension.is_file():
+        return ()
+    from rdflib import Graph
+
+    from ..projections.dbt.policy_rdf import EXT
+
+    graph = Graph()
+    try:
+        graph.parse(gold_extension, format="turtle")
+    except Exception:  # noqa: BLE001 -- a broken extension is reported by its own stage
+        return ()
+    names: list[str] = []
+    for predicate in (EXT.holidaySource, EXT.holidayTableSource):
+        for value in sorted(str(item) for item in graph.objects(None, predicate)):
+            try:
+                seed = holiday_seed_name(value)
+            except ValueError:
+                continue
+            if seed is not None and seed not in names:
+                names.append(seed)
+    return tuple(names)
+
+
+def _calendar_seed_files(root: Path, gold_extension: Path) -> list[Path]:
+    """The seed CSVs, and their sibling properties files, a calendar profile reads."""
+    from .dbt_lineage import _find_seed_csv
+
+    files: list[Path] = []
+    for seed in _calendar_seed_names(gold_extension):
+        csv_path = _find_seed_csv(root, seed)
+        if csv_path is None:
+            continue
+        files.append(csv_path)
+        for suffix in sorted(SEED_PROPERTIES_SUFFIXES):
+            sibling = csv_path.with_suffix(suffix)
+            if sibling.is_file():
+                files.append(sibling)
+    return files
+
+
+def _calendar_seed_dependencies(
+    scope: BuildScope, planned: tuple[PlannedDbtDependency, ...]
+) -> tuple[PlannedDbtDependency, ...]:
+    """Publish the seeds the calendar reads, which no binding's closure may reach.
+
+    ``dim_date`` (``holidaySource``) and ``dim_public_holiday`` (``holidayTableSource``)
+    ``ref()`` a hub seed; a seed is otherwise emitted only when a contracted binding's
+    closure reaches it, so the generated project referenced a seed it did not contain and
+    failed to parse. A seed a closure already publishes keeps that entry.
+    """
+    gold_extension = Path(scope.hub_root) / "model" / "extensions" / f"{scope.domain}-gold-ext.ttl"
+    wanted = set(_calendar_seed_names(gold_extension))
+    if not wanted:
+        return planned
+    taken = {item.path.casefold() for item in planned}
+    added: list[PlannedDbtDependency] = []
+    for item in scope.inputs:
+        name = item.name.replace("\\", "/")
+        if not name.startswith(_SEEDS_PREFIX) or Path(name).stem not in wanted:
+            continue
+        suffix = Path(name).suffix
+        if suffix == ".csv":
+            kind, model_name = "seed", Path(name).stem
+        elif suffix in SEED_PROPERTIES_SUFFIXES:
+            kind, model_name = "seed_properties", ""
+        else:
+            continue
+        path = name.removeprefix("integration/transforms/dbt/")
+        if path.casefold() in taken:
+            continue
+        taken.add(path.casefold())
+        added.append(
+            PlannedDbtDependency(
+                path=path,
+                source_path=name,
+                content=item.content,
+                kind=kind,
+                model_name=model_name,
+            )
+        )
+    return tuple(sorted((*planned, *added), key=lambda item: item.path))
 
 
 def _gold_stage_file(hub_root: str | Path, domain: str, code: str) -> Path:
@@ -1374,6 +1510,14 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
         )
     relations.extend(dbt_relations)
     inputs.extend(dbt_provenance)
+    # The seeds the calendar reads join the closure: they decide dim_date.is_holiday and
+    # dim_public_holiday, so a seed edit must change the hash (DD-268).
+    known_inputs = {item.name for item in inputs}
+    for path in _calendar_seed_files(root, gold_extension):
+        name = path.relative_to(root).as_posix()
+        if name not in known_inputs:
+            known_inputs.add(name)
+            inputs.append(ProvenanceInput(name, path.read_text(encoding="utf-8")))
     for path_text in ontology_paths:
         path = Path(path_text)
         if path.is_file():
@@ -5110,6 +5254,7 @@ def build_compile_plan(hub_root: str | Path, domain: str) -> CompilePlan:
     dbt_dependencies, dependency_diagnostics = _planned_dbt_dependencies(
         dbt_closures, scope, artifact_paths
     )
+    dbt_dependencies = _calendar_seed_dependencies(scope, dbt_dependencies)
     diagnostics.extend(closure_diagnostics)
     diagnostics.extend(dependency_diagnostics)
     conformance_owner = {

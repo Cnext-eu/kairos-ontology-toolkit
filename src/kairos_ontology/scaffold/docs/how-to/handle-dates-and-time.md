@@ -134,6 +134,38 @@ lists no date of that code in the calendar's last year: every later year would r
 holiday". Keep every locality in the one seed, with its own code, so a second country needs
 rows, not a new seed.
 
+#### Holidays per country
+
+`is_holiday` marks one locality for every product. When the hub spans countries, keep
+`dim_date` neutral and publish the holidays as their own table instead:
+
+```turtle
+kairos-ext:holidaySource "none" ;
+kairos-ext:holidayTableSource "seed:public_holidays" ;
+```
+
+The seed has one row per country and holiday:
+
+| Column | Meaning |
+|---|---|
+| `country_code` | ISO 3166-1 alpha-2 code, such as `BE` |
+| `holiday_date` | The day |
+| `holiday_name` | The holiday's name |
+| `source` | The official source of the dates, and whether regional days are included |
+
+Every product with the calendar gets `gold_shared.dim_public_holiday`, with no relationships.
+A business-day measure picks the country itself, for example
+`NETWORKDAYS(start, end, 1, CALCULATETABLE(VALUES(dim_public_holiday[holiday_date]),
+dim_public_holiday[country_code] = "BE"))`, and declares `dim_public_holiday.holiday_date` and
+`dim_public_holiday.country_code` as column dependencies.
+
+The compile fails when the seed is missing or lacks one of the four columns
+(`calendar.holiday-table-seed-columns`). The build fails when a country is listed twice on one
+day, when a code is not two letters, or when a country has no holiday in a calendar year:
+every day of that year would count as a working day. Which codes exist is the hub's to test,
+for example with a `relationships` test to its country list in the seed's properties file.
+Another country is more rows, never a new seed.
+
 ### Today: the as-of date
 
 `day_offset` is the number of days from the build's as-of date: 0 is today, -1 yesterday,

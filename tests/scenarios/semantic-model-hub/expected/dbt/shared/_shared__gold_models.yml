@@ -154,3 +154,35 @@ models:
     description: 'Whether the date is a holiday: true on a date the holiday seed lists,
       false when the profile declares no holidays, null when no holiday source is
       configured.'
+- name: dim_public_holiday
+  description: Public holidays per country, one row per country and holiday, from
+    the hub seed 'country_holidays'. dim_date stays country-neutral.
+  meta:
+    calendar_profile: https://example.test/ontology/billing#BillingCalendar
+    holiday_seed: country_holidays
+  data_tests:
+  - kairos_holiday_table_unique
+  - kairos_holiday_table_covers_calendar:
+      arguments:
+        first_year: 2020
+        last_year: 2030
+  columns:
+  - name: country_code
+    description: ISO 3166-1 alpha-2 code of the country the holiday applies to, upper
+      case.
+    data_tests:
+    - not_null
+    - kairos_country_code_format
+  - name: holiday_date
+    description: The day of the holiday.
+    data_tests:
+    - not_null
+  - name: holiday_name
+    description: The holiday's name.
+    data_tests:
+    - not_null
+  - name: source
+    description: The official source of the country's dates, and whether regional
+      days are included.
+    data_tests:
+    - not_null

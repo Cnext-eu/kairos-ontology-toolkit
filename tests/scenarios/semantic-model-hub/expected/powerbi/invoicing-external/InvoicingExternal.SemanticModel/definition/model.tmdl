@@ -17,4 +17,5 @@ ref table dim_customer
 ref table fact_invoice
 ref table dim_date
 ref table 'Time Intelligence'
+ref table dim_public_holiday
 ref expression 'DirectLake - Kairos Gold'

@@ -201,7 +201,14 @@ class TestInvoicingExternal:
 
     def test_only_the_selected_tables(self, digests):
         model = digests["invoicing-external"]
-        assert set(model["tables"]) == {"fact_invoice", "dim_customer", "dim_country", "dim_date"}
+        # The country holiday table follows the calendar, as dim_date does (DD-268 §6).
+        assert set(model["tables"]) == {
+            "fact_invoice",
+            "dim_customer",
+            "dim_country",
+            "dim_date",
+            "dim_public_holiday",
+        }
 
     def test_selected_columns_visible_kept_keys_hidden_the_rest_gone(self, digests):
         columns = digests["invoicing-external"]["tables"]["fact_invoice"]["columns"]

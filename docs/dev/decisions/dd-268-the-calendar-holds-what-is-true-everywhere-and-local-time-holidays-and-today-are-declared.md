@@ -136,6 +136,13 @@ A seed that ends before the calendar does is reported, because later years would
 holiday". `calendar_code` is required from the start: adding it later would break every hub's
 seed.
 
+A hub spanning countries keeps `dim_date` neutral and names a country holiday table instead:
+`holidayTableSource "seed:<name>"` publishes the seed (`country_code`, `holiday_date`,
+`holiday_name`, `source`) as `gold_shared.dim_public_holiday` in every product with the
+calendar, without relationships, and a business-day measure picks the country. Its tests fail
+the build, not warn, when a country misses a calendar year: that year would count every day as
+a working day. The two sources are independent, so a hub can use either or both.
+
 **7. The toolkit owns what the engine requires; the hub owns business conventions.** What a
 hub can set:
 

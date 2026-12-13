@@ -74,7 +74,10 @@ semantics.
   than 10% missing (`tests/gold/products/<product>/`).
 - **Holidays.** `holidaySource "seed:<name>"` plus `holidayCalendarCode "<code>"` marks
   `is_holiday` from a hub seed with `calendar_code` and `holiday_date` columns. Keep every
-  locality in one seed; the compile fails when the seed is missing.
+  locality in one seed; the compile fails when the seed is missing. For a hub spanning
+  countries, keep `dim_date` neutral and set `holidayTableSource "seed:<name>"` instead: a seed
+  with `country_code`, `holiday_date`, `holiday_name` and `source` becomes
+  `dim_public_holiday`, and a business-day measure picks the country from it.
 - **Today.** `dim_date.day_offset` counts days from the build's as-of date in the calendar's
   zone (an IANA name). Put ageing and "last N days" here, not in a model that feeds Silver.
 - A `goldSourceVersion` pin goes stale when the domain's `owl:versionInfo` changes

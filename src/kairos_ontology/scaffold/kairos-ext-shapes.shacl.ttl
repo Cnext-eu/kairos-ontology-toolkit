@@ -694,6 +694,7 @@ kairos-ext:CalendarProfileShape a sh:NodeShape ;
     sh:property [ sh:path kairos-ext:calendarLocale ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:holidaySource ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:holidayCalendarCode ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:holidayTableSource ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:calendarTimeZone ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:periodClosurePolicy ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:rolePlayingDate ; sh:minCount 1 ] ;

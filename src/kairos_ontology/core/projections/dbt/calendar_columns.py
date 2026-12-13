@@ -51,22 +51,64 @@ HOLIDAY_SEED_CODE_COLUMN: str = "calendar_code"
 _SEED_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
-def holiday_seed_name(holiday_source: str) -> str | None:
+def holiday_seed_name(holiday_source: str, term: str = "holidaySource") -> str | None:
     """The seed a ``seed:<name>`` holiday source names, or None for any other source.
 
     Raises ValueError when the value starts with ``seed:`` but the name is not a dbt seed
     name (lower case letters, digits and underscores, starting with a letter): it is
-    rendered into ``ref()``, so it must be checked rather than quoted.
+    rendered into ``ref()``, so it must be checked rather than quoted. *term* names the
+    authored property in that message.
     """
     if not holiday_source.startswith(HOLIDAY_SEED_PREFIX):
         return None
     name = holiday_source[len(HOLIDAY_SEED_PREFIX) :].strip()
     if not _SEED_NAME.fullmatch(name):
         raise ValueError(
-            f"holidaySource {holiday_source!r} must name a dbt seed after 'seed:' "
+            f"{term} {holiday_source!r} must name a dbt seed after 'seed:' "
             "(lower case letters, digits and underscores, starting with a letter)"
         )
     return name
+
+
+#: The country holiday table (``holidayTableSource``): one row per country and holiday,
+#: read from a hub seed, beside a country-neutral ``dim_date``. ``is_holiday`` marks one
+#: locality for every product; this table keeps every country, and a business-day measure
+#: picks the country it needs (``NETWORKDAYS`` takes it as its holiday table).
+HOLIDAY_TABLE: str = "dim_public_holiday"
+
+
+@dataclass(frozen=True, slots=True)
+class HolidayTableColumn:
+    """One column of the country holiday table, and of the seed it reads."""
+
+    name: str
+    #: Canonical kind, as on ``CalendarColumn``.
+    kind: str
+    description: str
+
+
+#: Ordered as the generated ``select`` emits them. The seed must carry every one of them:
+#: the compile reads its header row and fails on a missing column, not the dbt build.
+HOLIDAY_TABLE_COLUMNS: tuple[HolidayTableColumn, ...] = (
+    HolidayTableColumn(
+        "country_code",
+        "string",
+        "ISO 3166-1 alpha-2 code of the country the holiday applies to, upper case.",
+    ),
+    HolidayTableColumn("holiday_date", "date", "The day of the holiday."),
+    HolidayTableColumn("holiday_name", "string", "The holiday's name."),
+    HolidayTableColumn(
+        "source",
+        "string",
+        "The official source of the country's dates, and whether regional days are included.",
+    ),
+)
+
+#: The bare column names of the holiday table, for the checks that resolve an authored
+#: ``dim_public_holiday.<column>`` reference.
+HOLIDAY_TABLE_COLUMN_NAMES: frozenset[str] = frozenset(
+    item.name for item in HOLIDAY_TABLE_COLUMNS
+)
 
 
 @dataclass(frozen=True, slots=True)

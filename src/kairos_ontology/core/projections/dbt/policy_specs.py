@@ -939,6 +939,9 @@ class CalendarFact:
     approval_status: AuthoredValuesFact
     #: ``kairos-ext:holidayCalendarCode`` (DD-268 §6); None when not authored.
     holiday_calendar_code: AuthoredValuesFact | None = None
+    #: ``kairos-ext:holidayTableSource``: the seed of the country holiday table; None when
+    #: not authored.
+    holiday_table_source: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1219,6 +1222,9 @@ class CalendarProfileSpec:
     #: The holiday seed's ``calendar_code`` that marks ``is_holiday`` (DD-268 §6). Set
     #: exactly when the holiday source is a seed.
     holiday_calendar_code: EffectiveValue[str] | None = None
+    #: The seed of the country holiday table ``dim_public_holiday`` (``holidayTableSource
+    #: "seed:<name>"``), the seed name only; None when the profile declares no such table.
+    holiday_table_seed: EffectiveValue[str] | None = None
 
     @property
     def approved(self) -> bool:

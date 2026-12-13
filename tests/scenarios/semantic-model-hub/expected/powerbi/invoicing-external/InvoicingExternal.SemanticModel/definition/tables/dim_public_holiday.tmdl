@@ -1,0 +1,37 @@
+table dim_public_holiday
+	lineageTag: aeb5a50e-9124-9ba5-4b08-c73474f8268b
+
+	/// ISO 3166-1 alpha-2 code of the country the holiday applies to, upper case.
+	column country_code
+		dataType: String
+		lineageTag: c87a0318-dfa3-98ce-de1c-475fe218f48d
+		sourceColumn: country_code
+		summarizeBy: none
+
+	/// The day of the holiday.
+	column holiday_date
+		dataType: DateTime
+		lineageTag: 3011d691-856f-2b59-d137-9e33ce22a02a
+		sourceColumn: holiday_date
+		summarizeBy: none
+
+	/// The holiday's name.
+	column holiday_name
+		dataType: String
+		lineageTag: 0402cf73-7322-f469-2795-781d7f1dfc87
+		sourceColumn: holiday_name
+		summarizeBy: none
+
+	/// The official source of the country's dates, and whether regional days are included.
+	column source
+		dataType: String
+		lineageTag: 58a8f4be-78cb-2223-3c3c-f88ec4fd4f66
+		sourceColumn: source
+		summarizeBy: none
+
+	partition dim_public_holiday = entity
+		mode: directLake
+		source
+			entityName: "dim_public_holiday"
+			schemaName: "gold_shared"
+			expressionSource: 'DirectLake - Kairos Gold'

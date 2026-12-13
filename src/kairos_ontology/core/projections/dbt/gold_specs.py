@@ -333,6 +333,9 @@ class GoldCalendarSpec:
     #: The holiday seed's ``calendar_code`` whose dates mark ``is_holiday`` (DD-268 §6);
     #: empty unless the holiday source is a seed.
     holiday_calendar_code: str = ""
+    #: The seed the country holiday table ``dim_public_holiday`` reads
+    #: (``holidayTableSource``); empty when the product has no holiday table.
+    holiday_table_seed: str = ""
     #: The other calendar profiles, identical in every setting, that contributed roles to
     #: this one (#859). Empty for a product with one declaring domain.
     contributing_profiles: tuple[str, ...] = ()
