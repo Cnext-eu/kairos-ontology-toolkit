@@ -98,6 +98,31 @@ class TestTimeZone:
         assert not _is_time_zone(name)
 
 
+class TestNoTimeZoneDatabase:
+    """Found when a development environment lost ``tzdata``: every zone, valid or not, was
+    refused with a message calling 'Europe/Brussels' not an IANA name."""
+
+    def test_a_machine_without_a_database_accepts_the_name(self, monkeypatch):
+        import zoneinfo
+
+        def missing(name):
+            raise zoneinfo.ZoneInfoNotFoundError(name)
+
+        monkeypatch.setattr(zoneinfo, "ZoneInfo", missing)
+        monkeypatch.setattr(zoneinfo, "available_timezones", lambda: set())
+        assert _is_time_zone("Europe/Brussels")
+
+    def test_with_a_database_a_misspelt_zone_is_still_refused(self, monkeypatch):
+        import zoneinfo
+
+        def missing(name):
+            raise zoneinfo.ZoneInfoNotFoundError(name)
+
+        monkeypatch.setattr(zoneinfo, "ZoneInfo", missing)
+        monkeypatch.setattr(zoneinfo, "available_timezones", lambda: {"UTC"})
+        assert not _is_time_zone("Europe/Brusels")
+
+
 def _model(tmp_path: Path, name: str, sql: str) -> Path:
     models = tmp_path / "integration" / "transforms" / "dbt" / "models"
     models.mkdir(parents=True, exist_ok=True)
