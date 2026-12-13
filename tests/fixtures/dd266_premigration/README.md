@@ -6,6 +6,5 @@ toolkit 5.37.1 emitted for that hub: `references_outside_product` and `excluded_
 `tests/test_product_migration.py` migrates them and compares the result with the hub's
 committed product files.
 
-`products/invoicing.ttl` and `migrated/billing-gold-ext.ttl` are the hand-migrated
-`model/products/invoicing.ttl` and `model/extensions/billing-gold-ext.ttl` as they were when
+`products/invoicing.ttl` is the hand-migrated `model/products/invoicing.ttl` as it was when
 the hub was migrated; the scenario has grown since (DD-268).

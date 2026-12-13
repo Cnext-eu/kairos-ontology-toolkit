@@ -341,17 +341,6 @@ Produces `MeasureSpec`.
 - `calendarApprovalStatus` ∈ {draft, approved}.
 - `weekPattern` ∈ {iso-8601, iso-8601-monday} (`unsupported-week-pattern`, #833): the
   convention `dim_date.week_number` and `week_start_date` implement.
-- `holidaySource` `seed:<name>` fills `dim_date.is_holiday` from the hub dbt seed `<name>`
-  (columns `calendar_code` and `holiday_date`): true on a date the seed lists for the
-  profile's `holidayCalendarCode`, false on every other day. The name must be a dbt seed name
-  (`invalid-holiday-source`); the code is required with a seed
-  (`missing-holiday-calendar-code`), refused without one
-  (`holiday-calendar-code-without-seed`), and must be letters, digits, `_`, `.` or `-`
-  (`invalid-holiday-calendar-code`). A seed the hub does not have fails the compile
-  (`calendar.missing-holiday-seed`), and `dim_date` gets the warning
-  `kairos_holiday_seed_covers_calendar` when the seed lists no date of that code in the
-  calendar's last year. `none-…` is false on every day; any other value leaves `is_holiday`
-  null (DD-268 §6).
 - Plus `weekPattern`, `locale`, `holidaySource`, `timeZone`, `periodClosure`, and
   `rolePlayingDates`. Produces `CalendarProfileSpec`.
 
