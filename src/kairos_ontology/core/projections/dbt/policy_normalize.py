@@ -3266,16 +3266,20 @@ def _is_time_zone(name: str) -> bool:
     """Whether *name* is an IANA time zone, as dbt's `pytz` will read it (DD-268).
 
     Checked here so a misspelt zone fails the compile, not every dbt build: the as-of date
-    macro converts the run's start time to this zone in Jinja.
+    macro converts the run's start time to this zone in Jinja. A machine with no time-zone
+    database at all (no system zoneinfo and no ``tzdata``) cannot tell, so the name is
+    accepted there rather than a correct zone refused; the dbt build still converts it.
     """
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
     if not name or name != name.strip():
         return False
     try:
         ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
+    except ValueError:
         return False
+    except ZoneInfoNotFoundError:
+        return not available_timezones()
     return True
 
 
