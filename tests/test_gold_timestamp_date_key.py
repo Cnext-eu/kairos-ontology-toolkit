@@ -223,7 +223,10 @@ class TestEndToEnd:
             baseline.emit(tmp_path / "work", hub=hub)
         message = str(raised.value)
         assert "calendar.dax-names-timestamp-role" in message
-        assert "fact_payment[posted_at_date]" in message
+        # Quoted as DAX writes it, so an author can search for it (found on a real hub).
+        assert "names 'fact_payment'[posted_at] in a relationship function" in message
+        assert "use 'fact_payment'[posted_at_date]" in message
+        assert "fact_payment.posted_at_date in its measureColumnDependency" in message
 
     def test_a_calendar_outside_utc_asks_about_the_stored_day(self, tmp_path):
         """The scenario's calendar is in Europe/Brussels; without its exception the

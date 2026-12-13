@@ -1779,16 +1779,20 @@ def _check_dax_names_timestamp_roles(calendar, measures, calculation_groups) -> 
     )
     if not found:
         return
+    # Quoted as DAX writes a table, so the text can be searched for; the dependency is
+    # named too, because changing only the expression fails the dependency check next.
     listed = "; ".join(
-        f"{label} names {role.table_name}[{role.authored_column}], use "
-        f"{role.table_name}[{role.column_name}]"
+        f"{label} names '{role.table_name}'[{role.authored_column}] in a relationship "
+        f"function, use '{role.table_name}'[{role.column_name}] and list "
+        f"{role.table_name}.{role.column_name} in its measureColumnDependency"
         for label, role in found
     )
     _fail(
         "calendar.dax-names-timestamp-role",
         (
             "a calendar role on a timestamp relates through the timestamp's date key "
-            f"(DD-268), so DAX must name the key: {listed}"
+            f"(DD-268), so DAX must name the key: {listed}. Keep the timestamp's own "
+            "dependency only where the expression still reads the timestamp"
         ),
         rule_id="DD-268-date-key",
         resource_uri=calendar.resource_uri,
