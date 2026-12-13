@@ -59,9 +59,13 @@
         {
           "name": "YoY \u0394",
           "ordinal": 10
+        },
+        {
+          "name": "PQ",
+          "ordinal": 11
         }
       ],
-      "precedence": null,
+      "precedence": 21,
       "table": "Time Intelligence"
     }
   },

@@ -214,7 +214,8 @@ def test_invoice_report_parameters_and_date_basis_beside_time_intelligence(
     }
     assert set(groups) == {"time-intelligence.tmdl", "date_basis.tmdl"}
     assert "\t\tprecedence: 20" in groups["date_basis.tmdl"]
-    assert "precedence:" not in groups["time-intelligence.tmdl"]
+    # #1175, DD-268: Time Intelligence is applied first, one above the authored group.
+    assert "\tcalculationGroup\n\t\tprecedence: 21\n" in groups["time-intelligence.tmdl"]
 
     model = artifacts[f"{definition}/model.tmdl"]
     assert "ref table 'Finance measure'" in model

@@ -1352,7 +1352,22 @@ _TIME_INTELLIGENCE_ITEMS: tuple[tuple[str, str, str], ...] = (
         "RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)",
         "",
     ),
+    # #1176, DD-268 §5: appended, so no ordinal above moves.
+    ("PQ", _PRIOR_QUARTER, ""),
 )
+
+
+def time_intelligence_precedence(calculation_groups) -> int:
+    """The precedence of the generated Time Intelligence group (#1175, DD-268 §5).
+
+    One above the highest authored group, so Time Intelligence is applied first: its items
+    shift the calendar filter, and an authored group (a date basis, say) then reads the
+    shifted period. At precedence 0, below every authored group, a date-basis group that
+    replaced the calendar filter ran before it, and prior-period items returned the
+    current period. 0 when the product authors no group, which is the engine's default.
+    """
+    authored = [group.precedence for group in calculation_groups]
+    return max(authored) + 1 if authored else 0
 
 
 def _tmdl_name(name: str) -> str:
@@ -1362,7 +1377,7 @@ def _tmdl_name(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
 
-def _time_intelligence_tmdl(calendar: GoldCalendarSpec) -> str:
+def _time_intelligence_tmdl(calendar: GoldCalendarSpec, precedence: int = 0) -> str:
     """Render the time-intelligence calculation group as a loadable TOM object.
 
     A calculation group is a table, and the engine enforces three things a bare list of
@@ -1387,6 +1402,8 @@ def _time_intelligence_tmdl(calendar: GoldCalendarSpec) -> str:
         "",
         "\tcalculationGroup",
     ]
+    if precedence:
+        lines.append(f"\t\tprecedence: {precedence}")
     for ordinal, (name, expression, format_string) in enumerate(_TIME_INTELLIGENCE_ITEMS):
         lines.append(f"\t\tcalculationItem {_tmdl_name(name)} = {expression}")
         lines.append(f"\t\t\tordinal: {ordinal}")
@@ -2128,7 +2145,9 @@ def render_powerbi_artifacts(
             ignores=ignores,
         )
         artifacts[f"{definition}/calculationGroups/time-intelligence.tmdl"] = (
-            _time_intelligence_tmdl(spec.calendar)
+            _time_intelligence_tmdl(
+                spec.calendar, time_intelligence_precedence(spec.calculation_groups)
+            )
         )
     # #1113, DD-262. Named by the authored id, never the display name: a display name is
     # free text, and the id is what the shaper checked against every table's file.

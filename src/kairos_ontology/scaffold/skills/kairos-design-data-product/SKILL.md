@@ -204,7 +204,10 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
 - A selector measure switching units gets `kairos-ext:measureFormatStringExpression`
   (`semantic-model.selector-measure-format`).
 - A calculation group takes a positive `calculationGroupPrecedence`, unique in the model;
-  Time Intelligence holds 0. Every column an item's DAX reads is a
+  Time Intelligence takes the next one above all of them, so it is applied first (DD-268). A
+  date-basis group applies its role with `TREATAS(VALUES('dim_date'[full_date]), fact[role_date])`,
+  not a filter between the minimum and maximum selected date, which is wrong for a
+  selection with gaps. Every column an item's DAX reads is a
   `calculationItemColumnDependency`.
 - Name parameters and groups for the product, not for one report: every report on the product
   sees them (`semantic-model.parameter-belongs-to-the-product`).

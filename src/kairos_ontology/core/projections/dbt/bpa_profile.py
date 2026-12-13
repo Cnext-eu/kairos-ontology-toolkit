@@ -576,7 +576,7 @@ PROFILE: tuple[RuleProfile, ...] = (
         "e324115de1df",
         _d(
             _RA,
-            "The Time Intelligence group always emits its four items; the calculation-group "
+            "The Time Intelligence group always emits its items; the calculation-group "
             "assertions check items, ordinals and partition.",
             enforced_by="gold.calculation-group-ordinals",
             blocking=True,

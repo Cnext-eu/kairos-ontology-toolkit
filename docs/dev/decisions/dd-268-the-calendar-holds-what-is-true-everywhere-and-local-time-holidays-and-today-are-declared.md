@@ -111,7 +111,7 @@ there.
   automatic date hierarchy, so without these a date field cannot be drilled.
 - Time Intelligence: a `PQ` item, appended so existing ordinals do not move.
 - Time Intelligence is applied first: its precedence is one above the highest authored group.
-  A product may set it explicitly. A date-basis group is documented with
+  A date-basis group is documented with
   `TREATAS(VALUES('dim_date'[full_date]), 'fact'[role_date])`; filtering between the minimum
   and maximum selected date is wrong for a selection with gaps, such as all Mondays.
 - A profile whose fiscal year does not start in January is reported
@@ -143,7 +143,6 @@ hub can set:
 |---|---|
 | A different range, language or time zone | The calendar profile |
 | Its own holiday list | A seed and a default calendar code (section 6) |
-| A different order for Time Intelligence | The product (section 5) |
 | Its own period comparisons | An authored calculation group (DD-262) |
 | No date key beside a timestamp | Exclude the timestamp from the Gold table |
 | Fiscal, 4-4-5 or company periods, Sunday-start weeks, its own labels, columns from an enterprise calendar it already has | A calendar extension table |
@@ -214,6 +213,8 @@ Each waits for a hub that needs it; none is blocked by this record.
 - **A timestamp in the zone of its own location** (departure in the origin port's day). Needs a
   zone per location and a zone-name map as reference data.
 - **A per-role threshold** for missing and out-of-calendar dates.
+- **A per-product order for Time Intelligence.** No authored group has needed to run
+  before it; a product term can set it when one does.
 - **Working days:** weekend patterns per country, a day-per-calendar table, lead times in
   working days. The `calendar_code` on the holiday seed is the hook.
 - **Generated fiscal periods, week-based and rolling items, sequence columns.** A hub that

@@ -949,7 +949,7 @@ kairos-ext:calculationGroupDisplayName a owl:AnnotationProperty ;
 
 kairos-ext:calculationGroupPrecedence a owl:AnnotationProperty ;
     rdfs:label "calculation group precedence"@en ;
-    rdfs:comment "A positive integer, unique in the model. The built-in Time Intelligence group has precedence 0; a higher precedence is applied first, so its items wrap the time-intelligence result."@en ;
+    rdfs:comment "A positive integer, unique in the model. A higher precedence is applied first. The built-in Time Intelligence group takes the precedence one above the highest authored group, so it is applied first and an authored group reads the shifted period (DD-268)."@en ;
     rdfs:domain kairos-ext:CalculationGroup .
 
 kairos-ext:calculationItem a owl:AnnotationProperty ;

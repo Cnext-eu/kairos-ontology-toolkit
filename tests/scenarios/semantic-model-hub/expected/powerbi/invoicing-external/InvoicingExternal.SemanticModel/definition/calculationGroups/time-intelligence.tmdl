@@ -39,6 +39,9 @@ table 'Time Intelligence'
 		calculationItem 'YoY Δ' = VAR _current = SELECTEDMEASURE() VAR _prior = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR)) RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)
 			ordinal: 10
 
+		calculationItem PQ = CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, QUARTER))
+			ordinal: 11
+
 	column 'Time Calculation'
 		dataType: string
 		lineageTag: 3a7ea69b-08cc-6805-566b-7a67a6a8828e
