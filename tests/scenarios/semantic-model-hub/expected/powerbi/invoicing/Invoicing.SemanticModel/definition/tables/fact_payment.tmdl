@@ -21,6 +21,15 @@ table fact_payment
 		annotation Kairos_Lifecycle = "approved"
 		annotation Kairos_DataValidatedByProjection = false
 
+	/// Payments filtered by the day they were posted to the ledger.
+	measure 'Paid by Posted Date' = CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[posted_at_date], dim_date[full_date]))
+		dataType: decimal
+		formatString: #,##0.00
+		displayFolder: Payments
+		lineageTag: 33b9f738-7f1d-5528-8d97-7a9ae139adb2
+		annotation Kairos_Lifecycle = "approved"
+		annotation Kairos_DataValidatedByProjection = false
+
 	/// Physical surrogate join key; not business identity
 	column payment_sk
 		dataType: String
@@ -62,6 +71,21 @@ table fact_payment
 		dataType: DateTime
 		lineageTag: 51636f4a-7df5-95c8-987d-f859c691dd63
 		sourceColumn: payment_date
+		summarizeBy: none
+
+	/// Moment the payment was posted to the ledger.
+	column posted_at
+		dataType: DateTime
+		lineageTag: cd7ea89f-8e1d-52da-ff5a-b3635feb5692
+		sourceColumn: posted_at
+		summarizeBy: none
+
+	/// Day of posted_at, as stored; relates the row to the calendar.
+	column posted_at_date
+		dataType: DateTime
+		isHidden
+		lineageTag: 69f33814-2ae4-2410-b38a-6539965fabff
+		sourceColumn: posted_at_date
 		summarizeBy: none
 
 	/// Surrogate reference to Invoice

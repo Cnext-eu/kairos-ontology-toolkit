@@ -25,6 +25,8 @@ fields:
     expression: paid_amount
   - property: billing:payment_date
     expression: payment_date
+  - property: billing:posted_at
+    expression: posted_at
 relationships:
   - property: billing:settles
     target: billing:Invoice

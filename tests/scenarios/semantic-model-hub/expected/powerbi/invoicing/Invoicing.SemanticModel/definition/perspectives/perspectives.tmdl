@@ -49,9 +49,12 @@ perspective 'Finance'
 		perspectiveColumn payer_id
 		perspectiveColumn paid_amount
 		perspectiveColumn payment_date
+		perspectiveColumn posted_at
+		perspectiveColumn posted_at_date
 		perspectiveColumn invoice_sk
 		perspectiveColumn customer_sk
 		perspectiveColumn _source_identity_ref
 		perspectiveColumn _loaded_at
 		perspectiveMeasure 'Paid Amount'
 		perspectiveMeasure 'Paid by Payment Date'
+		perspectiveMeasure 'Paid by Posted Date'

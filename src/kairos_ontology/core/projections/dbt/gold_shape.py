@@ -15,6 +15,7 @@ from .gold_shape_checks import (
     check_model_shape,
     modelled_edges,
     relationship_references,
+    timestamp_role_references,
 )
 from .gold_materialize import _TMDL_TYPES
 from .calendar_columns import CALENDAR_COLUMN_NAMES, CALENDAR_DATE_TABLE_KEY
@@ -39,6 +40,7 @@ from .gold_specs import (
 from .policy_specs import (
     BridgeCardinality,
     CanonicalTypeKind,
+    CanonicalTypeSpec,
     DimensionExposure,
     DimensionVersionBinding,
     GoldProfileName,
@@ -284,6 +286,59 @@ def _excluded_column_names(policy, table_name: str) -> frozenset[str]:
     )
 
 
+#: Provenance of the date key a business timestamp gets (DD-268): the derivation names the
+#: timestamp, never a `property:` tag. A copied `property:` tag would make a measure on the
+#: timestamp's property resolve to two columns (`_column_by_property`).
+DATE_KEY_RULE = "rule:DD-268"
+_DATE_KEY_DERIVATION = "derived:date-of:"
+
+
+def date_key_name(column_name: str) -> str:
+    """Return the name of the date key beside the timestamp *column_name* (DD-268)."""
+    return f"{column_name}_date"
+
+
+def date_key_source(column: GoldColumnSpec) -> str:
+    """Return the timestamp *column* is the date key of, or ``""`` (DD-268)."""
+    for item in column.provenance:
+        if item.startswith(_DATE_KEY_DERIVATION):
+            return item[len(_DATE_KEY_DERIVATION) :]
+    return ""
+
+
+def _date_key(column, resource_uri: str, taken: frozenset[str]) -> GoldColumnSpec:
+    """Return the hidden date key beside the business timestamp *column* (DD-268).
+
+    A relationship matches on the exact value, so a timestamp joined to the day-level
+    calendar matches no day once it has a time of day (#1109). The key is the day the value
+    was stored in: a plain cast, the same on every adapter. It is built here, by the
+    domain, because the domain builds the table dbt runs; a product only selects from it.
+    """
+    name = date_key_name(column.name)
+    if name in taken:
+        _fail(
+            "gold.timestamp-date-key-collision",
+            (
+                f"{column.name!r} is a timestamp and gets a date key named {name!r}, but the "
+                "table already has a column with that name; rename one of them in the "
+                "binding, or exclude the timestamp with goldExcludeColumn"
+            ),
+            rule_id="DD-268-date-key",
+            resource_uri=resource_uri,
+        )
+    return GoldColumnSpec(
+        source_name=column.name,
+        name=name,
+        canonical_type=CanonicalTypeSpec(CanonicalTypeKind.DATE),
+        nullable=column.nullable,
+        role=column.role,
+        comment=f"Day of {column.name}, as stored; relates the row to the calendar.",
+        provenance=(f"{_DATE_KEY_DERIVATION}{column.name}", DATE_KEY_RULE),
+        hidden=True,
+        expression=f"cast({column.name} as date)",
+    )
+
+
 def _columns(
     model: SilverModelSpec,
     resource_uri: str,
@@ -291,6 +346,7 @@ def _columns(
     hidden: frozenset[str] = frozenset(),
 ) -> tuple[GoldColumnSpec, ...]:
     result: list[GoldColumnSpec] = []
+    taken = frozenset(column.name for column in model.columns)
     for column in model.columns:
         if column.name in excluded:
             continue
@@ -326,6 +382,11 @@ def _columns(
                 hidden=_is_hidden_by_role(column) or column.name in hidden,
             )
         )
+        if (
+            column.canonical_type.kind is CanonicalTypeKind.TIMESTAMP
+            and not _is_hidden_by_role(column)
+        ):
+            result.append(_date_key(column, resource_uri, taken))
     if not result:
         _fail(
             "gold.empty-silver-model",
@@ -1133,6 +1194,28 @@ def _shape_calendar(
                 rule_id="DD-113-calendar",
                 resource_uri=source.resource_uri,
             )
+        if column.canonical_type.kind is CanonicalTypeKind.TIMESTAMP:
+            # DD-268: a timestamp matches no day of the calendar once it has a time of
+            # day (#1109), so the role relates through the timestamp's date key.
+            key = next(
+                (item for item in table.columns if date_key_source(item) == column_name),
+                None,
+            )
+            if key is None:
+                _fail(
+                    "calendar.timestamp-role-without-date-key",
+                    (
+                        f"calendar role {value!r} binds {column_name!r}, a timestamp with no "
+                        "date key: only business timestamps get one, and this one is a "
+                        "technical column. Bind the role to a business date or timestamp"
+                    ),
+                    rule_id="DD-268-date-key",
+                    resource_uri=source.resource_uri,
+                )
+            roles.append(
+                GoldCalendarRoleSpec(role_name, table.name, key.name, authored_column=column_name)
+            )
+            continue
         roles.append(GoldCalendarRoleSpec(role_name, table.name, column_name))
     if missing:
         listed = ", ".join(repr(value) for value in missing)
@@ -1686,6 +1769,36 @@ def _calendar_relationships(
     )
 
 
+def _check_dax_names_timestamp_roles(calendar, measures, calculation_groups) -> None:
+    """Fail DAX that still relates a timestamp role's timestamp to the calendar (DD-268).
+
+    Every such reference is named, so a hub fixes them in one pass.
+    """
+    found = timestamp_role_references(
+        calendar.roles, CALENDAR_TABLE, CALENDAR_COLUMN, measures, calculation_groups
+    )
+    if not found:
+        return
+    # Quoted as DAX writes a table, so the text can be searched for; the dependency is
+    # named too, because changing only the expression fails the dependency check next.
+    listed = "; ".join(
+        f"{label} names '{role.table_name}'[{role.authored_column}] in a relationship "
+        f"function, use '{role.table_name}'[{role.column_name}] and list "
+        f"{role.table_name}.{role.column_name} in its measureColumnDependency"
+        for label, role in found
+    )
+    _fail(
+        "calendar.dax-names-timestamp-role",
+        (
+            "a calendar role on a timestamp relates through the timestamp's date key "
+            f"(DD-268), so DAX must name the key: {listed}. Keep the timestamp's own "
+            "dependency only where the expression still reads the timestamp"
+        ),
+        rule_id="DD-268-date-key",
+        resource_uri=calendar.resource_uri,
+    )
+
+
 def _primary_relationship_keys(
     policy: MedallionPolicySpec,
     relationships: tuple[GoldRelationshipSpec, ...],
@@ -1726,6 +1839,12 @@ def _primary_relationship_keys(
             match.group("to_table").casefold(),
             match.group("to_column").casefold(),
         )
+        if key not in available and key[2] == CALENDAR_TABLE.casefold():
+            # DD-268: a role on a timestamp now relates through the timestamp's date key,
+            # so a value written before then still names the timestamp.
+            keyed = (key[0], date_key_name(key[1]).casefold(), key[2], key[3])
+            if keyed in available:
+                key = keyed
         if key not in available:
             _fail(
                 "gold.unknown-primary-relationship",
@@ -2877,6 +2996,8 @@ def _shape_dimensional_product(
         calculation_groups=calculation_groups,
     )
     advisories = check_product(ordered, ordered_measures, bpa_ignores)
+    if calendar is not None:
+        _check_dax_names_timestamp_roles(calendar, ordered_measures, calculation_groups)
     if not defer_bridges:
         # Product level only (DD-240): on one domain of a product, half the model is
         # missing, so a route can look ambiguous -- or not -- for that reason alone.
@@ -2889,6 +3010,10 @@ def _shape_dimensional_product(
             measures=ordered_measures,
             calendar_table=CALENDAR_TABLE if calendar is not None and calendar.approved else "",
             calculation_groups=calculation_groups,
+            calendar_time_zone=calendar.time_zone if calendar is not None else "",
+            timestamp_roles=frozenset(
+                role.role_name for role in (calendar.roles if calendar else ()) if role.authored_column
+            ),
         )
     registry_names: list[tuple[str, str]] = []
     registry_columns: list[tuple[str, frozenset[str]]] = []

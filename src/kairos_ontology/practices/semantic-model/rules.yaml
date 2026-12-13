@@ -178,6 +178,25 @@ rules:
     excusable: true
     objects: [table]
 
+  - id: semantic-model.timestamp-role-is-the-stored-day
+    statement: >
+      A calendar role on a timestamp relates through the day the value was stored in;
+      on a calendar outside UTC, the author confirms the source stores local time.
+    rationale: >
+      A relationship matches on the exact value, so a role on a timestamp relates through
+      the timestamp's hidden date key: its stored day (DD-268). With a UTC calendar that is
+      the calendar's day whether the source stores UTC or local time. With a calendar in
+      another zone it is the calendar's day only for a source that stores local time; a
+      UTC source puts the rows near midnight on the wrong day, and nothing converts it yet.
+      Record why the stored day is right, or bind the role to a date the source computed
+      in the calendar's zone.
+    enforcement: advisory
+    stage: compile --check
+    check: calendar.timestamp-day-is-stored-day
+    source: DD-268, #1109
+    excusable: true
+    objects: [relationship]
+
   - id: semantic-model.snapshot-fact-shape
     statement: >
       A periodic snapshot has a calendar to read its snapshot date from, and an

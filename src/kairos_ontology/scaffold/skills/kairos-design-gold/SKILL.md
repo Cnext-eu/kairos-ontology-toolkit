@@ -64,6 +64,10 @@ semantics.
   two declarations fail closed. Generate it only from explicit bounds, fiscal settings,
   locale, time zone, holidays and closure policy. Its date roles (`rolePlayingDate`) are each
   data product's, authored in the product file on this profile's IRI, so keep the IRI stable.
+- **Timestamps.** Every business timestamp gets a hidden `<column>_date` key beside it, its
+  stored day (DD-268); audit and history timestamps get none. Exclude the timestamp to drop
+  the key. An incremental Gold fact needs one full refresh after upgrading to receive it
+  (`docs/toolkit/how-to/handle-dates-and-time.md`).
 - A `goldSourceVersion` pin goes stale when the domain's `owl:versionInfo` changes
   (`gold.source-version-drift`). Re-validate the Gold table against the new version before
   bumping the pin.

@@ -414,6 +414,10 @@ batch, update the complete YAML, then run Gate 4.
 Unknown columns/properties, incompatible types, unsafe functions, excessive
 nesting, or ambiguous null behavior must be corrected rather than waived.
 
+A source placeholder date (`1900-01-01`, `9999-12-31`) is cleansing: map it to null in the
+expression rather than bind it as a date. A timestamp bound to an `xsd:dateTime` property
+gets a hidden `<column>_date` key in Gold, its stored day (DD-268, `docs/toolkit/how-to/handle-dates-and-time.md`).
+
 #### 4a. Value objects: `via` (DD-252)
 
 Reference models carry much of their meaning in object properties whose range is a

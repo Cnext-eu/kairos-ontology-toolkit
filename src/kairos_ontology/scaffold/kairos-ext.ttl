@@ -1043,7 +1043,7 @@ kairos-ext:periodClosurePolicy a owl:AnnotationProperty ;
 
 kairos-ext:rolePlayingDate a owl:AnnotationProperty ;
     rdfs:label "role-playing date"@en ;
-    rdfs:comment "Explicit role name and source date-column binding; may repeat. The product file names only tables its product holds (DD-266): a value naming any other table fails."@en ;
+    rdfs:comment "Explicit role name and source date-column binding; may repeat. The product file names only tables its product holds (DD-266): a value naming any other table fails. A role on a business timestamp relates through the timestamp's hidden date key <column>_date, its stored day (DD-268); DAX names the key, and a role on an audit timestamp fails (calendar.timestamp-role-without-date-key)."@en ;
     rdfs:domain kairos-ext:CalendarProfile ;
     rdfs:range xsd:string .
 

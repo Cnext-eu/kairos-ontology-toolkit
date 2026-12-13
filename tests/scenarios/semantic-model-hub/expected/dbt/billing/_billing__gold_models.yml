@@ -98,6 +98,14 @@ models:
     description: Calendar date the payment was received on.
     data_type: DATE
     tests: []
+  - name: posted_at
+    description: Moment the payment was posted to the ledger.
+    data_type: DATETIME2(6)
+    tests: []
+  - name: posted_at_date
+    description: Day of posted_at, as stored; relates the row to the calendar.
+    data_type: DATE
+    tests: []
   - name: invoice_sk
     description: Surrogate reference to Invoice
     data_type: VARCHAR(8000)

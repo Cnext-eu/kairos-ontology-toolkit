@@ -9,7 +9,7 @@
 <https://example.test/products/invoicing> a owl:Ontology ;
   kairos-ext:measure billing:TotalInvoiceAmount , billing:TotalCost , billing:Margin ,
     billing:AmountByDueDate , billing:PaidAmount , billing:PaidByPaymentDate ,
-    party:CustomerCount ;
+    billing:PaidByPostedDate , party:CustomerCount ;
   kairos-ext:parameter billing:FinanceMeasure ;
   kairos-ext:calculationGroup billing:DateBasis ;
   kairos-ext:goldPrimaryRelationship "fact_payment.invoice_sk -> fact_invoice.invoice_sk" ,
@@ -23,12 +23,14 @@
     "semantic-model.fact-to-fact on relationship fact_payment.invoice_sk -> fact_invoice.invoice_sk: a payment settles exactly one invoice; the grain is one-to-many by construction" ,
     "semantic-model.ambiguous-path on relationship fact_payment.customer_sk -> dim_customer.customer_sk: payments are analysed by the billed customer, through the invoice" ,
     "semantic-model.star-schema on relationship dim_customer.country_country_sk -> dim_country.country_sk: a deliberate outrigger, countries are shared by several dimensions" ,
-    "semantic-model.role-playing-dimension on relationship fact_invoice.ship_to_customer_sk -> dim_customer.customer_sk: ship-to analysis is out of scope, the role stays inactive" .
+    "semantic-model.role-playing-dimension on relationship fact_invoice.ship_to_customer_sk -> dim_customer.customer_sk: ship-to analysis is out of scope, the role stays inactive" ,
+    "semantic-model.timestamp-role-is-the-stored-day on relationship fact_payment.posted_at_date -> dim_date.full_date: the ledger posts in local time, so the stored day is the calendar's day" .
 
 # The date roles of billing's calendar; the calendar profile itself stays in the domain.
 billing:BillingCalendar
   kairos-ext:rolePlayingDate "InvoiceDate=fact_invoice.invoice_date" ,
-    "DueDate=fact_invoice.due_date" , "PaymentDate=fact_payment.payment_date" .
+    "DueDate=fact_invoice.due_date" , "PaymentDate=fact_payment.payment_date" ,
+    "PostedDate=fact_payment.posted_at" .
 
 billing:Invoice kairos-ext:perspective "Finance" .
 billing:Payment kairos-ext:perspective "Finance" .
@@ -120,6 +122,23 @@ billing:PaidByPaymentDate a kairos-ext:Measure ;
   kairos-ext:measureOwnerRole "Finance Data Owner" ;
   kairos-ext:measureValidationTest "payment-date-reconciliation" ;
   kairos-ext:measureValidationEvidence "dq-run:payment-date-v1" .
+
+# DD-268: PostedDate binds the timestamp `posted_at`, so the role relates through its date
+# key `posted_at_date`, and the measure names the key.
+billing:PaidByPostedDate a kairos-ext:Measure ;
+  kairos-ext:measureId "billing.paid-by-posted-date" ;
+  kairos-ext:measureDisplayName "Paid by Posted Date" ;
+  kairos-ext:measureDefinition "Payments filtered by the day they were posted to the ledger." ;
+  kairos-ext:measureExpression "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[posted_at_date], dim_date[full_date]))" ;
+  kairos-ext:measureDependency billing:PaidAmount ;
+  kairos-ext:measureColumnDependency "fact_payment.posted_at_date" , "dim_date.full_date" ;
+  kairos-ext:measureLifecycleState "approved" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "#,##0.00" ;
+  kairos-ext:measureFolder "Payments" ;
+  kairos-ext:measureOwnerRole "Finance Data Owner" ;
+  kairos-ext:measureValidationTest "payment-posting-reconciliation" ;
+  kairos-ext:measureValidationEvidence "dq-run:payment-posting-v1" .
 
 billing:FinanceMeasure a kairos-ext:Parameter ;
   kairos-ext:parameterId "finance_measure" ;

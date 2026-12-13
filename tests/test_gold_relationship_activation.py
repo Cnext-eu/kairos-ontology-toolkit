@@ -305,24 +305,19 @@ class TestEndToEnd:
     def _relationships(self, artifacts: dict[str, str]) -> str:
         return artifacts[next(path for path in artifacts if path.endswith("relationships.tmdl"))]
 
-    def test_two_roles_on_disconnected_facts_both_stay_active(self, tmp_path):
-        """Only a *cycle* is ambiguous, and deactivating an edge can remove one.
-
-        `fact_invoice_line` reaches `dim_date` twice only while it also reaches
-        `fact_invoice`. That edge is itself inactive (#794: its one side is
-        `_source_system`, which no declared key backs), so the two calendar roles sit in
-        different components and both are legitimately active. Asserting "exactly one
-        active date edge" would be asserting an over-approximation rather than the rule.
-        """
-        artifacts = self._emit(
-            tmp_path,
-            '    kairos-ext:rolePlayingDate "InvoiceDate=Invoice.invoice_date" ;\n'
-            '    kairos-ext:rolePlayingDate "LoadedDate=fact_invoice_line._loaded_at" ;',
-        )
-        tmdl = self._relationships(artifacts)
-        blocks = [block for block in tmdl.split("relationship ") if "dim_date" in block]
-        assert len(blocks) == 2, tmdl
-        assert not any("isActive: false" in block for block in blocks), tmdl
+    def test_a_role_on_an_audit_timestamp_fails(self, tmp_path):
+        """DD-268: only a business timestamp gets a date key, so a calendar role on the
+        audit `_loaded_at` has nothing to relate through. This test used to bind that
+        column to show two roles on disconnected facts staying active; the unit test
+        `test_a_date_role_on_a_second_fact_stays_active` keeps that rule covered."""
+        with pytest.raises(GoldContractError) as raised:
+            self._emit(
+                tmp_path,
+                '    kairos-ext:rolePlayingDate "InvoiceDate=Invoice.invoice_date" ;\n'
+                '    kairos-ext:rolePlayingDate "LoadedDate=fact_invoice_line._loaded_at" ;',
+            )
+        assert raised.value.code == "calendar.timestamp-role-without-date-key"
+        assert "_loaded_at" in str(raised.value)
 
     def test_the_fixture_has_no_deactivation_left_to_report(self, tmp_path):
         """Its one inactive edge was the #794 fallback onto `_source_system`, which also

@@ -5,3 +5,6 @@ The two Gold extensions of `tests/scenarios/semantic-model-hub` as they were bef
 toolkit 5.37.1 emitted for that hub: `references_outside_product` and `excluded_relationships`.
 `tests/test_product_migration.py` migrates them and compares the result with the hub's
 committed product files.
+
+`products/invoicing.ttl` is the hand-migrated `model/products/invoicing.ttl` as it was when
+the hub was migrated; the scenario has grown since (DD-268).

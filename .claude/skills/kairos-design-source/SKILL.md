@@ -51,7 +51,10 @@ Stop for ambiguous semantics, low confidence, secrets, PII, proprietary data, or
    remaining sources still import, and record each failure and its reason.
 7. Review relation names, column names, physical types, nullability, keys, descriptions, and
    samples. Never expose credentials. Note that samples are unredacted by default (DD-214), so do
-   not paste them into reports or transcripts -- describe them instead.
+   not paste them into reports or transcripts -- describe them instead. For every date or
+   timestamp column, record in the source ledger whether it stores UTC or local time, any
+   placeholder dates (`1900-01-01`, `9999-12-31`) and its share of empty values; Gold and the
+   calendar depend on all three (`docs/toolkit/how-to/handle-dates-and-time.md`).
 8. Parse every generated Turtle file with `rdflib`; use `kairos-ontology validate` through
    `kairos-execute-validate` when ontology or SHACL checks are required.
 9. After the batch completes, show a short report listing which sources were imported (name and

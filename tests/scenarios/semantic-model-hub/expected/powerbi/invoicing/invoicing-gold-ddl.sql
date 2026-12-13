@@ -63,6 +63,8 @@ CREATE TABLE gold_billing.fact_payment (
     payer_id VARCHAR(30) NULL,
     paid_amount DECIMAL(18,2) NULL,
     payment_date DATE NULL,
+    posted_at DATETIME2(6) NULL,
+    posted_at_date DATE NULL,
     invoice_sk VARCHAR(8000) NOT NULL,
     customer_sk VARCHAR(8000) NOT NULL,
     _source_identity_ref VARCHAR(8000) NOT NULL,
