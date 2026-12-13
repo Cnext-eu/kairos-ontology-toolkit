@@ -137,6 +137,29 @@ def _meta(hub: Path) -> dict:
     return _shared_models(hub)["models"][0]["meta"]
 
 
+def _compile_all(hub: Path, monkeypatch):
+    monkeypatch.chdir(hub)
+    return CliRunner().invoke(cli, ["compile", "--all", "--emit", "--confirm-emit"])
+
+
+def _age_shared_calendar(hub: Path) -> None:
+    """Rewrite the shared calendar as an older toolkit would have rendered it.
+
+    Both contributing profiles stay credited, so the bytes on disk are what a hub with
+    two calendar domains commits; only the rendering differs, the way a release that adds
+    a calendar column or rewords a description changes it.
+    """
+    shared = _dbt(hub) / "models" / "gold" / "shared"
+    models = shared / "_shared__gold_models.yml"
+    text = models.read_text(encoding="utf-8")
+    assert "Calendar year." in text, "the fixture's calendar wording changed; update the test"
+    models.write_text(text.replace("Calendar year.", "Year."), encoding="utf-8")
+    sql = shared / "dim_date.sql"
+    sql.write_text(
+        "-- rendered by an older toolkit\n" + sql.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+
 class TestTwoCalendarDomainsInOneTarget:
     """The reported blocker, end to end."""
 
@@ -198,6 +221,71 @@ class TestTwoCalendarDomainsInOneTarget:
         assert _shared_models(hub) == before
 
 
+class TestUpgradeOverAnOlderRendering:
+    """A toolkit upgrade that changes the calendar, on a hub with two calendar domains.
+
+    The first domain a whole-hub emit re-rendered was unioned with the other domain's
+    bytes from the previous toolkit, and the difference read as two domains disagreeing:
+    `compile --all --emit`, the command every hub runs after an upgrade, could not
+    regenerate the hub at all.
+    """
+
+    def test_a_whole_hub_emit_replaces_the_older_rendering(self, tmp_path, monkeypatch):
+        hub = _hub(tmp_path)
+        assert _compile_all(hub, monkeypatch).exit_code == 0
+        shared = _dbt(hub) / "models" / "gold" / "shared"
+        current = {f.name: f.read_text(encoding="utf-8") for f in shared.iterdir()}
+        _age_shared_calendar(hub)
+
+        result = _compile_all(hub, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        assert {f.name: f.read_text(encoding="utf-8") for f in shared.iterdir()} == current
+        assert _meta(hub)["calendar_profile"] == sorted([_PARTY_PROFILE, _BILLING_PROFILE])
+
+    def test_a_whole_hub_emit_is_idempotent(self, tmp_path, monkeypatch):
+        hub = _hub(tmp_path)
+        assert _compile_all(hub, monkeypatch).exit_code == 0
+        before = _shared_models(hub)
+
+        assert _compile_all(hub, monkeypatch).exit_code == 0
+
+        assert _shared_models(hub) == before
+
+    def test_it_matches_emitting_the_domains_one_by_one(self, tmp_path, monkeypatch):
+        one_by_one = _hub(tmp_path / "a")
+        _compile(one_by_one, "party", monkeypatch)
+        _compile(one_by_one, "billing", monkeypatch)
+        whole_hub = _hub(tmp_path / "b")
+
+        assert _compile_all(whole_hub, monkeypatch).exit_code == 0
+
+        assert _shared_models(whole_hub) == _shared_models(one_by_one)
+
+    def test_a_real_disagreement_still_fails_a_whole_hub_emit(self, tmp_path, monkeypatch):
+        """Superseding the previous run must not let this run's two calendars disagree."""
+        hub = _hub(tmp_path, party_end="2030-12-31")
+
+        result = _compile_all(hub, monkeypatch)
+
+        assert result.exit_code != 0
+        assert "calendar_end" in result.output
+        assert "Traceback" not in result.output
+
+    def test_a_single_domain_emit_names_the_recovery(self, tmp_path, monkeypatch):
+        """Outside a whole-hub run the other domain does not re-render, so its older bytes
+        are still a contributor; the error says which command rebuilds them together."""
+        hub = _hub(tmp_path)
+        assert _compile_all(hub, monkeypatch).exit_code == 0
+        _age_shared_calendar(hub)
+
+        result = _compile(hub, "party", monkeypatch)
+
+        assert result.exit_code != 0
+        assert "compile --all --emit" in result.output
+        assert "Traceback" not in result.output
+
+
 class TestOneCalendarIsUnchanged:
     def test_a_single_contributor_keeps_a_scalar_profile(self, tmp_path, monkeypatch):
         """Every hub shipping today has one calendar-bearing domain; its bytes must not
@@ -245,7 +333,7 @@ class TestGenuineDisagreement:
         result = _compile(hub, "party", monkeypatch)
 
         assert result.exit_code != 0
-        message = str(result.exception) if result.exception else result.output
+        message = result.output
         assert "calendar_end" in message
         assert _meta(hub)["calendar_end"] == "2035-12-31"
 
@@ -258,7 +346,7 @@ class TestGenuineDisagreement:
         result = _compile(hub, "billing", monkeypatch)
 
         assert result.exit_code != 0
-        message = str(result.exception) if result.exception else result.output
+        message = result.output
         assert "2030-12-31" in message and "2035-12-31" in message
         assert "calendar_end" in message
 

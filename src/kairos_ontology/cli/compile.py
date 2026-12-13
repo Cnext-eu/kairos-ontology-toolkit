@@ -734,7 +734,17 @@ def _existing_gold_domains(
     return tuple(sorted(domains))
 
 
-def _reconciled_shared_artifacts(result, target: Path) -> dict[str, str]:
+def _reconciled_shared_artifacts(
+    result, target: Path, run_shared_gold: set[str] | None = None
+) -> dict[str, str]:
+    """The shared artifacts this domain's emit writes, reconciled with what is on disk.
+
+    *run_shared_gold* is set only in a whole-hub emit: the shared Gold paths an earlier
+    domain of the same run has already written. A shared Gold file this domain renders
+    that no earlier domain of the run wrote is superseded rather than unioned: the bytes
+    on disk come from a previous run, possibly an older toolkit, and every domain that
+    contributed to them emits again in this run, where a real disagreement still fails.
+    """
     shared = {
         path: content
         for path, content in result.artifact_dict().items()
@@ -846,6 +856,12 @@ def _reconciled_shared_artifacts(result, target: Path) -> dict[str, str]:
             continue
         if replaces_own_output and path in rendered_paths:
             continue
+        # A whole-hub emit rebuilds the shared Gold subtree from this run's domains only.
+        # Unioning the first of them with the previous run's bytes read a toolkit upgrade
+        # that changed the calendar as two domains disagreeing, and no hub with two
+        # calendar domains could regenerate its output.
+        if run_shared_gold is not None and path in rendered_paths and path not in run_shared_gold:
+            continue
         from ..core.compiler.emit import ArtifactCollisionError
 
         try:
@@ -853,7 +869,15 @@ def _reconciled_shared_artifacts(result, target: Path) -> dict[str, str]:
                 path, existing.read_text(encoding="utf-8"), shared[path]
             )
         except SharedGoldUnionError as exc:
-            raise ArtifactCollisionError(f"conflicting shared Gold artifact {path!r}: {exc}") from exc
+            raise ArtifactCollisionError(
+                f"conflicting shared Gold artifact {path!r}: {exc}"
+                + (
+                    ""
+                    if run_shared_gold is not None
+                    else ". If the toolkit was upgraded since the last emit, run "
+                    "`compile --all --emit` so every domain re-renders it together"
+                )
+            ) from exc
     return shared
 
 
@@ -1198,7 +1222,11 @@ def _emit_diagram_artifacts(result, hub: Path, diagrams: dict[str, str]) -> Path
 
 
 def _emit_compile_artifacts(
-    result, emit_dir: Path, hub: Path, pending_domains: frozenset[str] = frozenset()
+    result,
+    emit_dir: Path,
+    hub: Path,
+    pending_domains: frozenset[str] = frozenset(),
+    run_shared_gold: set[str] | None = None,
 ) -> Path:
     from ..core.compiler.emit import EmitPart, emit_artifact_batch
     from ..core.compiler.provenance import provenance_artifact
@@ -1217,7 +1245,7 @@ def _emit_compile_artifacts(
     if scope is not None:
         provenance_path, provenance_content = provenance_artifact(scope)
         domain_artifacts[provenance_path] = provenance_content
-    shared_artifacts = _reconciled_shared_artifacts(result, target)
+    shared_artifacts = _reconciled_shared_artifacts(result, target, run_shared_gold)
     dependency_artifacts = _reconciled_dbt_dependencies(result, target, pending_domains)
     # One transaction for the domain's own, shared and dependency manifests (#598). They
     # used to be three emits, each staging and swapping the whole dbt project, behind a
@@ -1231,6 +1259,10 @@ def _emit_compile_artifacts(
     if dependency_artifacts is not None:
         parts.append(EmitPart(dependency_artifacts, _DEPENDENCY_MANIFEST_NAME))
     emit_artifact_batch(parts, target)
+    if run_shared_gold is not None:
+        from ..core.projections.dbt.gold_shared import is_shared_gold_artifact
+
+        run_shared_gold.update(path for path in artifacts if is_shared_gold_artifact(path))
     _emit_diagram_artifacts(result, hub, diagrams)
     return target
 
@@ -1391,6 +1423,9 @@ def compile_cmd(
     # remain write-free. Scoped, not assigned, so the flag cannot leak into unrelated
     # later calls sharing this process.
     total = len(selected)
+    # The shared Gold paths a domain of this whole-hub emit has already written; see
+    # `_reconciled_shared_artifacts`.
+    run_shared_gold: set[str] | None = set() if all_domains and emit_mode else None
     if mode is CompileMode.EMIT:
         # The one compile mode that writes, so the one that keeps a default run log.
         from .run_log import start_run_log
@@ -1423,6 +1458,7 @@ def compile_cmd(
                         if all_domains and emit_mode
                         else frozenset()
                     ),
+                    run_shared_gold=run_shared_gold,
                 )
                 if not succeeded and span.status == "ok":
                     span.set_status("error")
@@ -1714,6 +1750,7 @@ def _compile_one_domain(
     quiet: bool = False,
     plans: dict[str, Any] | None = None,
     pending_domains: frozenset[str] = frozenset(),
+    run_shared_gold: set[str] | None = None,
 ) -> tuple[bool, dict[str, Any] | None]:
     """Run every gate, then compile, for exactly one domain.
 
@@ -1915,9 +1952,16 @@ def _compile_one_domain(
         # always land in the sibling publish root, never inside the hub.
         with spans.task_span("stage", "emit"):
             requested_target = publish_root(hub) / _DBT_EMIT_SUBPATH
-            emit_target = _emit_compile_artifacts(
-                result, requested_target, hub, pending_domains
-            )
+            from ..core.compiler.emit import ArtifactCollisionError
+
+            try:
+                emit_target = _emit_compile_artifacts(
+                    result, requested_target, hub, pending_domains, run_shared_gold
+                )
+            except ArtifactCollisionError as exc:
+                # Nothing was written (the batch validates before it commits); say what
+                # collided instead of ending the run in a traceback.
+                raise click.ClickException(f"{domain}: {exc}") from exc
             # Only meaningful for a partial emit: `--all` has just refreshed everything,
             # so anything it would report is already fixed (#796).
             if not whole_hub:
