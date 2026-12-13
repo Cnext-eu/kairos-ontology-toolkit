@@ -134,7 +134,8 @@ The hub models its holiday list like any other reference list
 a seed with a class and a binding, published through that binding as every hub seed is. A
 working-day measure reads it and picks the locality. `dim_date` stays the same for every
 reader: `holidaySource` records the hub's policy, `is_holiday` is false for a `none-...` value
-and empty for any other, and the toolkit generates no holiday join.
+and empty for any other, and the toolkit generates no holiday join. A `seed:` value fails the
+compile (`calendar.holiday-seed-retired`) rather than silently leaving `is_holiday` empty.
 
 **7. The toolkit owns what the engine requires; the hub owns business conventions.** What a
 hub can set:

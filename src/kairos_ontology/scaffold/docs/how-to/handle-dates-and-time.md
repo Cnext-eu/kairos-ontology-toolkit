@@ -135,7 +135,8 @@ reference list, a seed with its class and binding as in
 [Use reference data](use-reference-data.md), with one row per locality and day. A working-day
 measure reads it and picks the locality, for example as the holiday table of `NETWORKDAYS`.
 `holidaySource` on the calendar profile only records your policy: `is_holiday` is false for a
-`none-...` value and empty for any other.
+`none-...` value and empty for any other. A `seed:` value fails the compile
+(`calendar.holiday-seed-retired`): the calendar no longer reads a seed.
 
 ## 6. Time Intelligence and your own calculation groups
 

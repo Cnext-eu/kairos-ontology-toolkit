@@ -233,7 +233,7 @@ class TestWeekNumber:
     """#833: `week_pattern` was echoed onto every row and nothing acted on it."""
 
     @staticmethod
-    def _fact(week: str):
+    def _fact(week: str, holiday_source: str = "none-approved"):
         from kairos_ontology.core.projections.dbt.policy_specs import (
             AuthoredValuesFact,
             CalendarFact,
@@ -251,7 +251,7 @@ class TestWeekNumber:
             fiscal_year_start_month=value("1"),
             week_pattern=value(week),
             locale=value("en-BE"),
-            holiday_source=value("none-approved"),
+            holiday_source=value(holiday_source),
             time_zone=value("Europe/Brussels"),
             period_closure=value("none"),
             role_playing_dates=value("orderDate"),
@@ -274,6 +274,28 @@ class TestWeekNumber:
         with pytest.raises(PolicyNormalizationError) as excinfo:
             _normalize_calendar(self._fact(week))
         assert excinfo.value.code == "calendar.unsupported-week-pattern"
+
+    @pytest.mark.parametrize(
+        "source", ["seed:public_holidays", "SEED:public_holidays", " seed:x", "seed:"]
+    )
+    def test_a_holiday_seed_is_refused(self, source):
+        """DD-268 §6: the calendar reads no hub data; a 5.38.0 seed source fails the compile."""
+        from kairos_ontology.core.projections.dbt.policy_normalize import (
+            PolicyNormalizationError,
+            _normalize_calendar,
+        )
+
+        with pytest.raises(PolicyNormalizationError) as excinfo:
+            _normalize_calendar(self._fact("iso-8601", holiday_source=source))
+        assert excinfo.value.code == "calendar.holiday-seed-retired"
+        assert "reference data" in str(excinfo.value)
+
+    @pytest.mark.parametrize("source", ["none", "none-approved", "governed-calendar"])
+    def test_a_holiday_policy_is_kept(self, source):
+        from kairos_ontology.core.projections.dbt.policy_normalize import _normalize_calendar
+
+        calendar = _normalize_calendar(self._fact("iso-8601", holiday_source=source))
+        assert calendar.holiday_source.value == source
 
     def test_the_shacl_shape_enumerates_the_same_patterns(self):
         """Authoring-time validation and normalization must accept the same set."""

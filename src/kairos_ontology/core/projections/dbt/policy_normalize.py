@@ -3229,6 +3229,21 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             rule_id="DD-268-as-of-date",
             resource_uri=fact.resource_uri,
         )
+    holiday_source = _text(fact.holiday_source, "calendar holiday source", "DD-113-calendar")
+    if holiday_source.value.strip().casefold().startswith("seed:"):
+        # 5.38.0 read a hub seed here; the calendar no longer reads hub data (DD-268 §6).
+        raise PolicyNormalizationError(
+            "calendar.holiday-seed-retired",
+            (
+                f"holidaySource {holiday_source.value!r}: the calendar no longer reads a "
+                "holiday seed. Keep the holiday list as hub reference data with its own "
+                "binding, and pick the locality in a working-day measure; set holidaySource "
+                "to a policy such as 'none-approved' (DD-268 §6, how-to 'Handle dates and "
+                "time')"
+            ),
+            rule_id="DD-268-holidays",
+            resource_uri=fact.resource_uri,
+        )
     return CalendarProfileSpec(
         resource_uri=fact.resource_uri,
         start_date=start,
@@ -3240,11 +3255,7 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         ),
         week_pattern=week_pattern,
         locale=_text(fact.locale, "calendar locale", "DD-113-calendar"),
-        holiday_source=_text(
-            fact.holiday_source,
-            "calendar holiday source",
-            "DD-113-calendar",
-        ),
+        holiday_source=holiday_source,
         time_zone=time_zone,
         period_closure=_text(
             fact.period_closure,
