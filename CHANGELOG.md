@@ -394,6 +394,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.38.1] — 2026-12-13
+
+A patch release. 5.38.0's holiday seed for the calendar could not work: the generated dbt
+project never included the seed, so `dbt parse` failed downstream. No hub used it, so it is
+removed rather than fixed, and holidays become hub reference data (DD-268 §6). A hub on
+`holidaySource "none"` or `"none-approved"` gets the same `dim_date`; after `update
+--upgrade`, `compile --all --emit` drops the unused `test_kairos_holiday_seed_covers_calendar`
+macro and restores the `is_holiday` description, which changes the compile manifests and
+provenance hashes. Commit that output.
+
+### Removed
+- **`holidaySource "seed:<name>"` and `holidayCalendarCode` are gone.** 5.38.0 let the calendar
+  fill `dim_date.is_holiday` from a hub seed, but the generated project never included that
+  seed, so `dbt parse` failed downstream; no hub used it. A holiday list is now hub reference
+  data, bound like any other list, and a working-day measure picks the locality (DD-268 §6,
+  how-to "Handle dates and time"). A `seed:` value now fails the compile with
+  `calendar.holiday-seed-retired`, which names that route. `holidaySource` keeps its other
+  values: `none-...` gives `is_holiday` false, anything else leaves it empty. The diagnostics
+  `calendar.invalid-holiday-source`, `calendar.missing-holiday-calendar-code`,
+  `calendar.holiday-calendar-code-without-seed`, `calendar.invalid-holiday-calendar-code` and
+  `calendar.missing-holiday-seed` are retired.
+
 ## [5.38.0] — 2026-12-13
 
 General availability of the 5.38 line. Everything under `5.38.0rc1` to `5.38.0rc6` below is
