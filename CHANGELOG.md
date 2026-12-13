@@ -394,6 +394,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.38.0] — 2026-12-13
+
+General availability of the 5.38 line. Everything under `5.38.0rc1` to `5.38.0rc6` below is
+part of this release; nothing landed after rc6. The main changes:
+
+- **Data products are authored per product (DD-266).** A product's semantic model lives in
+  `model/products/<product>.ttl`; `migrate-product-files` moves an existing hub's assets there.
+- **The calendar holds what is true everywhere (DD-268).** Timestamp roles relate through a
+  hidden `<column>_date` key, role dates are checked in the dbt build, Time Intelligence
+  applies before authored calculation groups, `dim_date` gains new columns, two hierarchies and
+  `day_offset`, and holidays can come from a hub seed.
+- **Measures whose dependencies span several tables** name their home table (DD-267).
+- **Faster, re-runnable hub releases** (#1244), and faster `compile --all`.
+- **Dataplatforms move to Semantic Link Labs 0.19.0 and fabric-cicd 1.5.0.**
+
+### Upgrade notes
+- Run `update --upgrade`, then the three regeneration commands it prints, and commit the
+  output. A hub with two calendar domains needs 5.38.0rc6 or later for this (`compile --all
+  --emit`).
+- Authored DAX that names a timestamp role in `USERELATIONSHIP`, `TREATAS` or `CROSSFILTER`
+  fails the compile (`calendar.dax-names-timestamp-role`) until it names the `<column>_date`
+  key; change the measure's `measureColumnDependency` with it.
+- Products with an authored calculation group get different, correct prior-period numbers.
+- A business date before 1899-12-30 fails `dbt build`; map placeholder dates to null.
+- Run each incremental Gold fact that has a business timestamp once with `--full-refresh`.
+- `validate-dbt-contracts` warns `dbt-contract.clock-read` on clock reads in authored models;
+  use `kairos_as_of_date()` or `dim_date.day_offset`.
+
 ## [5.38.0rc6] — 2026-12-13
 
 ### Fixed
