@@ -50,3 +50,6 @@ src:payment_amount a kb:SourceColumn ; kb:sourceTable src:payments ;
 src:payment_date a kb:SourceColumn ; kb:sourceTable src:payments ;
   kb:columnName "payment_date" ; kb:dataType "date" ;
   kb:nullable "false"^^xsd:boolean .
+src:payment_posted_at a kb:SourceColumn ; kb:sourceTable src:payments ;
+  kb:columnName "posted_at" ; kb:dataType "timestamp" ;
+  kb:nullable "true"^^xsd:boolean .

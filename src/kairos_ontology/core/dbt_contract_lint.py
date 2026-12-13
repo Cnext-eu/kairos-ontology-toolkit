@@ -421,6 +421,60 @@ def _layering_findings(transforms_dir: Path, hub_root: Path) -> list[DbtContract
     return findings
 
 
+#: A read of the warehouse clock, in either adapter's spelling or the toolkit's own macros
+#: (DD-268 §4). Matched on comment-stripped SQL, case-insensitively.
+_CLOCK_READ = re.compile(
+    r"\b(getdate|getutcdate|sysdatetime|sysutcdatetime|sysdatetimeoffset|now|unix_timestamp"
+    r"|kairos_current_date|kairos_current_timestamp)\s*\(\)"
+    r"|\b(current_date|current_timestamp)\b",
+    re.IGNORECASE,
+)
+
+
+def _clock_read_findings(transforms_dir: Path, hub_root: Path) -> list[DbtContractFinding]:
+    """Warn on a clock read in any hand-authored model (DD-268 §4).
+
+    Each model reads the clock when it runs, in the warehouse's zone, so a build that
+    crosses midnight gives two models two different "todays", and no report can show which
+    day a figure is as of. A model that feeds Silver also changes every day without a source
+    change. Warnings, one per model, naming every spelling found.
+    """
+    from .compiler.dbt_source import strip_jinja_comments, strip_sql_comments
+
+    models_dir = transforms_dir / "models"
+    findings: list[DbtContractFinding] = []
+    for path in sorted(models_dir.rglob("*.sql")):
+        try:
+            sql = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        found = sorted(
+            {
+                (match.group(1) or match.group(2)).lower()
+                for match in _CLOCK_READ.finditer(strip_sql_comments(strip_jinja_comments(sql)))
+            }
+        )
+        if not found:
+            continue
+        findings.append(
+            DbtContractFinding(
+                code="dbt-contract.clock-read",
+                severity=SEVERITY_WARNING,
+                message=(
+                    f"model {path.stem!r} reads the clock ({', '.join(found)}). Each model "
+                    "reads it when it runs, in the warehouse's zone, so a build that crosses "
+                    "midnight disagrees with itself and no report shows the as-of day. Use "
+                    "{{ kairos_as_of_date('<calendar zone>') }}, and compute ageing and "
+                    "overdue columns in Gold from dim_date.day_offset rather than in a "
+                    "model that feeds Silver (DD-268)."
+                ),
+                path=_relative(path, hub_root),
+                model=path.stem,
+            )
+        )
+    return findings
+
+
 def _authored_seed_csvs(transforms_dir: Path) -> list[Path]:
     """Return every authored seed CSV under the transforms tree, sorted."""
     seeds_dir = transforms_dir / "seeds"
@@ -1001,6 +1055,7 @@ def run_dbt_contract_lint(
     findings.extend(_dialect_findings(scan, hub_root))
     # --- the stg_ / int_<source>__ / int_merged__ layering rule (#949) ----------------------
     findings.extend(_layering_findings(transforms_dir, hub_root))
+    findings.extend(_clock_read_findings(transforms_dir, hub_root))
     findings.extend(_uncastable_findings(scan, hub_root))
 
     # --- authored seeds (#586 stage b) -----------------------------------------------------

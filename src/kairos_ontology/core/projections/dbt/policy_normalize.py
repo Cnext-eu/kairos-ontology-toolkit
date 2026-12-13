@@ -3217,6 +3217,33 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
             rule_id="DD-113-calendar",
             resource_uri=fact.resource_uri,
         )
+    time_zone = _text(fact.time_zone, "calendar time zone", "DD-113-calendar")
+    if not _is_time_zone(time_zone.value):
+        raise PolicyNormalizationError(
+            "calendar.invalid-time-zone",
+            (
+                f"calendarTimeZone {time_zone.value!r} is not an IANA time zone name, such as "
+                "'UTC' or 'Europe/Brussels'; the as-of date of every build is taken in it "
+                "(DD-268)"
+            ),
+            rule_id="DD-268-as-of-date",
+            resource_uri=fact.resource_uri,
+        )
+    holiday_source = _text(fact.holiday_source, "calendar holiday source", "DD-113-calendar")
+    if holiday_source.value.strip().casefold().startswith("seed:"):
+        # 5.38.0 read a hub seed here; the calendar no longer reads hub data (DD-268 §6).
+        raise PolicyNormalizationError(
+            "calendar.holiday-seed-retired",
+            (
+                f"holidaySource {holiday_source.value!r}: the calendar no longer reads a "
+                "holiday seed. Keep the holiday list as hub reference data with its own "
+                "binding, and pick the locality in a working-day measure; set holidaySource "
+                "to a policy such as 'none-approved' (DD-268 section 6, how-to 'Handle dates "
+                "and time')"
+            ),
+            rule_id="DD-268-holidays",
+            resource_uri=fact.resource_uri,
+        )
     return CalendarProfileSpec(
         resource_uri=fact.resource_uri,
         start_date=start,
@@ -3228,16 +3255,8 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         ),
         week_pattern=week_pattern,
         locale=_text(fact.locale, "calendar locale", "DD-113-calendar"),
-        holiday_source=_text(
-            fact.holiday_source,
-            "calendar holiday source",
-            "DD-113-calendar",
-        ),
-        time_zone=_text(
-            fact.time_zone,
-            "calendar time zone",
-            "DD-113-calendar",
-        ),
+        holiday_source=holiday_source,
+        time_zone=time_zone,
         period_closure=_text(
             fact.period_closure,
             "period-closure policy",
@@ -3252,6 +3271,27 @@ def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
         ),
         approval_status=approval_status,
     )
+
+
+def _is_time_zone(name: str) -> bool:
+    """Whether *name* is an IANA time zone, as dbt's `pytz` will read it (DD-268).
+
+    Checked here so a misspelt zone fails the compile, not every dbt build: the as-of date
+    macro converts the run's start time to this zone in Jinja. A machine with no time-zone
+    database at all (no system zoneinfo and no ``tzdata``) cannot tell, so the name is
+    accepted there rather than a correct zone refused; the dbt build still converts it.
+    """
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+
+    if not name or name != name.strip():
+        return False
+    try:
+        ZoneInfo(name)
+    except ValueError:
+        return False
+    except ZoneInfoNotFoundError:
+        return not available_timezones()
+    return True
 
 
 def _one_linked(

@@ -99,6 +99,30 @@ class GoldColumnSpec:
     #: report author's field list. Contrast ``goldExcludeColumn`` (DD-217), which removes
     #: the column from the product entirely.
     hidden: bool = False
+    #: SQL the dbt model selects for this column instead of ``source_name``. Empty means a
+    #: passthrough. Only a derived column sets it, such as the date key beside a business
+    #: timestamp (DD-268); ``source_name`` then names the Silver column it derives from.
+    expression: str = ""
+
+
+#: Provenance of the date key a business timestamp gets (DD-268): the derivation names the
+#: timestamp, never a `property:` tag. A copied `property:` tag would make a measure on the
+#: timestamp's property resolve to two columns (`_column_by_property`).
+DATE_KEY_RULE = "rule:DD-268"
+DATE_KEY_DERIVATION = "derived:date-of:"
+
+
+def date_key_name(column_name: str) -> str:
+    """Return the name of the date key beside the timestamp *column_name* (DD-268)."""
+    return f"{column_name}_date"
+
+
+def date_key_source(column: GoldColumnSpec) -> str:
+    """Return the timestamp *column* is the date key of, or ``""`` (DD-268)."""
+    for item in column.provenance:
+        if item.startswith(DATE_KEY_DERIVATION):
+            return item[len(DATE_KEY_DERIVATION) :]
+    return ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,7 +310,11 @@ class GoldCalculationGroupSpec:
 class GoldCalendarRoleSpec:
     role_name: str
     table_name: str
+    #: The column the role relates through: the authored column, or for a role bound to a
+    #: timestamp, that timestamp's date key (DD-268).
     column_name: str
+    #: The column the role was authored on, when it differs from ``column_name``.
+    authored_column: str = ""
 
 
 @dataclass(frozen=True, slots=True)

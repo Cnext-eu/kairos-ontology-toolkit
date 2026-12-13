@@ -72,15 +72,46 @@ CALENDAR_COLUMNS: tuple[CalendarColumn, ...] = (
     CalendarColumn(
         "month_name",
         "string",
-        "Full month name, in the calendar locale.",
+        # The calendar locale does not reach the SQL (DD-268): the warehouse names the
+        # month in its own session language, English unless the hub changed it.
+        "Full month name, in the warehouse's language (English by default).",
         sort_by="month_number",
     ),
+    # Text that sorts chronologically, so a visual axis or slicer needs no sort column (#1206).
+    CalendarColumn("year_month", "string", "Year and month as yyyy-MM, e.g. 2026-12."),
+    CalendarColumn(
+        "month_start_date",
+        "date",
+        "First day of the month; a date-typed month for axes and month-level relationships.",
+    ),
     CalendarColumn("day_of_month", "int32", "Day of the month, 1-31."),
+    CalendarColumn(
+        "day_of_week",
+        "int32",
+        "ISO 8601 day of the week, 1 (Monday) to 7 (Sunday).",
+    ),
+    CalendarColumn(
+        "weekday_name",
+        "string",
+        "Full weekday name, in the warehouse's language (English by default).",
+        sort_by="day_of_week",
+    ),
     CalendarColumn("week_number", "int32", "ISO 8601 week of the year, 1-53."),
     CalendarColumn(
         "week_start_date",
         "date",
         "Monday that starts the ISO week; sorts and groups weeks across a year boundary.",
+    ),
+    CalendarColumn(
+        "iso_year",
+        "int32",
+        "ISO 8601 week-numbering year: the year of the week's Thursday. Pairs with week_number.",
+    ),
+    CalendarColumn(
+        "day_offset",
+        "int32",
+        "Whole days from the build's as-of date: 0 on that day, -1 the day before. "
+        "Filter relative dates on it rather than on TODAY(), which is UTC in the service.",
     ),
     CalendarColumn(
         "fiscal_year_start_month",
@@ -128,3 +159,49 @@ CALENDAR_COLUMN_NAMES: frozenset[str] = frozenset(item.name for item in CALENDAR
 #: The one column the semantic model keys ``dim_date`` on, and so the one every calendar
 #: role relationship must join (DD-238).
 CALENDAR_DATE_TABLE_KEY: str = next(item.name for item in CALENDAR_COLUMNS if item.marks_date_table)
+
+
+#: Dates the generated calendar SQL is easy to get wrong on (DD-268 §5): a leap day, ISO
+#: week 53, a Sunday at the end of an ISO year, a Monday that starts week 1, and a
+#: December day whose ISO year is the next one. The toolkit runs no dbt, so the hub's own
+#: build is where `dim_date` is first computed; the known-dates test checks it there.
+KNOWN_DATES: tuple[str, ...] = (
+    "2018-12-31",
+    "2020-12-31",
+    "2021-01-03",
+    "2021-01-04",
+    "2024-02-29",
+    "2026-01-01",
+)
+
+#: The columns the known-dates test compares, each derived in Python from the date alone.
+KNOWN_DATE_COLUMNS: tuple[str, ...] = (
+    "year_month",
+    "month_start_date",
+    "day_of_week",
+    "week_number",
+    "week_start_date",
+    "iso_year",
+)
+
+
+def known_date_rows() -> list[dict[str, object]]:
+    """The expected calendar values for each of `KNOWN_DATES`, from Python's ISO calendar."""
+    from datetime import date, timedelta
+
+    rows: list[dict[str, object]] = []
+    for text in KNOWN_DATES:
+        day = date.fromisoformat(text)
+        iso = day.isocalendar()
+        rows.append(
+            {
+                "full_date": text,
+                "year_month": f"{day.year:04d}-{day.month:02d}",
+                "month_start_date": day.replace(day=1).isoformat(),
+                "day_of_week": iso.weekday,
+                "week_number": iso.week,
+                "week_start_date": (day - timedelta(days=iso.weekday - 1)).isoformat(),
+                "iso_year": iso.year,
+            }
+        )
+    return rows

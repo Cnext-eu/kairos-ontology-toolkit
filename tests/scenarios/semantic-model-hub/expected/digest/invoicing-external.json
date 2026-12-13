@@ -45,6 +45,10 @@
         {
           "name": "YoY \u0394",
           "ordinal": 10
+        },
+        {
+          "name": "PQ",
+          "ordinal": 11
         }
       ],
       "precedence": null,
@@ -197,6 +201,18 @@
           "hidden": false,
           "key": false
         },
+        "day_of_week": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "day_offset": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
         "fiscal_year_start_month": {
           "data_type": "Int64",
           "format": "",
@@ -215,6 +231,12 @@
           "hidden": false,
           "key": false
         },
+        "iso_year": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
         "month_name": {
           "data_type": "String",
           "format": "",
@@ -223,6 +245,12 @@
         },
         "month_number": {
           "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "month_start_date": {
+          "data_type": "DateTime",
           "format": "",
           "hidden": false,
           "key": false
@@ -253,6 +281,18 @@
         },
         "week_start_date": {
           "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "weekday_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "year_month": {
+          "data_type": "String",
           "format": "",
           "hidden": false,
           "key": false

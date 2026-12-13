@@ -178,6 +178,42 @@ rules:
     excusable: true
     objects: [table]
 
+  - id: semantic-model.timestamp-role-is-the-stored-day
+    statement: >
+      A calendar role on a timestamp relates through the day the value was stored in;
+      on a calendar outside UTC, the author confirms the source stores local time.
+    rationale: >
+      A relationship matches on the exact value, so a role on a timestamp relates through
+      the timestamp's hidden date key: its stored day (DD-268). With a UTC calendar that is
+      the calendar's day whether the source stores UTC or local time. With a calendar in
+      another zone it is the calendar's day only for a source that stores local time; a
+      UTC source puts the rows near midnight on the wrong day, and nothing converts it yet.
+      Record why the stored day is right, or bind the role to a date the source computed
+      in the calendar's zone.
+    enforcement: advisory
+    stage: compile --check
+    check: calendar.timestamp-day-is-stored-day
+    source: DD-268, #1109
+    excusable: true
+    objects: [relationship]
+
+  - id: semantic-model.fiscal-year-not-applied
+    statement: >
+      A calendar whose fiscal year does not start in January knows that its year-to-date
+      and quarter-to-date items follow the calendar year.
+    rationale: >
+      The calendar profile records the fiscal year's first month, but the generated
+      dim_date has no fiscal columns and the Time Intelligence group uses the calendar
+      year (DD-268 leaves fiscal periods out). A report on a fiscal year starting in April
+      gets a YTD that resets in January. Author fiscal periods in a calculation group of
+      the product, or record that the calendar year is what the reports use.
+    enforcement: warning
+    stage: compile --check
+    check: calendar.fiscal-year-not-applied
+    source: DD-268
+    excusable: true
+    objects: [table]
+
   - id: semantic-model.snapshot-fact-shape
     statement: >
       A periodic snapshot has a calendar to read its snapshot date from, and an
@@ -364,12 +400,13 @@ rules:
   - id: semantic-model.calculation-group-precedence
     statement: >
       Every calculation group of a model has its own precedence; an authored group takes
-      a positive one, since Time Intelligence holds 0.
+      a positive one, and Time Intelligence takes the next one above them all.
     rationale: >
       Two calculation groups with one precedence apply in no defined order, and the
       engine refuses the model. The group with the higher precedence is applied first:
-      its item's SELECTEDMEASURE() is the other group's result, so choose the order
-      deliberately and test one combination (a date basis with YTD, say) by hand.
+      its item's SELECTEDMEASURE() is the other group's result. Time Intelligence is
+      applied first (DD-268), so a date-basis group reads the period it shifted; order the
+      authored groups among themselves deliberately and test one combination by hand.
     enforcement: blocking
     stage: compile --check
     check: gold.calculation-group-precedence-collision

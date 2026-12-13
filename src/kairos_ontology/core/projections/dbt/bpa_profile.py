@@ -576,7 +576,7 @@ PROFILE: tuple[RuleProfile, ...] = (
         "e324115de1df",
         _d(
             _RA,
-            "The Time Intelligence group always emits its four items; the calculation-group "
+            "The Time Intelligence group always emits its items; the calculation-group "
             "assertions check items, ordinals and partition.",
             enforced_by="gold.calculation-group-ordinals",
             blocking=True,
@@ -704,7 +704,8 @@ PROFILE: tuple[RuleProfile, ...] = (
             _PD,
             "Generated join keys are hidden by DD-221. A role-playing date column stays "
             "visible because it is the business date on the row; a product that prefers "
-            "dim_date hides it with goldHideColumn.",
+            "dim_date hides it with goldHideColumn. A role on a timestamp relates "
+            "through the timestamp's date key, which is hidden (DD-268).",
         ),
     ),
     _rule(
@@ -742,7 +743,8 @@ PROFILE: tuple[RuleProfile, ...] = (
         "8a845326b4a6",
         _d(
             _BC,
-            "dim_date.month_name sorts by month_number; asserted on the rendered TMDL. A "
+            "dim_date.month_name sorts by month_number and weekday_name by day_of_week; "
+            "asserted on the rendered TMDL. A "
             "Silver string column whose name merely contains 'month' takes an authored "
             "bpaIgnoreRule.",
             enforced_by="gold.calendar-unsorted",

@@ -26,6 +26,7 @@ from .bpa_profile import BpaIgnore
 from .gold_bpa_checks import GoldAdvisory, _scannable
 from .gold_specs import (
     GoldCalculationGroupSpec,
+    GoldCalendarRoleSpec,
     GoldContractError,
     GoldMeasureSpec,
     GoldRelationshipSpec,
@@ -51,6 +52,8 @@ CONNECTED = "semantic-model.connected-tables"
 ONE_PROCESS = "semantic-model.product-is-one-process"
 NAME_ROLE = "semantic-model.table-name-matches-role"
 DIMENSION_KEY = "semantic-model.dimension-key-without-dimension"
+TIMESTAMP_DAY = "semantic-model.timestamp-role-is-the-stored-day"
+FISCAL_YEAR = "semantic-model.fiscal-year-not-applied"
 
 #: Practice -> the diagnostic code that reports it.
 CODES = {
@@ -70,6 +73,8 @@ CODES = {
     ONE_PROCESS: "gold.product-spans-processes",
     NAME_ROLE: "gold.table-name-role",
     DIMENSION_KEY: "gold.dimension-key-without-dimension",
+    TIMESTAMP_DAY: "calendar.timestamp-day-is-stored-day",
+    FISCAL_YEAR: "calendar.fiscal-year-not-applied",
 }
 
 #: ``USERELATIONSHIP(a[x], b[y])``, either argument order, table optionally quoted.
@@ -260,6 +265,41 @@ def dax_sources(
     return sources
 
 
+def timestamp_role_references(
+    roles: tuple[GoldCalendarRoleSpec, ...],
+    calendar_table: str,
+    calendar_column: str,
+    measures: tuple[GoldMeasureSpec, ...],
+    calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+) -> list[tuple[str, GoldCalendarRoleSpec]]:
+    """Every DAX source that relates a timestamp role's timestamp to the calendar (DD-268).
+
+    A role on a timestamp relates through the timestamp's date key, so USERELATIONSHIP or
+    CROSSFILTER over the timestamp names a relationship the model does not hold, and a
+    TREATAS onto it matches no day. Returns ``(label, role)`` per offending reference.
+    """
+    moved = {
+        frozenset(
+            {
+                (role.table_name.casefold(), role.authored_column.casefold()),
+                (calendar_table.casefold(), calendar_column.casefold()),
+            }
+        ): role
+        for role in roles
+        if role.authored_column
+    }
+    if not moved:
+        return []
+    found: list[tuple[str, GoldCalendarRoleSpec]] = []
+    for label, expression in dax_sources(measures, calculation_groups):
+        scannable = _scannable(expression)
+        for pattern in (_USERELATIONSHIP, _CROSSFILTER, _TREATAS):
+            for match in pattern.finditer(scannable):
+                if (role := moved.get(_pair(match))) is not None:
+                    found.append((label, role))
+    return found
+
+
 def activations(
     measures: tuple[GoldMeasureSpec, ...],
     calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
@@ -336,6 +376,9 @@ def check_model_shape(
     measures: tuple[GoldMeasureSpec, ...] = (),
     calendar_table: str = "",
     calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
+    calendar_time_zone: str = "",
+    timestamp_roles: frozenset[str] = frozenset(),
+    fiscal_year_start_month: int = 1,
 ) -> tuple[GoldAdvisory, ...]:
     """Return the shape findings; fail an exception to a shape rule that excuses nothing.
 
@@ -382,6 +425,38 @@ def check_model_shape(
 
     def is_(name: str, kind: GoldTableRole) -> bool:
         return role.get(name) is kind
+
+    # --- Timestamp roles on a calendar outside UTC (DD-268) -----------------------------
+    # A role on a timestamp relates through the day the value was stored in. With a UTC
+    # calendar that is the calendar's day for UTC and local sources alike; otherwise a UTC
+    # source's stored day is not the calendar's day, and nothing converts it yet.
+    if calendar_table and timestamp_roles and calendar_time_zone.upper() != "UTC":
+        for item in relationships:
+            if item.target_table == calendar_table and item.role_name in timestamp_roles:
+                on_edge(
+                    TIMESTAMP_DAY,
+                    item,
+                    (
+                        f"calendar role {item.role_name!r} binds a timestamp and relates "
+                        f"through {item.source_table}.{item.source_column}, the day the "
+                        f"value was stored in; the calendar is in {calendar_time_zone}, so "
+                        "that is its day only if the source stores local time. If the "
+                        "source stores UTC, rows near midnight land on the wrong day,"
+                    ),
+                )
+
+    # --- A fiscal year the generated calendar does not apply (DD-268 §5) -------------
+    if calendar_table and fiscal_year_start_month != 1:
+        on_table(
+            FISCAL_YEAR,
+            calendar_table,
+            (
+                f"the calendar's fiscal year starts in month {fiscal_year_start_month}, but "
+                f"{calendar_table} and the Time Intelligence group follow the calendar year: "
+                "YTD and QTD reset in January. Supply fiscal periods through a calculation "
+                "group of your own,"
+            ),
+        )
 
     # --- Deactivated edges -----------------------------------------------------------
     activated = used_edges(measures, relationships, calculation_groups)

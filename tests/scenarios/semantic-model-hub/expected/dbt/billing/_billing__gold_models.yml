@@ -38,11 +38,13 @@ models:
   - name: invoice_date
     description: Calendar date the invoice was issued on.
     data_type: DATE
-    tests: []
+    tests:
+    - kairos_date_in_engine_range
   - name: due_date
     description: Calendar date the invoice must be paid by.
     data_type: DATE
-    tests: []
+    tests:
+    - kairos_date_in_engine_range
   - name: billed_to_customer_sk
     description: Surrogate reference to external party.customer
     data_type: VARCHAR(8000)
@@ -96,6 +98,16 @@ models:
     tests: []
   - name: payment_date
     description: Calendar date the payment was received on.
+    data_type: DATE
+    tests:
+    - kairos_date_in_engine_range
+  - name: posted_at
+    description: Moment the payment was posted to the ledger.
+    data_type: DATETIME2(6)
+    tests:
+    - kairos_date_in_engine_range
+  - name: posted_at_date
+    description: Day of posted_at, as stored; relates the row to the calendar.
     data_type: DATE
     tests: []
   - name: invoice_sk

@@ -7,7 +7,7 @@ One row per fact, one column per dimension. The model-shape practices it helps r
 | Fact | `dim_country` | `dim_customer` | `dim_date` |
 |---|---|---|---|
 | `fact_invoice` |  | ✓×2 | ✓×2 |
-| `fact_payment` |  | ✓ * | ✓ * |
+| `fact_payment` |  | ✓ * | ✓×2 * |
 
 ✓ one relationship · ✓×N a role-playing dimension (N roles) · * no active relationship: the dimension does not filter that fact.
 

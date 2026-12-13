@@ -11,7 +11,7 @@ from datetime import date
 import yaml
 
 from .bpa_profile import ignore_annotation, is_bpa_rule
-from .calendar_columns import CALENDAR_COLUMNS
+from .calendar_columns import CALENDAR_COLUMNS, known_date_rows
 from .capabilities import physical_canonical_type
 from .gold_assert import assert_gold_semantics
 from .gold_connection import (
@@ -29,6 +29,8 @@ from .gold_security.security_render import (
     security_tmdl,
 )
 from .gold_specs import (
+    GoldColumnSpec,
+    date_key_source,
     DimensionalGoldSpec,
     GoldCalculationGroupSpec,
     GoldCalendarSpec,
@@ -47,7 +49,13 @@ from .gold_tmdl import (
     _quoted,
     _tmdl_text,
 )
-from .policy_specs import CanonicalTypeKind, CanonicalTypeSpec, GoldTableRole, ParameterKind
+from .policy_specs import (
+    CanonicalTypeKind,
+    CanonicalTypeSpec,
+    GoldTableRole,
+    ParameterKind,
+    SilverColumnRole,
+)
 from ..shared import er_edge, mermaid_frontmatter, mermaid_provenance_comment
 
 
@@ -164,6 +172,12 @@ def _dbt_table_sql(table: GoldTableSpec, physical: GoldPhysicalTablePlan) -> str
         keys = ", ".join(_quoted(item) for item in physical.unique_key)
         config.append(f"unique_key=[{keys}]")
         config.append("incremental_strategy='merge'")
+    if physical.materialization == "incremental":
+        # dbt's default ignores a new column on an incremental table: the Delta table
+        # keeps its old columns while the semantic model declares the new one, and the
+        # Direct Lake refresh fails far from the cause (DD-268's date keys are such
+        # columns). Failing the build names the table to full-refresh.
+        config.append("on_schema_change='fail'")
     lines = [
         "{{ config(",
         "    " + ",\n    ".join(config),
@@ -191,7 +205,7 @@ def _dbt_table_sql(table: GoldTableSpec, physical: GoldPhysicalTablePlan) -> str
     )
     for index, column in enumerate(table.columns):
         suffix = "," if index < len(table.columns) - 1 else ""
-        lines.append(f"    {column.source_name} as {column.name}{suffix}")
+        lines.append(f"    {column.expression or column.source_name} as {column.name}{suffix}")
     lines.append("from silver_source")
     conditions: list[str] = []
     if physical.current_filter:
@@ -300,7 +314,29 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
             # Month name needs a dialect function rather than a date part, and the macro
             # already dispatches it (DATENAME on T-SQL, DATE_FORMAT on Spark).
             '    {{ kairos_month_name("date_day") }} as month_name,',
+            (
+                "    date_format(date_day, 'yyyy-MM') as year_month,"
+                if databricks
+                # Style 23 is yyyy-mm-dd; varchar(7) keeps the year and month.
+                else "    convert(varchar(7), date_day, 23) as year_month,"
+            ),
+            # dbt's cross-database macro (DD-268): dbt-fabric and Spark spell it differently.
+            "    cast({{ dbt.date_trunc('month', 'date_day') }} as date) as month_start_date,",
             f"    {_part('day')} as day_of_month,",
+            # ISO day of the week, Monday = 1 (#1206). Spark's dayofweek counts from Sunday;
+            # T-SQL's weekday part depends on @@DATEFIRST, so it counts from 1900-01-01, a
+            # Monday, as week_start_date below does.
+            (
+                "    ((dayofweek(date_day) + 5) % 7) + 1 as day_of_week,"
+                if databricks
+                else "    (((datediff(day, cast('19000101' as date), date_day) % 7) + 7) % 7) + 1"
+                " as day_of_week,"
+            ),
+            (
+                "    date_format(date_day, 'EEEE') as weekday_name,"
+                if databricks
+                else "    cast(datename(weekday, date_day) as varchar(30)) as weekday_name,"
+            ),
             # ISO 8601 weeks, the only convention a profile may declare (#833). Spark's
             # weekofyear is ISO; T-SQL's plain `week` part is not, so it needs iso_week.
             (
@@ -316,6 +352,19 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
                 else "    cast(dateadd(day, -(((datediff(day, cast('19000101' as date), "
                 "date_day) % 7) + 7) % 7), date_day) as date) as week_start_date,"
             ),
+            # The ISO year is the year of the week's Thursday, three days after its Monday:
+            # 2021-01-03 is in week 53 of 2020. Built on week_start_date's expression, so
+            # it does not depend on @@DATEFIRST either.
+            (
+                "    year(date_add(cast(date_trunc('WEEK', date_day) as date), 3)) as iso_year,"
+                if databricks
+                else "    year(dateadd(day, 3 - (((datediff(day, cast('19000101' as date), "
+                "date_day) % 7) + 7) % 7), date_day)) as iso_year,"
+            ),
+            # DD-268 §4: days from the build's as-of date, in the calendar's zone. The SQL
+            # is the same every build; the value is rendered when dbt runs.
+            "    {{ dbt.datediff(kairos_as_of_date("
+            f"{_quoted(calendar.time_zone)}), 'date_day', 'day') }}}} as day_offset,",
             f"    {calendar.fiscal_year_start_month} as fiscal_year_start_month,",
             f"    {_quoted(calendar.week_pattern)} as week_pattern,",
             f"    {_quoted(calendar.locale)} as calendar_locale,",
@@ -332,6 +381,25 @@ def _dbt_calendar_sql(calendar: GoldCalendarSpec, adapter: str) -> str:
     )
 
 
+#: DD-268 §3, `calendar.role-date-outside-engine-range`: the generic test in
+#: `kairos_date_tests.sql`. It fails the build, because one value outside the range the
+#: Power BI engine represents breaks every query on the column, whatever product reads it.
+ENGINE_RANGE_TEST = "kairos_date_in_engine_range"
+
+
+def _is_business_date(column: GoldColumnSpec) -> bool:
+    """Whether *column* is a business date or timestamp the engine-range test covers.
+
+    A timestamp's date key is left out: it is the timestamp's own day, so the timestamp's
+    test covers it. Technical columns (audit, history) are written by the pipeline.
+    """
+    return (
+        column.canonical_type.kind in {CanonicalTypeKind.DATE, CanonicalTypeKind.TIMESTAMP}
+        and column.role == SilverColumnRole.BUSINESS.value
+        and not date_key_source(column)
+    )
+
+
 def _schema_yaml(
     spec: DimensionalGoldSpec,
     physical: GoldPhysicalPlan,
@@ -340,6 +408,7 @@ def _schema_yaml(
     models: list[dict] = []
     for table in spec.tables:
         plan = physical_by_name[table.name]
+        dated = {column.name for column in table.columns if _is_business_date(column)}
         columns = []
         for column in plan.columns:
             tests: list[str] = []
@@ -347,6 +416,8 @@ def _schema_yaml(
                 tests.append("not_null")
             if column.name == plan.primary_key:
                 tests.append("unique")
+            if column.name in dated:
+                tests.append(ENGINE_RANGE_TEST)
             columns.append(
                 {
                     "name": column.name,
@@ -487,6 +558,17 @@ def render_gold_dbt_artifacts(
                             "calendar_start": spec.calendar.start_date,
                             "calendar_end": spec.calendar.end_date,
                         },
+                        # DD-268 §5. A warning: the toolkit runs no dbt, so a hub build is
+                        # the first place this SQL is executed, and a defect in it should
+                        # show without stopping every deploy.
+                        "data_tests": [
+                            {
+                                "kairos_calendar_known_dates": {
+                                    "arguments": {"expected": known_date_rows()},
+                                    "config": {"severity": "warn"},
+                                }
+                            }
+                        ],
                         "columns": [
                             {
                                 "name": column.name,
@@ -592,9 +674,15 @@ def _ddl(
                 "    quarter_number INT NOT NULL,",
                 "    month_number INT NOT NULL,",
                 f"    month_name {text_type} NOT NULL,",
+                f"    year_month {text_type} NOT NULL,",
+                "    month_start_date DATE NOT NULL,",
                 "    day_of_month INT NOT NULL,",
+                "    day_of_week INT NOT NULL,",
+                f"    weekday_name {text_type} NOT NULL,",
                 "    week_number INT NOT NULL,",
                 "    week_start_date DATE NOT NULL,",
+                "    iso_year INT NOT NULL,",
+                "    day_offset INT NOT NULL,",
                 "    fiscal_year_start_month INT NOT NULL,",
                 f"    week_pattern {text_type} NOT NULL,",
                 f"    calendar_locale {text_type} NOT NULL,",
@@ -644,8 +732,9 @@ def _erd(spec: DimensionalGoldSpec, physical: GoldPhysicalPlan) -> str:
     #
     # Both ends come from the product (DD-241): the parent end from whether the fact's key
     # column may be null, the child end from the relationship's own cardinality -- the
-    # same value the TMDL relationship is rendered from. A calendar role's date column is
-    # not a Gold table column, so it stays optional.
+    # same value the TMDL relationship is rendered from. A calendar role relates through a
+    # column of its fact like any other edge: the bound date, or a timestamp's date key
+    # (DD-268), which is as nullable as the timestamp.
     nullable = {
         (table.name, column.name): column.nullable
         for table in spec.tables
@@ -1167,8 +1256,43 @@ def _date_tmdl(
             )
         )
         lines.append("")
+    lines.extend(_calendar_hierarchies())
     lines.extend(_partition("dim_date", "gold_shared", product, connection))
     return "\n".join(lines)
+
+
+#: The drill paths of `dim_date` (DD-268 §5). Direct Lake creates no automatic date
+#: hierarchy, so without these a date field cannot be drilled from year to day. Names are
+#: base-language, like the calendar's names.
+CALENDAR_HIERARCHIES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "Calendar",
+        (
+            ("Year", "year_number"),
+            ("Quarter", "quarter_number"),
+            ("Month", "month_name"),
+            ("Day", "day_of_month"),
+        ),
+    ),
+    (
+        "ISO Week",
+        (("ISO Year", "iso_year"), ("Week", "week_number"), ("Date", "full_date")),
+    ),
+)
+
+
+def _calendar_hierarchies() -> list[str]:
+    lines: list[str] = []
+    for name, levels in CALENDAR_HIERARCHIES:
+        lines.append(f"\thierarchy {_tmdl_name(name)}")
+        lines.append(f"\t\tlineageTag: {_guid(f'dim_date.hierarchy.{name}')}")
+        lines.append("")
+        for level, column in levels:
+            lines.append(f"\t\tlevel {_tmdl_name(level)}")
+            lines.append(f"\t\t\tlineageTag: {_guid(f'dim_date.hierarchy.{name}.{level}')}")
+            lines.append(f"\t\t\tcolumn: {column}")
+            lines.append("")
+    return lines
 
 
 #: A bidirectional edge is a recorded DD-238 decision -- the bridge default or an authored
@@ -1315,7 +1439,22 @@ _TIME_INTELLIGENCE_ITEMS: tuple[tuple[str, str, str], ...] = (
         "RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)",
         "",
     ),
+    # #1176, DD-268 §5: appended, so no ordinal above moves.
+    ("PQ", _PRIOR_QUARTER, ""),
 )
+
+
+def time_intelligence_precedence(calculation_groups) -> int:
+    """The precedence of the generated Time Intelligence group (#1175, DD-268 §5).
+
+    One above the highest authored group, so Time Intelligence is applied first: its items
+    shift the calendar filter, and an authored group (a date basis, say) then reads the
+    shifted period. At precedence 0, below every authored group, a date-basis group that
+    replaced the calendar filter ran before it, and prior-period items returned the
+    current period. 0 when the product authors no group, which is the engine's default.
+    """
+    authored = [group.precedence for group in calculation_groups]
+    return max(authored) + 1 if authored else 0
 
 
 def _tmdl_name(name: str) -> str:
@@ -1325,7 +1464,7 @@ def _tmdl_name(name: str) -> str:
     return "'" + name.replace("'", "''") + "'"
 
 
-def _time_intelligence_tmdl(calendar: GoldCalendarSpec) -> str:
+def _time_intelligence_tmdl(calendar: GoldCalendarSpec, precedence: int = 0) -> str:
     """Render the time-intelligence calculation group as a loadable TOM object.
 
     A calculation group is a table, and the engine enforces three things a bare list of
@@ -1350,6 +1489,8 @@ def _time_intelligence_tmdl(calendar: GoldCalendarSpec) -> str:
         "",
         "\tcalculationGroup",
     ]
+    if precedence:
+        lines.append(f"\t\tprecedence: {precedence}")
     for ordinal, (name, expression, format_string) in enumerate(_TIME_INTELLIGENCE_ITEMS):
         lines.append(f"\t\tcalculationItem {_tmdl_name(name)} = {expression}")
         lines.append(f"\t\t\tordinal: {ordinal}")
@@ -1967,7 +2108,8 @@ def gold_product_report(
                 "roles": [
                     {
                         "name": role.role_name,
-                        "binding": f"{role.table_name}.{role.column_name}",
+                        "binding": f"{role.table_name}.{role.authored_column or role.column_name}",
+                        **({"date_key": role.column_name} if role.authored_column else {}),
                     }
                     for role in spec.calendar.roles
                 ],
@@ -2090,7 +2232,9 @@ def render_powerbi_artifacts(
             ignores=ignores,
         )
         artifacts[f"{definition}/calculationGroups/time-intelligence.tmdl"] = (
-            _time_intelligence_tmdl(spec.calendar)
+            _time_intelligence_tmdl(
+                spec.calendar, time_intelligence_precedence(spec.calculation_groups)
+            )
         )
     # #1113, DD-262. Named by the authored id, never the display name: a display name is
     # free text, and the id is what the shaper checked against every table's file.

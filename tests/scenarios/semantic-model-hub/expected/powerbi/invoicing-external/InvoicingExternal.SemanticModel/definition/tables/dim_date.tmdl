@@ -40,7 +40,7 @@ table dim_date
 		sourceColumn: month_number
 		summarizeBy: none
 
-	/// Full month name, in the calendar locale.
+	/// Full month name, in the warehouse's language (English by default).
 	column month_name
 		dataType: String
 		lineageTag: 96f5169a-7953-f6e4-3092-dc575473e39b
@@ -48,11 +48,40 @@ table dim_date
 		sortByColumn: month_number
 		summarizeBy: none
 
+	/// Year and month as yyyy-MM, e.g. 2026-12.
+	column year_month
+		dataType: String
+		lineageTag: b44d5b5a-2185-3cb2-eb0a-2c2a23412ca8
+		sourceColumn: year_month
+		summarizeBy: none
+
+	/// First day of the month; a date-typed month for axes and month-level relationships.
+	column month_start_date
+		dataType: DateTime
+		lineageTag: caffabaa-82a5-8d7f-d0c7-6f18811410c1
+		sourceColumn: month_start_date
+		summarizeBy: none
+
 	/// Day of the month, 1-31.
 	column day_of_month
 		dataType: Int64
 		lineageTag: 9d914139-1a16-a862-6db3-0202ff95bf7d
 		sourceColumn: day_of_month
+		summarizeBy: none
+
+	/// ISO 8601 day of the week, 1 (Monday) to 7 (Sunday).
+	column day_of_week
+		dataType: Int64
+		lineageTag: 466748ce-9346-e225-a801-bb75e58bd21d
+		sourceColumn: day_of_week
+		summarizeBy: none
+
+	/// Full weekday name, in the warehouse's language (English by default).
+	column weekday_name
+		dataType: String
+		lineageTag: a9b20c3c-354b-e1b1-acd2-dd2fe41097b0
+		sourceColumn: weekday_name
+		sortByColumn: day_of_week
 		summarizeBy: none
 
 	/// ISO 8601 week of the year, 1-53.
@@ -67,6 +96,20 @@ table dim_date
 		dataType: DateTime
 		lineageTag: ded7578a-df31-144c-3436-90f2c6c29b2a
 		sourceColumn: week_start_date
+		summarizeBy: none
+
+	/// ISO 8601 week-numbering year: the year of the week's Thursday. Pairs with week_number.
+	column iso_year
+		dataType: Int64
+		lineageTag: ae37bb47-c180-be1f-33bd-2887047b5af5
+		sourceColumn: iso_year
+		summarizeBy: none
+
+	/// Whole days from the build's as-of date: 0 on that day, -1 the day before. Filter relative dates on it rather than on TODAY(), which is UTC in the service.
+	column day_offset
+		dataType: Int64
+		lineageTag: 88c3931c-8ec8-7ecd-7b67-1d7fcf9cbe9d
+		sourceColumn: day_offset
 		summarizeBy: none
 
 	/// Declared fiscal year start month, from the calendar profile.
@@ -110,6 +153,40 @@ table dim_date
 		lineageTag: 3b1c8a11-3052-0490-293c-71b9f04c34f5
 		sourceColumn: is_holiday
 		summarizeBy: none
+
+	hierarchy Calendar
+		lineageTag: b4c5cb89-8527-ebc0-7729-6d974930b74c
+
+		level Year
+			lineageTag: bd66020d-431d-a9f7-6966-d6fe2407c8f4
+			column: year_number
+
+		level Quarter
+			lineageTag: e6816e25-2db2-5a06-5b11-de4e2fab001d
+			column: quarter_number
+
+		level Month
+			lineageTag: caa94697-dfd6-9d06-484d-a45f73c8b5e2
+			column: month_name
+
+		level Day
+			lineageTag: 47c77b70-82a2-0529-9ebe-5ce917e92640
+			column: day_of_month
+
+	hierarchy 'ISO Week'
+		lineageTag: 4fe864af-3d2a-6156-c556-768994186483
+
+		level 'ISO Year'
+			lineageTag: 41face27-b7a8-8ca0-c6df-ad40167e7071
+			column: iso_year
+
+		level Week
+			lineageTag: 1bba155b-3381-471f-5db2-6e37adfcb1ee
+			column: week_number
+
+		level Date
+			lineageTag: 8529f6fc-2105-30c4-8360-e3f9a1dd3152
+			column: full_date
 
 	partition dim_date = entity
 		mode: directLake

@@ -20,6 +20,8 @@ select
     payer_id as payer_id,
     paid_amount as paid_amount,
     payment_date as payment_date,
+    posted_at as posted_at,
+    cast(posted_at as date) as posted_at_date,
     invoice_sk as invoice_sk,
     customer_sk as customer_sk,
     _source_identity_ref as _source_identity_ref,

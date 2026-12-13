@@ -64,6 +64,16 @@ semantics.
   two declarations fail closed. Generate it only from explicit bounds, fiscal settings,
   locale, time zone, holidays and closure policy. Its date roles (`rolePlayingDate`) are each
   data product's, authored in the product file on this profile's IRI, so keep the IRI stable.
+- **Timestamps.** Every business timestamp gets a hidden `<column>_date` key beside it, its
+  stored day (DD-268); audit and history timestamps get none. Exclude the timestamp to drop
+  the key. An incremental Gold fact needs one full refresh after upgrading to receive it
+  (`docs/toolkit/how-to/handle-dates-and-time.md`).
+- **Date checks.** Every business date and timestamp gets `kairos_date_in_engine_range`, which
+  fails the dbt build on a value before 1899-12-30; map placeholder dates to null in the
+  binding. Each product role also gets warnings for values outside the calendar and for more
+  than 10% missing (`tests/gold/products/<product>/`).
+- **Today.** `dim_date.day_offset` counts days from the build's as-of date in the calendar's
+  zone (an IANA name). Put ageing and "last N days" here, not in a model that feeds Silver.
 - A `goldSourceVersion` pin goes stale when the domain's `owl:versionInfo` changes
   (`gold.source-version-drift`). Re-validate the Gold table against the new version before
   bumping the pin.

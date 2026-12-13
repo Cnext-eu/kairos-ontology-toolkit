@@ -503,6 +503,9 @@ source-feasibility limitations. For each user-facing choice, summarize the
 recommended option and why the other options were not selected, using visuals or
 PII-safe examples when they help the user compare the consequences.
 
+**Dates.** Type a business day `xsd:date` (invoice date, due date) and keep
+`xsd:dateTime` for a moment whose time of day matters (`docs/toolkit/how-to/handle-dates-and-time.md`).
+
 ### 6b. Author the TTL
 
 For a brand-new domain, start from the generator rather than a blank file:

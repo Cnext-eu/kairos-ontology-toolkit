@@ -80,7 +80,12 @@ business semantics.
   (object-level security).
 - **Date roles.** The calendar profile is a domain Gold table decision. Its roles are this
   product's: `kairos-ext:rolePlayingDate "Role=Table.column"` on the domain's
-  `CalendarProfile` IRI, with no domain default.
+  `CalendarProfile` IRI, with no domain default. A role on a timestamp relates through the
+  timestamp's hidden `<column>_date` key (DD-268), so DAX names the key:
+  `USERELATIONSHIP(fact[posted_at_date], dim_date[full_date])`; naming the timestamp fails
+  (`calendar.dax-names-timestamp-role`). On a calendar outside UTC such a role is reported
+  (`calendar.timestamp-day-is-stored-day`); excuse it when the source stores local time
+  (`docs/toolkit/how-to/handle-dates-and-time.md`).
 - Environment IDs belong to the dataplatform, not the hub (DD-255). Leave
   `gold.databricks_connection` (`directQuery` on `databricks`) and
   `gold.direct_lake_connection` (Fabric Direct Lake) out of `kairos.yaml` by default: the
@@ -199,7 +204,10 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
 - A selector measure switching units gets `kairos-ext:measureFormatStringExpression`
   (`semantic-model.selector-measure-format`).
 - A calculation group takes a positive `calculationGroupPrecedence`, unique in the model;
-  Time Intelligence holds 0. Every column an item's DAX reads is a
+  Time Intelligence takes the next one above all of them, so it is applied first (DD-268). A
+  date-basis group applies its role with `TREATAS(VALUES('dim_date'[full_date]), fact[role_date])`,
+  not a filter between the minimum and maximum selected date, which is wrong for a
+  selection with gaps. Every column an item's DAX reads is a
   `calculationItemColumnDependency`.
 - Name parameters and groups for the product, not for one report: every report on the product
   sees them (`semantic-model.parameter-belongs-to-the-product`).

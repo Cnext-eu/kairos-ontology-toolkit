@@ -35,3 +35,8 @@ relationship 5da7d60c-6552-ce60-50fb-96326902783e
 	isActive: false
 	fromColumn: fact_payment.payment_date
 	toColumn: dim_date.full_date
+
+relationship 5d72e14d-9b77-9be9-8272-ae456f70f0c5
+	isActive: false
+	fromColumn: fact_payment.posted_at_date
+	toColumn: dim_date.full_date

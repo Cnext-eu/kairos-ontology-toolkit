@@ -59,9 +59,13 @@
         {
           "name": "YoY \u0394",
           "ordinal": 10
+        },
+        {
+          "name": "PQ",
+          "ordinal": 11
         }
       ],
-      "precedence": null,
+      "precedence": 21,
       "table": "Time Intelligence"
     }
   },
@@ -146,6 +150,8 @@
           "payer_id",
           "paid_amount",
           "payment_date",
+          "posted_at",
+          "posted_at_date",
           "invoice_sk",
           "customer_sk",
           "_source_identity_ref",
@@ -153,7 +159,8 @@
         ],
         "measures": [
           "Paid Amount",
-          "Paid by Payment Date"
+          "Paid by Payment Date",
+          "Paid by Posted Date"
         ]
       }
     }
@@ -219,6 +226,14 @@
       "active": false,
       "cross_filter": "oneDirection",
       "from": "fact_payment.payment_date",
+      "from_cardinality": "many",
+      "to": "dim_date.full_date",
+      "to_cardinality": "one"
+    },
+    {
+      "active": false,
+      "cross_filter": "oneDirection",
+      "from": "fact_payment.posted_at_date",
       "from_cardinality": "many",
       "to": "dim_date.full_date",
       "to_cardinality": "one"
@@ -387,6 +402,18 @@
           "hidden": false,
           "key": false
         },
+        "day_of_week": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "day_offset": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
         "fiscal_year_start_month": {
           "data_type": "Int64",
           "format": "",
@@ -405,6 +432,12 @@
           "hidden": false,
           "key": false
         },
+        "iso_year": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
         "month_name": {
           "data_type": "String",
           "format": "",
@@ -413,6 +446,12 @@
         },
         "month_number": {
           "data_type": "Int64",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "month_start_date": {
+          "data_type": "DateTime",
           "format": "",
           "hidden": false,
           "key": false
@@ -443,6 +482,18 @@
         },
         "week_start_date": {
           "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "weekday_name": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "year_month": {
+          "data_type": "String",
           "format": "",
           "hidden": false,
           "key": false
@@ -629,6 +680,18 @@
           "format": "",
           "hidden": true,
           "key": false
+        },
+        "posted_at": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "posted_at_date": {
+          "data_type": "DateTime",
+          "format": "",
+          "hidden": true,
+          "key": false
         }
       },
       "hidden": false,
@@ -644,6 +707,14 @@
         "Paid by Payment Date": {
           "description": "Payments filtered by the date they were received instead of the invoice date.",
           "expression": "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[payment_date], dim_date[full_date]))\ndataType: decimal",
+          "folder": "Payments",
+          "format": "#,##0.00",
+          "hidden": false,
+          "lifecycle": "approved"
+        },
+        "Paid by Posted Date": {
+          "description": "Payments filtered by the day they were posted to the ledger.",
+          "expression": "CALCULATE([Paid Amount], USERELATIONSHIP(fact_payment[posted_at_date], dim_date[full_date]))\ndataType: decimal",
           "folder": "Payments",
           "format": "#,##0.00",
           "hidden": false,

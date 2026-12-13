@@ -394,6 +394,174 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.38.1] — 2026-12-13
+
+A patch release. 5.38.0's holiday seed for the calendar could not work: the generated dbt
+project never included the seed, so `dbt parse` failed downstream. No hub used it, so it is
+removed rather than fixed, and holidays become hub reference data (DD-268 §6). A hub on
+`holidaySource "none"` or `"none-approved"` gets the same `dim_date`; after `update
+--upgrade`, `compile --all --emit` drops the unused `test_kairos_holiday_seed_covers_calendar`
+macro and restores the `is_holiday` description, which changes the compile manifests and
+provenance hashes. Commit that output.
+
+### Removed
+- **`holidaySource "seed:<name>"` and `holidayCalendarCode` are gone.** 5.38.0 let the calendar
+  fill `dim_date.is_holiday` from a hub seed, but the generated project never included that
+  seed, so `dbt parse` failed downstream; no hub used it. A holiday list is now hub reference
+  data, bound like any other list, and a working-day measure picks the locality (DD-268 §6,
+  how-to "Handle dates and time"). A `seed:` value now fails the compile with
+  `calendar.holiday-seed-retired`, which names that route. `holidaySource` keeps its other
+  values: `none-...` gives `is_holiday` false, anything else leaves it empty. The diagnostics
+  `calendar.invalid-holiday-source`, `calendar.missing-holiday-calendar-code`,
+  `calendar.holiday-calendar-code-without-seed`, `calendar.invalid-holiday-calendar-code` and
+  `calendar.missing-holiday-seed` are retired.
+
+## [5.38.0] — 2026-12-13
+
+General availability of the 5.38 line. Everything under `5.38.0rc1` to `5.38.0rc6` below is
+part of this release; nothing landed after rc6. The main changes:
+
+- **Data products are authored per product (DD-266).** A product's semantic model lives in
+  `model/products/<product>.ttl`; `migrate-product-files` moves an existing hub's assets there.
+- **The calendar holds what is true everywhere (DD-268).** Timestamp roles relate through a
+  hidden `<column>_date` key, role dates are checked in the dbt build, Time Intelligence
+  applies before authored calculation groups, `dim_date` gains new columns, two hierarchies and
+  `day_offset`, and holidays can come from a hub seed.
+- **Measures whose dependencies span several tables** name their home table (DD-267).
+- **Faster, re-runnable hub releases** (#1244), and faster `compile --all`.
+- **Dataplatforms move to Semantic Link Labs 0.19.0 and fabric-cicd 1.5.0.**
+
+### Upgrade notes
+- Run `update --upgrade`, then the three regeneration commands it prints, and commit the
+  output. A hub with two calendar domains needs 5.38.0rc6 or later for this (`compile --all
+  --emit`).
+- Authored DAX that names a timestamp role in `USERELATIONSHIP`, `TREATAS` or `CROSSFILTER`
+  fails the compile (`calendar.dax-names-timestamp-role`) until it names the `<column>_date`
+  key; change the measure's `measureColumnDependency` with it.
+- Products with an authored calculation group get different, correct prior-period numbers.
+- A business date before 1899-12-30 fails `dbt build`; map placeholder dates to null.
+- Run each incremental Gold fact that has a business timestamp once with `--full-refresh`.
+- `validate-dbt-contracts` warns `dbt-contract.clock-read` on clock reads in authored models;
+  use `kairos_as_of_date()` or `dim_date.day_offset`.
+
+## [5.38.0rc6] — 2026-12-13
+
+### Fixed
+- **`compile --all --emit` regenerates the shared calendar after a toolkit upgrade.** A hub
+  with two domains that declare a calendar could not regenerate its output after an upgrade
+  that changed `dim_date`, which 5.38.0rc5 does. The first domain re-emitted was compared
+  with the other domain's `dim_date` from the previous toolkit, and the difference was
+  reported as two domains disagreeing about the calendar: the emit stopped with a traceback
+  (`SharedGoldUnionError`). A whole-hub emit now rebuilds `models/gold/shared/` from the
+  domains of that run, so two calendars that really disagree still fail. A single-domain
+  emit over output from an older toolkit still fails, now as a plain error that says to run
+  `compile --all --emit`.
+
+## [5.38.0rc5] — 2026-12-13
+
+### Added
+- **`PQ` (previous quarter) in the Time Intelligence group (#1176).** Appended, so no existing
+  ordinal moves.
+- **`calendar.fiscal-year-not-applied` (warning, practice
+  `semantic-model.fiscal-year-not-applied`).** A calendar profile whose fiscal year does not
+  start in January is reported: `dim_date` and the Time Intelligence group follow the
+  calendar year.
+- **`dim_date` has `weekday_name`, `day_of_week` and `year_month`.** Reports asked for the
+  weekday name ("Monday") and a year-month ("2026-12") and had to add them as calculated
+  columns in every report. The generated calendar now carries `day_of_week` (ISO 8601, 1 =
+  Monday to 7 = Sunday, independent of `@@DATEFIRST`), `weekday_name` (sorted by
+  `day_of_week` in the semantic model, as `month_name` is by `month_number`) and
+  `year_month` (`yyyy-MM`, which sorts chronologically as text), on Fabric and Databricks.
+  The columns are added, so existing models and reports keep working; re-emit Gold to get
+  them. The `gold.calendar-unsorted` check now covers `weekday_name` too. (#1206)
+- **`dim_date.is_holiday` can be filled from a hub seed (#1208, DD-268).** A calendar profile
+  may declare `kairos-ext:holidaySource "seed:<name>"` and `kairos-ext:holidayCalendarCode
+  "<code>"`, naming a hub dbt seed with `calendar_code` and `holiday_date` columns; `is_holiday`
+  is then true on every date the seed lists for that code and false on every other day, on
+  Fabric and Databricks. One seed holds every locality's holidays, so a second country needs
+  rows, not a new seed. The seed's dates are made distinct first, so a date listed twice
+  cannot duplicate a calendar row.
+  - A seed the hub does not have fails the compile (`calendar.missing-holiday-seed`), and the
+    build warns when the seed lists no date of the code in the calendar's last year
+    (`kairos_holiday_seed_covers_calendar` on `dim_date`).
+  - New normalization errors: `calendar.invalid-holiday-source` (a name dbt cannot `ref()`),
+    `calendar.missing-holiday-calendar-code`, `calendar.holiday-calendar-code-without-seed`
+    and `calendar.invalid-holiday-calendar-code`.
+  - Existing `holidaySource` values keep their meaning, so a hub sees no change until it
+    declares a seed; re-emit Gold after adding one.
+- **`dim_date.day_offset` and one as-of date per build (DD-268).** `day_offset` counts days
+  from the day the dbt run started, in the calendar's time zone, so "last 7 days" and
+  "overdue" filters agree across every model of a build. The new macro
+  `kairos_as_of_date('<zone>')` gives that date to an authored model. `validate-dbt-contracts`
+  warns `dbt-contract.clock-read` on `getdate()`, `current_date`, `kairos_current_date()` and
+  similar in authored models.
+- **`dim_date` has `month_start_date`, `iso_year` and two hierarchies (DD-268).**
+  - `month_start_date` is the month as a date; `iso_year` is the ISO week-numbering year that
+    pairs with `week_number` (2021-01-03 is in week 53 of 2020).
+  - The semantic model's `dim_date` gets two hierarchies, **Calendar** (Year, Quarter, Month,
+    Day) and **ISO Week** (ISO Year, Week, Date). Direct Lake creates no automatic date
+    hierarchy, so a date field could not be drilled.
+  - `dim_date` carries a known-dates test (`kairos_calendar_known_dates`, warning) that checks
+    the generated columns in the hub's dbt build on dates that are easy to get wrong.
+- **Calendar role dates are checked in the dbt build (DD-268).** Bad role dates used to
+  surface only as rows missing from reports. Now:
+  - Every business date and timestamp column of a domain Gold table gets the generic test
+    `kairos_date_in_engine_range` (error): a value before 1899-12-30, which Power BI cannot
+    represent, made every query on that column fail.
+  - `compile --emit` writes two singular tests per calendar role of each product, under
+    `tests/gold/products/<product>/` (warnings): values outside the calendar's range, and
+    more than 10% of the rows without a date. A role on a timestamp is checked on its date
+    key.
+  - **Upgrade note:** a hub with a placeholder date such as `0001-01-01` in a business column
+    now fails `dbt build` until the binding maps it to null.
+
+### Changed
+- **Incremental Gold models fail on a schema change** (`on_schema_change='fail'`). dbt's
+  default kept an incremental table's old columns while the semantic model declared the new
+  ones, and the Direct Lake refresh failed far from the cause. **Upgrade note:** after this
+  release, run each incremental Gold fact that has a business timestamp once with
+  `--full-refresh` so it receives its date keys.
+- **The calendar's time zone must be an IANA name** (`calendar.invalid-time-zone` fails the
+  compile otherwise). The toolkit now depends on `tzdata` so the check works on Windows.
+- **`dim_date` is rebuilt with different values every day**, because `day_offset` is relative
+  to the build.
+- **Dataplatforms move to Semantic Link Labs 0.19.0 and fabric-cicd 1.5.0.** The advisory
+  Best Practice Analyzer notebook installs `semantic-link-labs==0.19.0` (was 0.18.1), and
+  `deploy-powerbi-semantic-model.yml` installs `fabric-cicd==1.5.0` (was 1.4.0). Every Semantic
+  Link Labs function the notebook calls has the same source in 0.19.0, and its bundled BPA rules
+  are byte-identical. fabric-cicd's `FabricWorkspace` and `publish_all_items` signatures, its
+  `find_replace` handling and its environment-key lookup are unchanged. Its new
+  connection-binding failure reporting applies only to a `semantic_model_binding`, which the
+  hub's `parameter.yml` does not declare. A dataplatform picks both up with
+  `update --refresh-workflows`.
+
+### Fixed
+- **A calendar role on a timestamp now matches its day (#1109, DD-268).** A relationship
+  matches on the exact value, so a role bound to a timestamp column joined it straight to the
+  day-level `dim_date.full_date`, and every row with a time of day matched no date: it was
+  missing from every date-filtered view, with no warning. Every business timestamp in a Gold
+  table now gets a hidden `<column>_date` key beside it (the day the value was stored in), and
+  a role on a timestamp relates through that key. The timestamp column is unchanged.
+  - Authored DAX that relates the timestamp itself to `dim_date` (`USERELATIONSHIP`,
+    `CROSSFILTER`, `TREATAS`) now fails the compile with `calendar.dax-names-timestamp-role`,
+    naming the key to use. A `goldPrimaryRelationship` that names the timestamp keeps working.
+  - A role on an audit timestamp such as `_loaded_at` fails with
+    `calendar.timestamp-role-without-date-key`; a key whose name the table already uses fails
+    with `gold.timestamp-date-key-collision`.
+  - On a calendar outside UTC, a role on a timestamp is reported
+    (`calendar.timestamp-day-is-stored-day`, practice
+    `semantic-model.timestamp-role-is-the-stored-day`): the stored day is the calendar's day
+    only for a source that stores local time.
+  - New how-to: *Handle dates and time*.
+- **Time Intelligence is applied before an authored calculation group (#1175, DD-268).** The
+  generated group had precedence 0, below every authored group. A date-basis group that
+  replaced the calendar filter therefore ran first, and `PY`, `PM` and the other
+  prior-period items returned the current period. Time Intelligence now takes the precedence
+  one above the highest authored group. **Upgrade note:** a product with its own calculation
+  group gets different, correct prior-period numbers; check one combination by hand.
+- **`month_name` and `weekday_name` no longer claim the calendar locale.** The warehouse names
+  them in its own session language, English by default; the descriptions now say so.
+
 ## [5.38.0rc4] — 2026-12-12
 
 ### Added
