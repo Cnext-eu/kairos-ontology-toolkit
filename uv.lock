@@ -452,7 +452,7 @@ resolution-markers = [
     "python_full_version < '3.13'",
 ]
 dependencies = [
-    { name = "typing-extensions", marker = "python_full_version < '3.15'" },
+    { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/0c/98/304898ac4e04e2d5e4e4c2eadc178b1f2a16d5f4bc2f91306c87d64680b9/grpcio-1.83.0.tar.gz", hash = "sha256:7674587248fbbb2ac6e4eecf83a8a0f3d91a928f941de571acfd3a2f007fbc24", size = 13428824, upload-time = "2026-07-23T15:20:37.759Z" }
 wheels = [
@@ -496,7 +496,7 @@ resolution-markers = [
     "python_full_version >= '3.15'",
 ]
 dependencies = [
-    { name = "typing-extensions", marker = "python_full_version >= '3.15'" },
+    { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/77/64/2214f0af4d25a57e73a65cc98d6a0148a784aef0c6697030a7ac9f609ac6/grpcio-1.86.0.tar.gz", hash = "sha256:2abff0d9fc4ddf18b9cc5ad9c6464065eadd8166dbf752ca8321f69932173975", size = 14358146, upload-time = "2026-11-30T12:20:46.922Z" }
 wheels = [
@@ -767,16 +767,16 @@ wheels = [
 
 [[package]]
 name = "kairos-ontology-referencemodels"
-version = "1.42.0"
-source = { url = "https://github.com/Cnext-eu/kairos-ontology-referencemodels/releases/download/v1.42.0/kairos_ontology_referencemodels-1.42.0-py3-none-any.whl" }
+version = "1.43.0"
+source = { url = "https://github.com/Cnext-eu/kairos-ontology-referencemodels/releases/download/v1.43.0/kairos_ontology_referencemodels-1.43.0-py3-none-any.whl" }
 wheels = [
-    { url = "https://github.com/Cnext-eu/kairos-ontology-referencemodels/releases/download/v1.42.0/kairos_ontology_referencemodels-1.42.0-py3-none-any.whl", hash = "sha256:ca6d436efb94861977bf95607307923d588557e59e6261d170866ac5e8554512" },
+    { url = "https://github.com/Cnext-eu/kairos-ontology-referencemodels/releases/download/v1.43.0/kairos_ontology_referencemodels-1.43.0-py3-none-any.whl", hash = "sha256:79011206874f7f87ccc419185944297a542d2b5f7a8aa418d86a5f00e18f8fa2" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", marker = "extra == 'dev'", specifier = ">=4.0" },
-    { name = "kairos-ontology-toolkit", marker = "extra == 'dev'", url = "https://github.com/Cnext-eu/kairos-ontology-toolkit/releases/download/v5.28.0/kairos_ontology_toolkit-5.28.0-py3-none-any.whl" },
+    { name = "kairos-ontology-toolkit", marker = "extra == 'dev'", url = "https://github.com/Cnext-eu/kairos-ontology-toolkit/releases/download/v5.32.0/kairos_ontology_toolkit-5.32.0-py3-none-any.whl" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
     { name = "pytest-randomly", marker = "extra == 'dev'", specifier = ">=3.16" },
     { name = "pyyaml", marker = "extra == 'dev'", specifier = ">=6.0" },
@@ -922,7 +922,7 @@ provides-extras = ["azure", "business-doc", "documents", "flatfile", "foundry", 
 azure = [{ name = "azure-identity", specifier = ">=1.15.0,<2.0.0" }]
 business-doc = [{ name = "python-docx", specifier = ">=1.1.0,<2.0.0" }]
 dev = [
-    { name = "kairos-ontology-referencemodels", url = "https://github.com/Cnext-eu/kairos-ontology-referencemodels/releases/download/v1.42.0/kairos_ontology_referencemodels-1.42.0-py3-none-any.whl" },
+    { name = "kairos-ontology-referencemodels", url = "https://github.com/Cnext-eu/kairos-ontology-referencemodels/releases/download/v1.43.0/kairos_ontology_referencemodels-1.43.0-py3-none-any.whl" },
     { name = "pytest", specifier = ">=9.0.3,<10.0.0" },
     { name = "pytest-asyncio", specifier = ">=1.0,<2.0" },
     { name = "pytest-cov", specifier = ">=4.1.0" },
