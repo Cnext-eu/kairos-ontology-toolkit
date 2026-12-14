@@ -1,0 +1,41 @@
+@prefix billing: <https://example.test/ontology/billing#> .
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+# Data only (DD-266): the semantic-model assets, the calendar's date roles included, are in
+# model/products/<product>.ttl.
+
+<https://example.test/ontology/billing>
+  kairos-ext:goldSchema "gold_billing" ;
+  kairos-ext:goldProductProfile "dimensional-powerbi-v1" ;
+  kairos-ext:calendarProfile billing:BillingCalendar ;
+  kairos-ext:goldExcludeColumn "fact_invoice.internal_note" .
+
+billing:BillingCalendar a kairos-ext:CalendarProfile ;
+  kairos-ext:calendarStartDate "2020-01-01"^^xsd:date ;
+  kairos-ext:calendarEndDate "2030-12-31"^^xsd:date ;
+  kairos-ext:fiscalYearStartMonth 1 ;
+  kairos-ext:weekPattern "iso-8601-monday" ;
+  kairos-ext:calendarLocale "en-BE" ;
+  kairos-ext:holidaySource "none-approved" ;
+  kairos-ext:calendarTimeZone "Europe/Brussels" ;
+  kairos-ext:periodClosurePolicy "finance-approved-period-status" ;
+  kairos-ext:calendarApprovalStatus "approved" .
+
+billing:Invoice
+  kairos-ext:goldTableType "fact" ;
+  kairos-ext:goldTableName "fact_invoice" ;
+  kairos-ext:goldSourceModel "invoice" ;
+  kairos-ext:goldSourceVersion "1.0.0" ;
+  kairos-ext:factGrain "one row per invoice" ;
+  kairos-ext:factType "transaction" ;
+  kairos-ext:dimensionVersionBinding "current" .
+
+billing:Payment
+  kairos-ext:goldTableType "fact" ;
+  kairos-ext:goldTableName "fact_payment" ;
+  kairos-ext:goldSourceModel "payment" ;
+  kairos-ext:goldSourceVersion "1.0.0" ;
+  kairos-ext:factGrain "one row per payment" ;
+  kairos-ext:factType "transaction" ;
+  kairos-ext:dimensionVersionBinding "current" .

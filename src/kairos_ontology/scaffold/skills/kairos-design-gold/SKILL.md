@@ -73,7 +73,14 @@ semantics.
   binding. Each product role also gets warnings for values outside the calendar and for more
   than 10% missing (`tests/gold/products/<product>/`).
 - **Today.** `dim_date.day_offset` counts days from the build's as-of date in the calendar's
-  zone (an IANA name). Put ageing and "last N days" here, not in a model that feeds Silver.
+  zone (an IANA name). Put "last N days" filters here, not in a model that feeds Silver.
+- **Ageing, days past, due status.** A column a report uses as an axis, slicer or filter is an
+  as-of column in this domain's Gold extension (DD-269): `kairos-ext:AsOfDays` (days `since` or
+  `until` a date column, optionally only on rows whose text column holds given values) and
+  `kairos-ext:AsOfBucket` (ordered `"<label>=<low>..<high>"` ranges covering every day, plus an
+  empty label). The Gold SQL computes them against the as-of date. Never compute them in an
+  authored model or carry them through Silver; a hub that does should move them here. Not on an
+  incremental table; the domain needs the calendar profile for its time zone.
 - A `goldSourceVersion` pin goes stale when the domain's `owl:versionInfo` changes
   (`gold.source-version-drift`). Re-validate the Gold table against the new version before
   bumping the pin.

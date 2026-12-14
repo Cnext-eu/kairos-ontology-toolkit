@@ -98,8 +98,10 @@ compile rejects an unknown zone (`calendar.invalid-time-zone`) instead of every 
 `dim_date` gains `day_offset`: whole days from the as-of date, 0 on that day. It gives reports
 a visible "data as of" day and a relative-date filter that does not anchor on UTC.
 
-Columns relative to today belong in Gold, computed from `day_offset`, not in a model that
-feeds Silver: a Silver record should not change without a source change. Contract lint
+Columns relative to today belong in Gold, computed from `day_offset` or declared as an as-of
+column ([DD-269](dd-269-a-domain-computes-days-and-buckets-against-the-as-of-date-in-gold.md)),
+not in a model that feeds Silver: a Silver record should not change without a source change.
+Contract lint
 reports a clock read in any authored model (`dbt-contract.clock-read`, warning) and points
 there.
 

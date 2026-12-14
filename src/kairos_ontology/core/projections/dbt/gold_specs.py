@@ -103,6 +103,11 @@ class GoldColumnSpec:
     #: passthrough. Only a derived column sets it, such as the date key beside a business
     #: timestamp (DD-268); ``source_name`` then names the Silver column it derives from.
     expression: str = ""
+    #: The column this one sorts by in the semantic model (TMDL ``sortByColumn``). Set on
+    #: an as-of bucket's label, which sorts by its order column (DD-269).
+    sort_by: str = ""
+    #: The only values the column may hold, tested in the dbt build (DD-269 buckets).
+    accepted_values: tuple[str, ...] = ()
 
 
 #: Provenance of the date key a business timestamp gets (DD-268): the derivation names the
@@ -507,6 +512,8 @@ class GoldPhysicalColumnPlan:
     role: str
     comment: str
     hidden: bool = False
+    #: TMDL ``sortByColumn`` (DD-269); empty for none.
+    sort_by: str = ""
 
 
 @dataclass(frozen=True, slots=True)

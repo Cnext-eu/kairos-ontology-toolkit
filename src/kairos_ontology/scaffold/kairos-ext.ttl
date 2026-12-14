@@ -388,6 +388,14 @@ kairos-ext:CalculationItem a owl:Class ;
     rdfs:label "Calculation item"@en ;
     rdfs:comment "One item of an authored calculation group: a name the viewer picks, an ordinal that sorts it, and the DAX that rewrites SELECTEDMEASURE()."@en .
 
+kairos-ext:AsOfDays a owl:Class ;
+    rdfs:label "As-of days column"@en ;
+    rdfs:comment "A Gold column the domain's Gold SQL computes: the whole days between a row's date and the run's as-of date (DD-269), such as days past a due date. The as-of date is kairos_as_of_date in the calendar's time zone, the day dim_date.day_offset counts from, so the column is computed in Gold, never carried through Silver, and needs a calendar profile in the domain. Authored in the domain's Gold extension; a product selects the column like any other. Refused on an incremental table (gold.as-of-column-on-incremental-table). Its description is the resource's rdfs:comment."@en .
+
+kairos-ext:AsOfBucket a owl:Class ;
+    rdfs:label "As-of bucket column"@en ;
+    rdfs:comment "A Gold label column over an AsOfDays column of the same table (DD-269), such as ageing buckets or a due status. Its ranges are an ordered list; the label sorts by a hidden <name>_order column in that order, the empty label last, and the dbt build tests that every row holds one of the labels. Authored in the domain's Gold extension."@en .
+
 kairos-ext:CalendarProfile a owl:Class ;
     rdfs:label "Calendar profile"@en ;
     rdfs:comment "Approved production calendar and time-intelligence assumptions."@en .
@@ -1045,6 +1053,60 @@ kairos-ext:rolePlayingDate a owl:AnnotationProperty ;
     rdfs:label "role-playing date"@en ;
     rdfs:comment "Explicit role name and source date-column binding; may repeat. The product file names only tables its product holds (DD-266): a value naming any other table fails. A role on a business timestamp relates through the timestamp's hidden date key <column>_date, its stored day (DD-268); DAX names the key, and a role on an audit timestamp fails (calendar.timestamp-role-without-date-key)."@en ;
     rdfs:domain kairos-ext:CalendarProfile ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfTable a owl:AnnotationProperty ;
+    rdfs:label "as-of table"@en ;
+    rdfs:comment "The Gold table, of this domain, the as-of column is added to (DD-269)."@en ;
+    rdfs:domain [ owl:unionOf ( kairos-ext:AsOfDays kairos-ext:AsOfBucket ) ] ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfColumnName a owl:AnnotationProperty ;
+    rdfs:label "as-of column name"@en ;
+    rdfs:comment "The as-of column's name: lower case letters, digits and underscores, starting with a letter. It must not be a name the table already has; a bucket also takes <name>_order (DD-269)."@en ;
+    rdfs:domain [ owl:unionOf ( kairos-ext:AsOfDays kairos-ext:AsOfBucket ) ] ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfDirection a owl:AnnotationProperty ;
+    rdfs:label "as-of direction"@en ;
+    rdfs:comment "since: the as-of date minus the date, positive once the date has passed (days past, age). until: the date minus the as-of date, positive while it is ahead (days left) (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfDays ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfDateColumn a owl:AnnotationProperty ;
+    rdfs:label "as-of date column"@en ;
+    rdfs:comment "The date or timestamp column of the table's Silver model the days are counted from; a timestamp counts by its stored day. An empty date gives empty days (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfDays ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfConditionColumn a owl:AnnotationProperty ;
+    rdfs:label "as-of condition column"@en ;
+    rdfs:comment "Optional text column of the table's Silver model: the days are computed only on rows where it holds one of the asOfConditionValue values, and are empty on every other row (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfDays ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfConditionValue a owl:AnnotationProperty ;
+    rdfs:label "as-of condition value"@en ;
+    rdfs:comment "A value of asOfConditionColumn on which the days are computed. Repeatable (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfDays ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfDaysColumn a owl:AnnotationProperty ;
+    rdfs:label "as-of days column"@en ;
+    rdfs:comment "The AsOfDays column, of the same table, the bucket reads (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfBucket ;
+    rdfs:range xsd:string .
+
+kairos-ext:asOfBucket a owl:AnnotationProperty ;
+    rdfs:label "as-of bucket"@en ;
+    rdfs:comment "The bucket's ranges as one Turtle list of '<label>=<low>..<high>' values, whole days with both bounds included and either left open, such as ( 'Not Due=..0' 'Overdue 1-30 Days=1..30' 'Overdue 31+ Days=31..' ), each a string literal. Together they must cover every whole number of days exactly once (gold.as-of-buckets-incomplete). The list's order is the order the labels sort in (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfBucket ;
+    rdfs:range rdf:List .
+
+kairos-ext:asOfEmptyLabel a owl:AnnotationProperty ;
+    rdfs:label "as-of empty label"@en ;
+    rdfs:comment "The label of a row whose days are empty, such as Unknown. It sorts after every range (DD-269)."@en ;
+    rdfs:domain kairos-ext:AsOfBucket ;
     rdfs:range xsd:string .
 
 kairos-ext:calendarApprovalStatus a owl:AnnotationProperty ;

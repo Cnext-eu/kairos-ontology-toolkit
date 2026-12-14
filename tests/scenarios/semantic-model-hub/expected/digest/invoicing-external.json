@@ -309,6 +309,18 @@
     },
     "fact_invoice": {
       "columns": {
+        "ageing_bucket": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "ageing_bucket_order": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
         "amount": {
           "data_type": "Decimal",
           "format": "",

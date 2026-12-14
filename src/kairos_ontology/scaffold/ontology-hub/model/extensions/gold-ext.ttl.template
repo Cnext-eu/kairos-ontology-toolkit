@@ -103,6 +103,28 @@
 #     kairos-ext:calendarApprovalStatus "approved" .
 
 # ---------------------------------------------------------------------------
+# As-of columns: ageing, days past, due status (DD-269)
+# ---------------------------------------------------------------------------
+#
+# Computed by this domain's Gold SQL against the build's as-of date, in the calendar's time
+# zone. Never compute them in an authored model or carry them through Silver. Not on an
+# incremental table.
+#
+# domain:InvoiceDaysPastDue a kairos-ext:AsOfDays ;
+#     rdfs:comment "Days the invoice is past its due date." ;
+#     kairos-ext:asOfTable "fact_invoice" ;
+#     kairos-ext:asOfColumnName "days_past_due" ;
+#     kairos-ext:asOfDirection "since" ;
+#     kairos-ext:asOfDateColumn "due_date" .
+#
+# domain:InvoiceAgeing a kairos-ext:AsOfBucket ;
+#     kairos-ext:asOfTable "fact_invoice" ;
+#     kairos-ext:asOfColumnName "ageing_bucket" ;
+#     kairos-ext:asOfDaysColumn "days_past_due" ;
+#     kairos-ext:asOfBucket ( "Not Due=..0" "Overdue 1-30 Days=1..30" "Overdue 31+ Days=31.." ) ;
+#     kairos-ext:asOfEmptyLabel "Unknown" .
+
+# ---------------------------------------------------------------------------
 # Row-level security
 # ---------------------------------------------------------------------------
 #

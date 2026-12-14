@@ -409,15 +409,26 @@ def _schema_yaml(
     for table in spec.tables:
         plan = physical_by_name[table.name]
         dated = {column.name for column in table.columns if _is_business_date(column)}
+        accepted = {
+            column.name: column.accepted_values
+            for column in table.columns
+            if column.accepted_values
+        }
         columns = []
         for column in plan.columns:
-            tests: list[str] = []
+            tests: list[str | dict] = []
             if not column.nullable:
                 tests.append("not_null")
             if column.name == plan.primary_key:
                 tests.append("unique")
             if column.name in dated:
                 tests.append(ENGINE_RANGE_TEST)
+            if column.name in accepted:
+                # DD-269: an as-of bucket holds one of its labels; another value means the
+                # ranges and the SQL disagree.
+                tests.append(
+                    {"accepted_values": {"arguments": {"values": list(accepted[column.name])}}}
+                )
             columns.append(
                 {
                     "name": column.name,
@@ -1178,6 +1189,7 @@ def _table_tmdl(
                 *(["\t\tisHidden"] if column.hidden else []),
                 f"\t\tlineageTag: {_guid(f'{table.name}.{column.name}')}",
                 f"\t\tsourceColumn: {column.name}",
+                *([f"\t\tsortByColumn: {column.sort_by}"] if column.sort_by else []),
                 "\t\tsummarizeBy: none",
                 *ignore_annotation(
                     ignores.get(("column", f"{table.name}.{column.name}"), ()), indent="\t\t"

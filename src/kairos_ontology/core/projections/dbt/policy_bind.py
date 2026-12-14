@@ -8,10 +8,11 @@ from pathlib import Path
 
 from rdflib import BNode, Graph, Namespace, URIRef
 from rdflib.collection import Collection
-from rdflib.namespace import OWL, RDF
+from rdflib.namespace import OWL, RDF, RDFS
 
 from .policy_specs import (
     AdapterSupportFact,
+    AsOfColumnFact,
     AuthoredValuesFact,
     CalculationGroupFact,
     CalculationItemFact,
@@ -262,6 +263,30 @@ def _calendars(graph: Graph) -> tuple[CalendarFact, ...]:
     )
 
 
+def _as_of_columns(graph: Graph) -> tuple[AsOfColumnFact, ...]:
+    """Every ``AsOfDays`` and ``AsOfBucket`` resource (DD-269), sorted by IRI."""
+    found: list[AsOfColumnFact] = []
+    for kind, class_uri in (("days", EXT.AsOfDays), ("bucket", EXT.AsOfBucket)):
+        for resource in _subjects_of_type(graph, class_uri):
+            found.append(
+                AsOfColumnFact(
+                    resource_uri=str(resource),
+                    kind=kind,
+                    table=_required(graph, resource, EXT.asOfTable),
+                    column_name=_required(graph, resource, EXT.asOfColumnName),
+                    description=_values(graph, resource, RDFS.comment),
+                    direction=_values(graph, resource, EXT.asOfDirection),
+                    date_column=_values(graph, resource, EXT.asOfDateColumn),
+                    condition_column=_values(graph, resource, EXT.asOfConditionColumn),
+                    condition_values=_values(graph, resource, EXT.asOfConditionValue),
+                    days_column=_values(graph, resource, EXT.asOfDaysColumn),
+                    buckets=_ordered_optional(graph, resource, EXT.asOfBucket),
+                    empty_label=_values(graph, resource, EXT.asOfEmptyLabel),
+                )
+            )
+    return tuple(sorted(found, key=lambda item: item.resource_uri))
+
+
 def _adapter_support(
     graph: Graph,
     namespace: Namespace,
@@ -467,6 +492,7 @@ def bind_policy_facts(
         parameters=_parameters(policy_graph),
         calculation_group_refs=product(EXT.calculationGroup),
         calculation_groups=_calculation_groups(policy_graph),
+        as_of_columns=_as_of_columns(policy_graph),
         misplaced_security=misplaced,
         misplaced_model_assets=misplaced_assets,
     )
@@ -540,8 +566,17 @@ DATA_PREDICATES: tuple[URIRef, ...] = (
     EXT.calendarTimeZone,
     EXT.periodClosurePolicy,
     EXT.calendarApprovalStatus,
+    EXT.asOfTable,
+    EXT.asOfColumnName,
+    EXT.asOfDirection,
+    EXT.asOfDateColumn,
+    EXT.asOfConditionColumn,
+    EXT.asOfConditionValue,
+    EXT.asOfDaysColumn,
+    EXT.asOfBucket,
+    EXT.asOfEmptyLabel,
 )
-DATA_CLASSES: tuple[URIRef, ...] = (EXT.CalendarProfile,)
+DATA_CLASSES: tuple[URIRef, ...] = (EXT.CalendarProfile, EXT.AsOfDays, EXT.AsOfBucket)
 
 
 def _local(term: URIRef) -> str:

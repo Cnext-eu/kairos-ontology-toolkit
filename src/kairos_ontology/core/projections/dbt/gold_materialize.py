@@ -76,6 +76,7 @@ def _materialize_dimensional_powerbi(
                 role=column.role,
                 comment=column.comment,
                 hidden=column.hidden,
+                sort_by=column.sort_by,
             )
             for ordinal, column in enumerate(table.columns, start=1)
         )

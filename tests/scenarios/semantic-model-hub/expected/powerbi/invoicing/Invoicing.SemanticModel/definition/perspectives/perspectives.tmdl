@@ -37,6 +37,9 @@ perspective 'Finance'
 		perspectiveColumn ship_to_customer_sk
 		perspectiveColumn _source_identity_ref
 		perspectiveColumn _loaded_at
+		perspectiveColumn days_past_due
+		perspectiveColumn ageing_bucket
+		perspectiveColumn ageing_bucket_order
 		perspectiveMeasure 'Amount by Due Date'
 		perspectiveMeasure 'Margin'
 		perspectiveMeasure 'Total Cost'

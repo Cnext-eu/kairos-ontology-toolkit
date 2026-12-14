@@ -207,15 +207,19 @@ class TestInvoicingExternal:
         columns = digests["invoicing-external"]["tables"]["fact_invoice"]["columns"]
         assert {name for name, column in columns.items() if not column["hidden"]} == {
             "amount",
+            "ageing_bucket",
             "invoice_date",
             "invoice_id",
         }
+        # DD-269: the bucket label keeps the column it sorts by, hidden.
         assert {name for name, column in columns.items() if column["hidden"]} == {
+            "ageing_bucket_order",
             "invoice_sk",
             "billed_to_customer_sk",
             "ship_to_customer_sk",
         }
         assert "cost" not in columns and "due_date" not in columns
+        assert "days_past_due" not in columns
 
     def test_an_unselected_key_of_an_excluded_relationship_is_gone(self, digests):
         columns = digests["invoicing-external"]["tables"]["dim_customer"]["columns"]

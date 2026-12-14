@@ -925,6 +925,32 @@ class CalculationGroupFact:
 
 
 @dataclass(frozen=True, slots=True)
+class AsOfColumnFact:
+    """One ``kairos-ext:AsOfDays`` or ``kairos-ext:AsOfBucket`` resource (DD-269).
+
+    A column the domain's Gold SQL computes relative to the run's as-of date. Authored in
+    the domain's Gold extension, because the domain builds the table dbt runs (DD-266).
+    """
+
+    resource_uri: str
+    #: ``days`` for ``AsOfDays``, ``bucket`` for ``AsOfBucket``.
+    kind: str
+    table: AuthoredValuesFact
+    column_name: AuthoredValuesFact
+    description: AuthoredValuesFact | None = None
+    #: ``AsOfDays``: ``since`` or ``until``, the date column, and an optional condition.
+    direction: AuthoredValuesFact | None = None
+    date_column: AuthoredValuesFact | None = None
+    condition_column: AuthoredValuesFact | None = None
+    condition_values: AuthoredValuesFact | None = None
+    #: ``AsOfBucket``: the ``AsOfDays`` column it reads, its ordered ranges and the label
+    #: of an empty value.
+    days_column: AuthoredValuesFact | None = None
+    buckets: AuthoredValuesFact | None = None
+    empty_label: AuthoredValuesFact | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class CalendarFact:
     resource_uri: str
     start_date: AuthoredValuesFact
@@ -1056,6 +1082,9 @@ class GoldProductFact:
     #: ``kairos-ext:calculationGroup`` links and every authored group (#1113).
     calculation_group_refs: AuthoredValuesFact | None = None
     calculation_groups: tuple[CalculationGroupFact, ...] = ()
+    #: Every ``kairos-ext:AsOfDays`` and ``kairos-ext:AsOfBucket`` (DD-269). Read only from
+    #: a domain's Gold extension.
+    as_of_columns: tuple[AsOfColumnFact, ...] = ()
     #: Security authored in a domain file: the security terms found in
     #: ``<domain>-gold-ext.ttl``, plus ``<domain>-security-ext.ttl`` when that file exists.
     #: Security is read only from ``model/security/`` (DD-263), so any of them is refused.
@@ -1199,6 +1228,37 @@ class CalculationGroupSpec:
     precedence: int
     #: Sorted by ordinal.
     items: tuple[CalculationItemSpec, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AsOfBucketSpec:
+    """One range of an ``AsOfBucket``: ``low`` to ``high`` days, both inclusive, either
+    open (None)."""
+
+    label: str
+    low: int | None
+    high: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class AsOfColumnSpec:
+    """A normalized as-of column (DD-269). Its table and columns are checked when the
+    domain's tables are shaped, because they only exist then."""
+
+    resource_uri: str
+    kind: str
+    table: str
+    name: str
+    description: str = ""
+    #: ``days``: ``since`` (as-of date minus the date) or ``until`` (the date minus it).
+    direction: str = ""
+    date_column: str = ""
+    condition_column: str = ""
+    condition_values: tuple[str, ...] = ()
+    #: ``bucket``: the ``days`` column it reads, its ranges in authored (sort) order.
+    days_column: str = ""
+    buckets: tuple[AsOfBucketSpec, ...] = ()
+    empty_label: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1378,6 +1438,8 @@ class GoldProductSpec:
     #: the tables they name only exist once the product has been shaped.
     selected_tables: tuple[str, ...] = ()
     selected_columns: tuple[str, ...] = ()
+    #: Columns the domain's Gold SQL computes relative to the as-of date (DD-269).
+    as_of_columns: tuple[AsOfColumnSpec, ...] = ()
 
 
 class AdapterCapability(str, Enum):

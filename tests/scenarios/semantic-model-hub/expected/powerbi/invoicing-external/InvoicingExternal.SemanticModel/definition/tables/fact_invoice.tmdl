@@ -66,6 +66,22 @@ table fact_invoice
 		sourceColumn: ship_to_customer_sk
 		summarizeBy: none
 
+	/// The invoice's ageing bucket on the as-of date.
+	column ageing_bucket
+		dataType: String
+		lineageTag: e1c2eba1-1d4d-3c06-5861-16e8a95deb63
+		sourceColumn: ageing_bucket
+		sortByColumn: ageing_bucket_order
+		summarizeBy: none
+
+	/// Sort order of ageing_bucket: the ranges' authored order, empty last.
+	column ageing_bucket_order
+		dataType: Int64
+		isHidden
+		lineageTag: a7fc08c9-2ed0-b576-90f8-420e22b0fe12
+		sourceColumn: ageing_bucket_order
+		summarizeBy: none
+
 	partition fact_invoice = entity
 		mode: directLake
 		source

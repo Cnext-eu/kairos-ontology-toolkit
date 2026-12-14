@@ -9,7 +9,8 @@
 
 <https://example.test/products/invoicing-external> a owl:Ontology ;
   kairos-ext:goldSelectColumn "fact_invoice.invoice_id" , "fact_invoice.amount" ,
-    "fact_invoice.invoice_date" , "dim_customer.customer_id" , "dim_customer.customer_name" ;
+    "fact_invoice.invoice_date" , "fact_invoice.ageing_bucket" , "dim_customer.customer_id" ,
+    "dim_customer.customer_name" ;
   kairos-ext:goldSelectTable "dim_country" ;
   kairos-ext:measure billing:TotalInvoiceAmount , billing:InvoiceCount , party:CustomerCount ;
   kairos-ext:goldExcludeRelationship
