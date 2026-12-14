@@ -1,6 +1,6 @@
 # DD-269: A domain computes days and buckets against the as-of date in Gold
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-14
 **Affects:** `scaffold/kairos-ext.ttl` and its SHACL shapes (`AsOfDays`, `AsOfBucket` and their
 `asOf*` terms), `core/projections/dbt/policy_bind.py`, `policy_normalize.py`, `policy_specs.py`,
