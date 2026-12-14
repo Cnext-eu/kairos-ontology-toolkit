@@ -65,6 +65,29 @@ models:
     data_type: DATETIME2(6)
     tests:
     - not_null
+  - name: days_past_due
+    description: Days the invoice is past its due date; zero or less while it is not
+      due.
+    data_type: BIGINT
+    tests: []
+  - name: ageing_bucket
+    description: The invoice's ageing bucket on the as-of date.
+    data_type: VARCHAR(17)
+    tests:
+    - not_null
+    - accepted_values:
+        arguments:
+          values:
+          - Not Due
+          - Overdue 1-30 Days
+          - Overdue 31+ Days
+          - Unknown
+  - name: ageing_bucket_order
+    description: 'Sort order of ageing_bucket: the ranges'' authored order, empty
+      last.'
+    data_type: INT
+    tests:
+    - not_null
 - name: fact_payment
   description: fact product table sourced from payment@1.0.0
   meta:

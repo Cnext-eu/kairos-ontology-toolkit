@@ -1,5 +1,6 @@
 @prefix billing: <https://example.test/ontology/billing#> .
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
 
 # Data only (DD-266): the semantic-model assets, the calendar's date roles included, are in
@@ -39,3 +40,19 @@ billing:Payment
   kairos-ext:factGrain "one row per payment" ;
   kairos-ext:factType "transaction" ;
   kairos-ext:dimensionVersionBinding "current" .
+
+# DD-269: computed in Gold against the run's as-of date, never carried through Silver.
+billing:InvoiceDaysPastDue a kairos-ext:AsOfDays ;
+  rdfs:comment "Days the invoice is past its due date; zero or less while it is not due." ;
+  kairos-ext:asOfTable "fact_invoice" ;
+  kairos-ext:asOfColumnName "days_past_due" ;
+  kairos-ext:asOfDirection "since" ;
+  kairos-ext:asOfDateColumn "due_date" .
+
+billing:InvoiceAgeing a kairos-ext:AsOfBucket ;
+  rdfs:comment "The invoice's ageing bucket on the as-of date." ;
+  kairos-ext:asOfTable "fact_invoice" ;
+  kairos-ext:asOfColumnName "ageing_bucket" ;
+  kairos-ext:asOfDaysColumn "days_past_due" ;
+  kairos-ext:asOfBucket ( "Not Due=..0" "Overdue 1-30 Days=1..30" "Overdue 31+ Days=31.." ) ;
+  kairos-ext:asOfEmptyLabel "Unknown" .

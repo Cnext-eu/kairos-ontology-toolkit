@@ -381,6 +381,212 @@ def _columns(
     return tuple(result)
 
 
+#: Provenance of an as-of column (DD-269): derived in the Gold SQL, never a ``property:``
+#: tag, so a measure on the date's property still resolves to the date column alone.
+AS_OF_RULE = "rule:DD-269"
+AS_OF_DERIVATION = "derived:as-of:"
+#: The order column beside a bucket label, which the label sorts by (DD-269).
+AS_OF_ORDER_SUFFIX = "_order"
+
+
+def _sql_text(value: str) -> str:
+    """A SQL string literal."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _as_of_days_sql(spec, time_zone: str) -> str:
+    """The whole days between a row's date and the run's as-of date (DD-269).
+
+    ``since`` is the as-of date minus the date, positive once the date has passed;
+    ``until`` the reverse. The as-of date is ``kairos_as_of_date`` in the calendar's zone,
+    the same day ``dim_date.day_offset`` counts from. Empty when the date is empty, or when
+    a condition is authored and the row does not meet it.
+    """
+    as_of = f"kairos_as_of_date({_sql_text(time_zone)})"
+    day = f"'cast({spec.date_column} as date)'"
+    first, second = (day, as_of) if spec.direction == "since" else (as_of, day)
+    # Cast to the bigint the DDL and the TMDL declare: datediff gives an int on both adapters.
+    days = f"cast({{{{ dbt.datediff({first}, {second}, 'day') }}}} as {{{{ dbt.type_bigint() }}}})"
+    if not spec.condition_column:
+        return days
+    values = ", ".join(_sql_text(value) for value in spec.condition_values)
+    return f"case when {spec.condition_column} in ({values}) then {days} end"
+
+
+def _as_of_bucket_sql(days: str, buckets, empty: str, value) -> str:
+    """A ``case`` giving each row's bucket ``value(index, bucket)``, ``empty`` when the days
+    are. Repeats the days expression: a select cannot refer to its own aliases."""
+    lines = ["case", f"        when ({days}) is null then {empty}"]
+    for index, bucket in enumerate(buckets, start=1):
+        if bucket.low is None and bucket.high is None:
+            test = "is not null"
+        elif bucket.low is None:
+            test = f"<= {bucket.high}"
+        elif bucket.high is None:
+            test = f">= {bucket.low}"
+        else:
+            test = f"between {bucket.low} and {bucket.high}"
+        lines.append(f"        when ({days}) {test} then {value(index, bucket)}")
+    lines.append("    end")
+    return "\n".join(lines)
+
+
+def _as_of_columns(policy, authored, model, emitted, resource_uri: str) -> tuple:
+    """The as-of columns (DD-269) the domain authored for one Gold table, after its others.
+
+    They read the table's Silver model, so a column ``goldExcludeColumn`` keeps out of Gold
+    can still feed one. Refused on an incremental table: a merge touches only changed rows,
+    so every other row would keep the days of the day it was last written.
+    """
+    table_name = authored.table_name.value
+    specs = [
+        item
+        for item in getattr(policy.gold, "as_of_columns", ()) or ()
+        if item.table.casefold() == table_name.casefold()
+    ]
+    if not specs:
+        return ()
+    if authored.incremental_policy_ref:
+        _fail(
+            "gold.as-of-column-on-incremental-table",
+            (
+                f"{table_name} is incremental, so its as-of columns "
+                f"({', '.join(item.name for item in specs)}) would keep the value of the day "
+                "each row was last written; compute them on a table that is rebuilt every run"
+            ),
+            rule_id="DD-269-as-of",
+            resource_uri=specs[0].resource_uri,
+        )
+    calendar = policy.gold.calendar
+    if calendar is None:
+        _fail(
+            "gold.as-of-column-needs-calendar",
+            (
+                f"the domain authors as-of columns on {table_name} but no calendar profile: "
+                "the as-of date is taken in the calendar's time zone, the same day "
+                "dim_date.day_offset counts from"
+            ),
+            rule_id="DD-269-as-of",
+            resource_uri=specs[0].resource_uri,
+        )
+    time_zone = calendar.time_zone.value
+    silver = {column.name.casefold(): column for column in model.columns}
+    taken = {column.name.casefold() for column in emitted} | set(silver)
+    days_sql: dict[str, str] = {}
+    result: list[GoldColumnSpec] = []
+
+    def claim(name: str, spec) -> None:
+        if name.casefold() in taken:
+            _fail(
+                "gold.as-of-column-collision",
+                f"{table_name} already has a column named {name!r}; rename the as-of column",
+                rule_id="DD-269-as-of",
+                resource_uri=spec.resource_uri,
+            )
+        taken.add(name.casefold())
+
+    def source(spec, name: str, kinds, what: str):
+        column = silver.get(name.casefold())
+        kind = column.canonical_type.kind if column and column.canonical_type else None
+        if kind not in kinds:
+            _fail(
+                "gold.as-of-source-column",
+                (
+                    f"as-of column {table_name}.{spec.name} reads {name!r}, which is no "
+                    f"{what} column of the Silver model {model.identity.model_name}"
+                ),
+                rule_id="DD-269-as-of",
+                resource_uri=spec.resource_uri,
+            )
+        return column
+
+    for spec in (item for item in specs if item.kind == "days"):
+        claim(spec.name, spec)
+        date = source(
+            spec, spec.date_column, {CanonicalTypeKind.DATE, CanonicalTypeKind.TIMESTAMP}, "date"
+        )
+        if spec.condition_column:
+            source(spec, spec.condition_column, {CanonicalTypeKind.STRING}, "text")
+        expression = _as_of_days_sql(replace(spec, date_column=date.name), time_zone)
+        days_sql[spec.name.casefold()] = expression
+        result.append(
+            GoldColumnSpec(
+                source_name=date.name,
+                name=spec.name,
+                canonical_type=CanonicalTypeSpec(CanonicalTypeKind.INT64),
+                nullable=True,
+                role=SilverColumnRole.BUSINESS.value,
+                comment=spec.description
+                or (
+                    f"Days {'since' if spec.direction == 'since' else 'until'} {date.name}, "
+                    "counted from the run's as-of date."
+                ),
+                provenance=(f"{AS_OF_DERIVATION}{date.name}", AS_OF_RULE),
+                expression=expression,
+            )
+        )
+    for spec in (item for item in specs if item.kind == "bucket"):
+        order = f"{spec.name}{AS_OF_ORDER_SUFFIX}"
+        claim(spec.name, spec)
+        claim(order, spec)
+        days = days_sql[spec.days_column.casefold()]
+        labels = (*(bucket.label for bucket in spec.buckets), spec.empty_label)
+        provenance = (f"{AS_OF_DERIVATION}{spec.days_column}", AS_OF_RULE)
+        result.append(
+            GoldColumnSpec(
+                source_name=spec.days_column,
+                name=spec.name,
+                canonical_type=CanonicalTypeSpec(
+                    CanonicalTypeKind.STRING, length=max(len(label) for label in labels)
+                ),
+                nullable=False,
+                role=SilverColumnRole.BUSINESS.value,
+                comment=spec.description or f"Bucket of {spec.days_column}.",
+                provenance=provenance,
+                expression=_as_of_bucket_sql(
+                    days,
+                    spec.buckets,
+                    _sql_text(spec.empty_label),
+                    lambda index, bucket: _sql_text(bucket.label),
+                ),
+                sort_by=order,
+                accepted_values=labels,
+            )
+        )
+        result.append(
+            GoldColumnSpec(
+                source_name=spec.days_column,
+                name=order,
+                canonical_type=CanonicalTypeSpec(CanonicalTypeKind.INT32),
+                nullable=False,
+                role=SilverColumnRole.BUSINESS.value,
+                comment=f"Sort order of {spec.name}: the ranges' authored order, empty last.",
+                provenance=provenance,
+                hidden=True,
+                expression=_as_of_bucket_sql(
+                    days,
+                    spec.buckets,
+                    str(len(spec.buckets) + 1),
+                    lambda index, bucket: str(index),
+                ),
+            )
+        )
+    return tuple(result)
+
+
+def _check_as_of_tables(policy, table_names: set[str]) -> None:
+    """Every as-of column names a Gold table this domain shapes (DD-269)."""
+    for spec in getattr(policy.gold, "as_of_columns", ()) or ():
+        if spec.table.casefold() not in table_names:
+            _fail(
+                "gold.as-of-unknown-table",
+                f"as-of column {spec.name!r} names {spec.table!r}, which is no Gold table of "
+                "this domain",
+                rule_id="DD-269-as-of",
+                resource_uri=spec.resource_uri,
+            )
+
+
 #: `dim_date`'s emitted columns. The calendar table is synthesized by the renderer
 #: rather than shaped as a `GoldTableSpec`, so nothing that resolves against
 #: `spec.tables` can see it -- which made every measure referencing it unauthorable.
@@ -2187,6 +2393,10 @@ def _shape_tables(
             if name not in table_excluded and any(column.name == name for column in model.columns)
         )
         emitted_columns = _columns(model, authored.resource_uri, table_excluded, table_hidden)
+        emitted_columns = (
+            *emitted_columns,
+            *_as_of_columns(policy, authored, model, emitted_columns, authored.resource_uri),
+        )
         tables.append(
             GoldTableSpec(
                 resource_uri=authored.resource_uri,
@@ -2244,6 +2454,7 @@ def _shape_tables(
         )
     _check_excluded_columns(policy, frozenset(excluded_matched))
     _check_hidden_columns(policy, frozenset(hidden_matched))
+    _check_as_of_tables(policy, {item.name.casefold() for item in tables})
     return tuple(sorted(tables, key=lambda item: (item.role.value, item.name)))
 
 
@@ -2677,6 +2888,12 @@ def _select_columns(ordered, selected_columns, relationships, members):
         needed = related.get(table.name.casefold(), set()) | {
             (table.primary_key or "").casefold(),
             (table.bridge_weight_column or "").casefold(),
+        }
+        # A kept column keeps the column it sorts by, or its sortByColumn names nothing.
+        needed |= {
+            column.sort_by.casefold()
+            for column in table.columns
+            if column.sort_by and column.name.casefold() in wanted
         }
         columns = []
         for column in table.columns:

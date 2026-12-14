@@ -133,7 +133,10 @@
           "billed_to_customer_sk",
           "ship_to_customer_sk",
           "_source_identity_ref",
-          "_loaded_at"
+          "_loaded_at",
+          "days_past_due",
+          "ageing_bucket",
+          "ageing_bucket_order"
         ],
         "measures": [
           "Amount by Due Date",
@@ -522,6 +525,18 @@
           "hidden": true,
           "key": false
         },
+        "ageing_bucket": {
+          "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "ageing_bucket_order": {
+          "data_type": "Int64",
+          "format": "",
+          "hidden": true,
+          "key": false
+        },
         "amount": {
           "data_type": "Decimal",
           "format": "",
@@ -542,6 +557,12 @@
         },
         "customer_id": {
           "data_type": "String",
+          "format": "",
+          "hidden": false,
+          "key": false
+        },
+        "days_past_due": {
+          "data_type": "Int64",
           "format": "",
           "hidden": false,
           "key": false

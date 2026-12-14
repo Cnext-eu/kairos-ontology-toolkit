@@ -48,7 +48,10 @@ CREATE TABLE gold_billing.fact_invoice (
     billed_to_customer_sk VARCHAR(8000) NOT NULL,
     ship_to_customer_sk VARCHAR(8000) NOT NULL,
     _source_identity_ref VARCHAR(8000) NOT NULL,
-    _loaded_at DATETIME2(6) NOT NULL
+    _loaded_at DATETIME2(6) NOT NULL,
+    days_past_due BIGINT NULL,
+    ageing_bucket VARCHAR(17) NOT NULL,
+    ageing_bucket_order INT NOT NULL
 );
 
 -- FACT: fact_payment

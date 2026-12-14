@@ -30,6 +30,9 @@ from .policy_specs import (
     AdapterName,
     AdapterSupportFact,
     ApprovedDeviationSpec,
+    AsOfBucketSpec,
+    AsOfColumnFact,
+    AsOfColumnSpec,
     AuditPolicySpec,
     AuthoredValuesFact,
     BackfillAction,
@@ -3152,6 +3155,206 @@ def _normalize_report_objects(
     )
 
 
+#: The rule every as-of column diagnostic carries (DD-269).
+_AS_OF_RULE = "DD-269-as-of"
+#: A Gold column name: rendered into SQL as an alias, so checked rather than quoted.
+_AS_OF_NAME = re.compile(r"[a-z][a-z0-9_]*")
+#: One bucket: ``<label>=<low>..<high>``, either bound open.
+_AS_OF_RANGE = re.compile(r"\s*(-?\d+)?\s*\.\.\s*(-?\d+)?\s*")
+_AS_OF_DIRECTIONS = ("since", "until")
+
+
+def _as_of_error(fact: AsOfColumnFact, code: str, message: str) -> PolicyNormalizationError:
+    return PolicyNormalizationError(
+        code, message, rule_id=_AS_OF_RULE, resource_uri=fact.resource_uri
+    )
+
+
+def _as_of_buckets(fact: AsOfColumnFact) -> tuple[AsOfBucketSpec, ...]:
+    """The ranges of an ``AsOfBucket``, in authored order, covering every integer once."""
+    values = fact.buckets.values if fact.buckets is not None else ()
+    if not values:
+        raise _as_of_error(
+            fact, "gold.as-of-bucket-missing", "an AsOfBucket needs asOfBucket ranges"
+        )
+    if len(values) > 1 and not fact.buckets.ordered:
+        raise _as_of_error(
+            fact,
+            "gold.as-of-bucket-unordered",
+            "asOfBucket must be one Turtle list, ( \"<label>=<low>..<high>\" ... ), because "
+            "its order is the order the labels sort in",
+        )
+    buckets: list[AsOfBucketSpec] = []
+    for value in values:
+        label, separator, bounds = value.rpartition("=")
+        match = _AS_OF_RANGE.fullmatch(bounds) if separator else None
+        label = label.strip()
+        if match is None or not label:
+            raise _as_of_error(
+                fact,
+                "gold.invalid-as-of-bucket",
+                f"asOfBucket {value!r} must read \"<label>=<low>..<high>\", with whole days "
+                "and either bound left open, such as \"Overdue=1..\" or \"Not Due=..0\"",
+            )
+        low = int(match.group(1)) if match.group(1) is not None else None
+        high = int(match.group(2)) if match.group(2) is not None else None
+        if low is not None and high is not None and low > high:
+            raise _as_of_error(
+                fact, "gold.invalid-as-of-bucket", f"asOfBucket {value!r} runs backwards"
+            )
+        buckets.append(AsOfBucketSpec(label, low, high))
+    labels = [item.label for item in buckets]
+    if len(set(labels)) != len(labels):
+        raise _as_of_error(fact, "gold.invalid-as-of-bucket", "asOfBucket labels must differ")
+    # Every whole number of days lands in exactly one range: sorted by their low bound, the
+    # first is open below, each starts the day after the previous ends, the last is open.
+    ranges = sorted(buckets, key=lambda item: (item.low is not None, item.low or 0))
+    gaps = ranges[0].low is not None or ranges[-1].high is not None
+    for before, after in zip(ranges, ranges[1:]):
+        gaps = gaps or before.high is None or after.low != before.high + 1
+    if gaps:
+        raise _as_of_error(
+            fact,
+            "gold.as-of-buckets-incomplete",
+            "asOfBucket ranges must cover every whole number of days exactly once: the first "
+            "open below (\"..<n>\"), each next starting the day after the previous ends, the "
+            "last open above (\"<n>..\"). Days that fit no range would get no label",
+        )
+    return tuple(buckets)
+
+
+def _normalize_as_of_column(fact: AsOfColumnFact) -> AsOfColumnSpec:
+    table = _text(fact.table, "as-of column table", _AS_OF_RULE).value
+    name = _text(fact.column_name, "as-of column name", _AS_OF_RULE).value
+    if not _AS_OF_NAME.fullmatch(name):
+        raise _as_of_error(
+            fact,
+            "gold.invalid-as-of-column-name",
+            f"asOfColumnName {name!r} must be lower case letters, digits and underscores, "
+            "starting with a letter",
+        )
+    description = (
+        _text(fact.description, "as-of column description", _AS_OF_RULE).value
+        if fact.description is not None
+        else ""
+    )
+    days_slots = {
+        "asOfDirection": fact.direction,
+        "asOfDateColumn": fact.date_column,
+        "asOfConditionColumn": fact.condition_column,
+        "asOfConditionValue": fact.condition_values,
+    }
+    bucket_slots = {
+        "asOfDaysColumn": fact.days_column,
+        "asOfBucket": fact.buckets,
+        "asOfEmptyLabel": fact.empty_label,
+    }
+    foreign = days_slots if fact.kind == "bucket" else bucket_slots
+    misplaced = sorted(term for term, value in foreign.items() if value is not None)
+    if misplaced:
+        kind = "AsOfBucket" if fact.kind == "bucket" else "AsOfDays"
+        raise _as_of_error(
+            fact,
+            "gold.as-of-slot-mismatch",
+            f"{kind} {name!r} does not take {', '.join(misplaced)}",
+        )
+    if fact.kind == "bucket":
+        days_column = _text(fact.days_column, "asOfDaysColumn", _AS_OF_RULE).value
+        empty_label = _text(fact.empty_label, "asOfEmptyLabel", _AS_OF_RULE).value
+        buckets = _as_of_buckets(fact)
+        if empty_label in {item.label for item in buckets}:
+            raise _as_of_error(
+                fact,
+                "gold.invalid-as-of-bucket",
+                f"asOfEmptyLabel {empty_label!r} is also a range's label; an empty value "
+                "and a range must be told apart",
+            )
+        return AsOfColumnSpec(
+            resource_uri=fact.resource_uri,
+            kind="bucket",
+            table=table,
+            name=name,
+            description=description,
+            days_column=days_column,
+            buckets=buckets,
+            empty_label=empty_label,
+        )
+    direction = _text(fact.direction, "asOfDirection", _AS_OF_RULE).value
+    if direction not in _AS_OF_DIRECTIONS:
+        raise _as_of_error(
+            fact,
+            "gold.invalid-as-of-direction",
+            f"asOfDirection {direction!r} must be 'since' (days from the date to the as-of "
+            "date, positive once it has passed) or 'until' (days from the as-of date to the "
+            "date, positive while it is ahead)",
+        )
+    if (fact.condition_column is None) != (fact.condition_values is None):
+        raise _as_of_error(
+            fact,
+            "gold.as-of-condition-incomplete",
+            "asOfConditionColumn and asOfConditionValue go together: the days are computed "
+            "only on rows whose condition column holds one of the values",
+        )
+    return AsOfColumnSpec(
+        resource_uri=fact.resource_uri,
+        kind="days",
+        table=table,
+        name=name,
+        description=description,
+        direction=direction,
+        date_column=_text(fact.date_column, "asOfDateColumn", _AS_OF_RULE).value,
+        condition_column=(
+            _text(fact.condition_column, "asOfConditionColumn", _AS_OF_RULE).value
+            if fact.condition_column is not None
+            else ""
+        ),
+        condition_values=(
+            tuple(
+                sorted(
+                    {item.strip() for item in fact.condition_values.values if item.strip()}
+                )
+            )
+            if fact.condition_values is not None
+            else ()
+        ),
+    )
+
+
+def _normalize_as_of_columns(facts: tuple[AsOfColumnFact, ...]) -> tuple[AsOfColumnSpec, ...]:
+    """Normalize a domain's as-of columns (DD-269), sorted by table and name.
+
+    A bucket reads a days column of the same table and domain: it repeats that column's
+    expression, because a select cannot refer to its own aliases.
+    """
+    specs = [_normalize_as_of_column(fact) for fact in facts]
+    seen: dict[tuple[str, str], AsOfColumnSpec] = {}
+    for spec in specs:
+        key = (spec.table.casefold(), spec.name.casefold())
+        if key in seen:
+            raise PolicyNormalizationError(
+                "gold.duplicate-as-of-column",
+                f"two as-of columns are named {spec.table}.{spec.name}",
+                rule_id=_AS_OF_RULE,
+                resource_uri=spec.resource_uri,
+            )
+        seen[key] = spec
+    for spec in specs:
+        if spec.kind != "bucket":
+            continue
+        source = seen.get((spec.table.casefold(), spec.days_column.casefold()))
+        if source is None or source.kind != "days":
+            raise PolicyNormalizationError(
+                "gold.as-of-bucket-without-days",
+                (
+                    f"AsOfBucket {spec.table}.{spec.name} reads asOfDaysColumn "
+                    f"{spec.days_column!r}, which is no AsOfDays column of {spec.table}"
+                ),
+                rule_id=_AS_OF_RULE,
+                resource_uri=spec.resource_uri,
+            )
+    return tuple(sorted(specs, key=lambda item: (item.table.casefold(), item.name.casefold())))
+
+
 def _normalize_calendar(fact: CalendarFact) -> CalendarProfileSpec:
     start = _text(fact.start_date, "calendar start date", "DD-113-calendar")
     end = _text(fact.end_date, "calendar end date", "DD-113-calendar")
@@ -3668,6 +3871,7 @@ def _normalize_gold(
             for name in value.split():
                 perspectives.setdefault(name, []).append(table.resource_uri)
     return GoldProductSpec(
+        as_of_columns=_normalize_as_of_columns(fact.as_of_columns),
         excluded_columns=(
             tuple(fact.excluded_columns.values) if fact.excluded_columns is not None else ()
         ),

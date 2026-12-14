@@ -672,6 +672,29 @@ kairos-ext:CalculationItemShape a sh:NodeShape ;
     sh:property [ sh:path kairos-ext:calculationItemExpression ; sh:minCount 1 ; sh:maxCount 1 ] ;
     sh:property [ sh:path kairos-ext:calculationItemFormatString ; sh:maxCount 1 ] .
 
+# DD-269. Grammar and coverage of the ranges, and the columns they read, are the compiler's,
+# which fails closed with a named diagnostic for each.
+kairos-ext:AsOfDaysShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:AsOfDays ;
+    sh:property [ sh:path kairos-ext:asOfTable ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:asOfColumnName ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [
+        sh:path kairos-ext:asOfDirection ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:in ( "since" "until" ) ;
+    ] ;
+    sh:property [ sh:path kairos-ext:asOfDateColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:asOfConditionColumn ; sh:maxCount 1 ] .
+
+kairos-ext:AsOfBucketShape a sh:NodeShape ;
+    sh:targetClass kairos-ext:AsOfBucket ;
+    sh:property [ sh:path kairos-ext:asOfTable ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:asOfColumnName ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:asOfDaysColumn ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:asOfBucket ; sh:minCount 1 ; sh:maxCount 1 ] ;
+    sh:property [ sh:path kairos-ext:asOfEmptyLabel ; sh:minCount 1 ; sh:maxCount 1 ] .
+
 kairos-ext:CalendarProfileShape a sh:NodeShape ;
     sh:targetClass kairos-ext:CalendarProfile ;
     sh:targetObjectsOf kairos-ext:calendarProfile ;

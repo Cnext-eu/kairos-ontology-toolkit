@@ -129,6 +129,29 @@ table fact_invoice
 		sourceColumn: _loaded_at
 		summarizeBy: none
 
+	/// Days the invoice is past its due date; zero or less while it is not due.
+	column days_past_due
+		dataType: Int64
+		lineageTag: b5f647ad-66bb-c394-1075-16959b4d0cb6
+		sourceColumn: days_past_due
+		summarizeBy: none
+
+	/// The invoice's ageing bucket on the as-of date.
+	column ageing_bucket
+		dataType: String
+		lineageTag: e1c2eba1-1d4d-3c06-5861-16e8a95deb63
+		sourceColumn: ageing_bucket
+		sortByColumn: ageing_bucket_order
+		summarizeBy: none
+
+	/// Sort order of ageing_bucket: the ranges' authored order, empty last.
+	column ageing_bucket_order
+		dataType: Int64
+		isHidden
+		lineageTag: a7fc08c9-2ed0-b576-90f8-420e22b0fe12
+		sourceColumn: ageing_bucket_order
+		summarizeBy: none
+
 	partition fact_invoice = entity
 		mode: directLake
 		source

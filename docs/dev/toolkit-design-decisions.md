@@ -331,5 +331,6 @@ during cleanup.
 | [DD-266](decisions/dd-266-semantic-model-assets-are-authored-per-gold-product-not-per-domain.md) | Semantic-model assets are authored per Gold product, not per domain | Accepted | 2026-12-11 |
 | [DD-267](decisions/dd-267-a-measure-whose-dependencies-span-several-tables-names-its-home-table.md) | A measure whose dependencies span several tables names its home table | Accepted | 2026-12-12 |
 | [DD-268](decisions/dd-268-the-calendar-holds-what-is-true-everywhere-and-local-time-holidays-and-today-are-declared.md) | The calendar holds what is true everywhere, and local time, holidays and today are declared | Proposed | 2026-12-12 |
+| [DD-269](decisions/dd-269-a-domain-computes-days-and-buckets-against-the-as-of-date-in-gold.md) | A domain computes days and buckets against the as-of date in Gold | Accepted | 2026-12-14 |
 
 ---

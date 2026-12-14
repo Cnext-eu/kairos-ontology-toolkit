@@ -114,8 +114,7 @@ dbt build on dates that are easy to get wrong, such as a leap day and ISO week 5
 
 `day_offset` is the number of days from the build's as-of date: 0 is today, -1 yesterday,
 1 tomorrow. The as-of date is the day the dbt run started, in the calendar's time zone, the
-same for every model in the run. Filter on `day_offset` for "last 7 days" or "overdue", and
-compute ageing in Gold or in a measure from it.
+same for every model in the run. Filter on `day_offset` for "last 7 days" or "overdue".
 
 Never read the clock in an authored model: `getdate()`, `current_date` and the older
 `kairos_current_date()` give the warehouse's zone, at the moment each model runs, so a build
@@ -126,6 +125,44 @@ source change ends up in Silver. `validate-dbt-contracts` warns on each one
 
 The calendar's time zone must be an IANA name such as `Europe/Brussels`; anything else fails
 the compile (`calendar.invalid-time-zone`).
+
+### Ageing, days past and due status: as-of columns
+
+A column a report puts on an axis, a slicer or a page filter, such as an ageing bucket or a
+due status, cannot be a measure. Declare it in the domain's Gold extension instead
+([DD-269](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main/docs/dev/decisions/dd-269-a-domain-computes-days-and-buckets-against-the-as-of-date-in-gold.md)):
+the Gold SQL computes it against the build's as-of date, and Silver never changes because of it.
+
+```turtle
+billing:InvoiceDaysPastDue a kairos-ext:AsOfDays ;
+  rdfs:comment "Days the invoice is past its due date; zero or less while it is not due." ;
+  kairos-ext:asOfTable "fact_invoice" ;
+  kairos-ext:asOfColumnName "days_past_due" ;
+  kairos-ext:asOfDirection "since" ;            # "until" counts days left
+  kairos-ext:asOfDateColumn "due_date" .
+  # Only on some rows: kairos-ext:asOfConditionColumn "status_code" ;
+  #                    kairos-ext:asOfConditionValue "OPEN" .
+
+billing:InvoiceAgeing a kairos-ext:AsOfBucket ;
+  kairos-ext:asOfTable "fact_invoice" ;
+  kairos-ext:asOfColumnName "ageing_bucket" ;
+  kairos-ext:asOfDaysColumn "days_past_due" ;
+  kairos-ext:asOfBucket ( "Not Due=..0" "Overdue 1-30 Days=1..30" "Overdue 31+ Days=31.." ) ;
+  kairos-ext:asOfEmptyLabel "Unknown" .
+```
+
+- The days are whole days from the date to the as-of date (`since`), or the reverse
+  (`until`), empty when the date is empty or the row fails the condition. Date and condition
+  columns come from the table's Silver model, even one you exclude from Gold.
+- The ranges include both bounds, may be open (`..0`, `31..`), and must give every whole
+  number of days one label. The label sorts in the list's order, the empty label last, through
+  a hidden `ageing_bucket_order` column; the dbt build tests that every row holds a label.
+- Not on an incremental Gold table, and the domain needs a calendar profile: the as-of date is
+  taken in its time zone.
+
+**Moving a column from Silver to Gold.** Declare the as-of column under the same name, remove
+the computation from the authored model, its carried field from the binding and its line from
+the contract, then regenerate. Reports keep reading the same column; its Silver copy is gone.
 
 ### Holidays and working days
 
@@ -171,5 +208,5 @@ reported (`calendar.fiscal-year-not-applied`), and fiscal periods are yours to a
   query on its column; map it to null in the binding.
 - **`dim_date` changes every day.** `day_offset` is relative to the build, so the calendar
   is rebuilt with each run; a report shows the figures as of the last build.
-- **Clock reads in authored models are reported.** Move ageing to Gold or a measure, or use
-  `kairos_as_of_date()`.
+- **Clock reads in authored models are reported.** Move ageing to an as-of column in Gold
+  (see above) or a measure, or use `kairos_as_of_date()`.
