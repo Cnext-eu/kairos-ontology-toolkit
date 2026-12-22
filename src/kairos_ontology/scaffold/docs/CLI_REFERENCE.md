@@ -17,7 +17,7 @@ see [CLI behaviour notes](https://github.com/Cnext-eu/kairos-ontology-toolkit/bl
 not reasoning.
 
 
-115 commands.
+116 commands.
 
 ## Index
 
@@ -100,6 +100,7 @@ not reasoning.
 | [`migrate-product-files`](#migrate-product-files) | Move semantic-model terms from domain Gold extensions into product files (DD-266). |
 | [`new-repo`](#new-repo) | Create a new ontology hub GitHub repository. |
 | [`next`](#next) | Propose the next stateless action(s) from authored hub inputs (advisory, DD-137). |
+| [`package-dbt-release`](#package-dbt-release) | Package the emitted dbt project and its provenance into one release archive. |
 | [`package-powerbi-release`](#package-powerbi-release) | Package every Gold-configured domain's Power BI output into one release archive. |
 | [`plan-sources`](#plan-sources) | Preview DD-133 §3c multi-source conformance before authoring bindings (issue #286). |
 | [`profile-sources`](#profile-sources) | Profile raw .import/ extracts deterministically (DD-189, no LLM). |
@@ -1398,6 +1399,20 @@ kairos-ontology next [OPTIONS]
 | `--domain` | `Sentinel.UNSET` | Restrict to one or more domains. |
 | `--format` | `text` | Output format (JSON is emitted clean on stdout). |
 | `--no-compile` |  | Skip the canonical compile check; downstream readiness is reported indeterminate. |
+
+
+## package-dbt-release
+
+Package the emitted dbt project and its provenance into one release archive. Zips ontology-hub-publish/medallion/dbt as it is on disk and adds metadata/<domain>.provenance.json for every domain with emitted output: toolkit version, adapter, the compile provenance hash and a sha256 for every authored input. The emitted files are never regenerated here; run `compile --all --emit` for that. The archive is deterministic: the same hub commit and toolkit version always give the same bytes. A hub with no emitted dbt project produces no archive: this command reports that and exits successfully.  Examples: kairos-ontology package-dbt-release kairos-ontology package-dbt-release --confirm-emit kairos-ontology package-dbt-release --confirm-emit --output dist/dbt-artifacts.zip
+
+```
+kairos-ontology package-dbt-release [OPTIONS]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--output` | `dbt-artifacts.zip` | Where to write the archive. A '<output>.sha256' sidecar is written beside it. |
+| `--confirm-emit` |  | Required to actually write the archive. Without it, this compiles and reports what would be packaged without touching disk. |
 
 
 ## package-powerbi-release

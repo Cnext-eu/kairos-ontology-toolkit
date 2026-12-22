@@ -31,6 +31,13 @@ name: PR Validation
 on:
   pull_request:
     branches: [main]
+  # A merge queue runs these gates on the prospective merge result: the pull request
+  # combined with current `main` and with everything queued ahead of it (DD-270). Two
+  # pull requests whose files do not overlap can still change each other's generated
+  # output, and only a run over the combined inputs can see that. Without this trigger a
+  # repository that requires this check and enables a merge queue would wait for it
+  # forever. It does nothing until a queue is enabled in the branch ruleset.
+  merge_group:
 
 permissions:
   contents: read

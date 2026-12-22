@@ -39,8 +39,15 @@ unresolved connection is not a publishable artifact.
 
 ## Provenance
 
-Every emit writes `metadata/<domain>.provenance.json` beside the models, and
-`metadata/<domain>-gold.provenance.json` for a data product (DD-218). It records the
+A hub release's `dbt-artifacts.zip` holds `metadata/<domain>.provenance.json` for every
+emitted domain, and `emit-gold` writes `metadata/<domain>-gold.provenance.json` for a data
+product (DD-218). The Silver document is in the release archive only, not in the tracked
+dbt package a Git pin reads (DD-270): it changes on every authored-input edit, so tracking
+it made concurrent pull requests conflict. For a commit that is not a release, run
+`kairos-ontology package-dbt-release` in a checkout of the hub at that commit; without
+`--confirm-emit` it writes nothing, and with it the archive holds the same document.
+
+It records the
 schema id `kairos.eu/compile-provenance/v1`, the domain, `apiVersion`, namespace, adapter,
 toolkit version, the compile provenance hash, and one `{name, sha256}` entry for every
 authored input that went into the build -- ontology closure, bindings, contracts,
@@ -56,7 +63,7 @@ comparisons are worth automating on this side:
   ontology or binding changed, which is usually faster than diffing generated SQL.
 
 The document is deterministic and carries no timestamp or Git revision by design, so
-re-emitting unchanged inputs produces byte-identical provenance. It is evidence, not a
+the same hub commit and toolkit version always produce byte-identical provenance. It is evidence, not a
 gate: nothing in the toolkit yet compares a candidate release against its predecessor
 (that is Gate B of DD-213, unbuilt).
 

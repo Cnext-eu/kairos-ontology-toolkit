@@ -31,17 +31,16 @@ Use `compile` directly; do not add orchestration around it.
    uv run kairos-ontology compile --all --emit --confirm-emit
    ```
 
-   Emit **every** domain, not just the one you changed. A domain's provenance
-   records the hash of every authored file in its transitive import closure, so
-   editing one domain's `.ttl` or contract makes the committed output of every
-   domain that imports it — directly or transitively — stale. A per-domain emit
-   succeeds silently and CI's drift gate, which runs exactly this command, then
-   fails with a large hash-only diff that reads like a serious failure when nothing
-   is actually wrong.
+   Emit **every** domain, not just the one you changed. A domain reads every
+   authored file in its transitive import closure, so editing one domain's `.ttl`
+   or contract can change the generated models of every domain that imports it,
+   directly or transitively. A per-domain emit succeeds silently and CI's drift
+   gate, which runs exactly this command, then fails on the models left stale.
+   That diff is real: fix it by emitting every domain.
 
    `uv run kairos-ontology compile <domain> --emit --confirm-emit` is correct only
    on a single-domain hub, or when you have confirmed no other domain imports what
-   you changed. The command warns you when it rewrote an input other domains record.
+   you changed. The command does not check that for you.
 
    `--confirm-emit` is required alongside `--emit` — this is the one skill that
    legitimately passes it.

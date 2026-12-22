@@ -27,24 +27,26 @@ kairos-ontology compile --all --emit --confirm-emit
 For `--check` and `--explain`, `--all` is a wall-clock optimisation: each domain is
 analysed independently and they only share the process's read-only parse caches.
 
-For `--emit` on a hub with more than one domain it is **not** optional. A domain's
-provenance records the hash of every authored file in its transitive import closure,
-so editing one domain's `.ttl` or contract invalidates the recorded provenance of
-every domain that imports it, directly or transitively. Emitting only the domain you
-changed succeeds, reports success, and leaves the rest of the committed tree stale:
+For `--emit` on a hub with more than one domain, use it before you commit. A domain
+reads every ontology and contract in its transitive import closure, so editing one
+domain's `.ttl` or contract can change the generated models of every domain that
+imports it. Emitting only the domain you changed succeeds, reports success, and can
+leave another domain's committed output stale:
 
 ```bash
 kairos-ontology compile --all --emit --confirm-emit
 ```
 
-This is exactly what CI's drift gate runs. A partial emit therefore shows up minutes
-later as a large hash-only diff — no SQL, model or contract-output differences, just
-`sha256` entries and rolled-up `provenanceHash` values — which reads like a serious
-failure when nothing is actually wrong.
+This is exactly what CI's drift gate runs, so a partial emit that left something
+stale fails there.
 
 A per-domain `compile <domain> --emit --confirm-emit` is correct on a single-domain
-hub, or when nothing else imports what you changed. The command tells you when that
-is not the case: it names the domains whose recorded inputs this emit just rewrote.
+hub, or when nothing else imports what you changed. The command does not check that
+for you.
+
+An edit that changes no generated model changes no file in the emitted tree. The tree
+holds no digest of the authored inputs (DD-270), so two pull requests conflict in it
+only where their generated output overlaps.
 
 ## Where output goes
 
@@ -69,10 +71,16 @@ After a failed emit, the first view shows which domain and gate refused and why.
 
 ## Check what produced the output
 
-Each emit writes `metadata/<domain>.provenance.json` (DD-218): toolkit version, adapter,
-the compile provenance hash, and a sha256 for every authored input in the build. Compare
-the hash against a previous release to see whether anything real changed, then read the
-per-input digests to see *which* input moved — usually faster than diffing generated SQL.
+`kairos-ontology package-dbt-release` builds the release archive `dbt-artifacts.zip`: the
+emitted tree as it is on disk, plus `metadata/<domain>.provenance.json` for every emitted
+domain (DD-218, DD-270). The document records toolkit version, adapter, the compile
+provenance hash, and a sha256 for every authored input in the build. Compare the hash
+against a previous release to see whether any input changed, then read the per-input
+digests to see *which* input moved — usually faster than diffing generated SQL.
+
+Without `--confirm-emit` the command writes nothing and prints the SHA-256 the archive
+would have. The release workflow runs it with `--confirm-emit`. `compile --emit` does not
+write this document.
 
 ## Verify
 
