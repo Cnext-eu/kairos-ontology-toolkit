@@ -70,6 +70,30 @@ competing tables, and the term is refused on a measure whose dependencies alread
 (`measure.home-table-unused`). It chooses a home; it does not make a measure valid that reads
 tables it should not.
 
+## A dimension from the attributes of a fact
+
+A check fact must show the carrier, ports and vessel of the shipment it checks, and the
+shipment is itself a fact. Both facts then need a **shipment dimension**. A class has one Gold
+role, so `Shipment` cannot be both a fact and a dimension (`policy.contradictory-values`). Give
+the attributes a class of their own:
+
+1. **Ontology:** add `ShipmentProfile` with the descriptive properties and the shipment's
+   business key. Add an object property to it from `Shipment` and one from `ShipmentCheck`.
+2. **Bindings:** bind `ShipmentProfile` to the **same source relation** as `Shipment`, at the
+   same grain and with the same key. Add the relationship to it in the bindings of `Shipment`
+   and `ShipmentCheck`, joined on that key.
+3. **Gold:** `goldTableType "dimension"` and `goldTableName "dim_shipment"` on
+   `ShipmentProfile`; `Shipment` and `ShipmentCheck` stay facts.
+
+Both facts get an active relationship to `dim_shipment`, and no fact relates to another. Bind
+the descriptive attributes on `ShipmentProfile` only, so that a report author finds each one in
+one place, and leave the amounts, quantities and dates that are measured or filtered by on the
+fact.
+
+The dimension has as many rows as the fact, which is the price of slicing by its attributes.
+For a line-level fact, such as a shipment leg, relate the legs to `dim_shipment` too. Add a leg
+dimension only when reports show attributes of a single leg beside another fact.
+
 ## Anti-patterns
 
 - **A relationship from one fact to another** (`semantic-model.fact-to-fact`). Totals change
@@ -80,7 +104,7 @@ tables it should not.
   (`semantic-model.attributes-are-dimensions-not-lookup-measures`). Twenty measures of the
   form `CALCULATE(MAX('fact_shipment'[carrier_name]), …)` beside a check fact are a shipment
   dimension written as DAX. They cannot be sliced or filtered on, and every report copies
-  them. Model the dimension (#1241). A single card showing one attribute of the selected row
+  them. [Model the dimension](#a-dimension-from-the-attributes-of-a-fact). A single card showing one attribute of the selected row
   is fine.
 - **`TREATAS` between tables the model does not relate.** It is a missing relationship or
   dimension, and the toolkit refuses it as a Gold measure.
