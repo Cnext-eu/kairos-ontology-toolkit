@@ -2208,6 +2208,99 @@ class TestTotalFailureNoWriteGuarantee:
         assert [f.name for f in second] == sorted(f.name for f in second)
 
 
+class TestAmbiguousAnchorsAreNotAMissingReferenceModel:
+    """#696, second half: a table whose confirmed names point at two classes is skipped
+    before any AI call. The skip said "no reference model resolved" although the model was
+    loaded, and the record a person resolves the choice in was never written, so the domain
+    was skipped again on every run."""
+
+    AMBIGUOUS = TestTotalFailureNoWriteGuarantee
+
+    def _run(self, analysis_dir, sources_dir, tmp_path, **kwargs):
+        client = mock.MagicMock()
+        client.chat.completions.create.return_value = mock.MagicMock(
+            choices=[
+                mock.MagicMock(
+                    message=mock.MagicMock(
+                        content=json.dumps(
+                            {
+                                "ref_class": "SalesContract",
+                                "ref_class_confidence": 0.9,
+                                "column_alignments": [],
+                            }
+                        )
+                    )
+                )
+            ]
+        )
+        messages: list[str] = []
+        out = tmp_path / "out"
+        with (
+            mock.patch(
+                "kairos_ontology.core.propose_alignment.get_ai_client", return_value=client
+            ),
+            mock.patch(
+                "kairos_ontology.core.propose_alignment.require_ai_provider",
+                return_value=mock.Mock(provider="test-provider", model="test-model"),
+            ),
+            mock.patch(
+                "kairos_ontology.core.propose_alignment.extract_ref_model_inventory",
+                return_value=self.AMBIGUOUS.REF_CLASSES,
+            ),
+        ):
+            run_propose_alignment(
+                analysis_dir=analysis_dir,
+                sources_dir=sources_dir,
+                catalog_path=None,
+                output_dir=out,
+                without_anchors=True,
+                conformance_artifact_path=self.AMBIGUOUS()._ambiguous_conformance(tmp_path),
+                report=lambda message, **_: messages.append(message),
+                **kwargs,
+            )
+        return out, "\n".join(messages)
+
+    @pytest.fixture
+    def one_table(self, analysis_dir):
+        """Only the table with the contradictory names."""
+        path = analysis_dir / "adminpulse-affinity.yaml"
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        document["tables"] = [
+            table for table in document["tables"] if table.get("likely_entity") == "SalesContract"
+        ]
+        assert len(document["tables"]) == 1
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        return analysis_dir
+
+    def test_the_skip_names_the_ambiguity_and_where_to_resolve_it(
+        self, one_table, sources_dir, tmp_path
+    ):
+        out, messages = self._run(one_table, sources_dir, tmp_path)
+        assert "Skipped writing commercial" in messages
+        assert "no reference model" not in messages
+        assert "SalesContract, TradeTerms" in messages
+        record = out / "dom-commercial.unresolved-anchors.yaml"
+        assert record.name in messages
+        (anchor,) = yaml.safe_load(record.read_text(encoding="utf-8"))["anchors"]
+        assert anchor["status"] == "open" and len(anchor["candidate_uris"]) == 2
+        assert not (out / "dom-commercial.alignment.yaml").exists()
+
+    def test_a_choice_made_in_the_record_unblocks_the_domain(
+        self, one_table, sources_dir, tmp_path
+    ):
+        out, _messages = self._run(one_table, sources_dir, tmp_path)
+        record = out / "dom-commercial.unresolved-anchors.yaml"
+        document = yaml.safe_load(record.read_text(encoding="utf-8"))
+        document["anchors"][0].update(
+            status="resolved", resolved_uri="https://example.com/ont/commercial#SalesContract"
+        )
+        record.write_text(yaml.safe_dump(document), encoding="utf-8")
+
+        out, messages = self._run(one_table, sources_dir, tmp_path)
+        assert "Skipped writing" not in messages
+        assert (out / "dom-commercial.alignment.yaml").exists()
+
+
 class TestFallbackOnlySkipLeavesNoStaleFile:
     """#696: declining to write must not leave a contradictory artifact standing.
 
