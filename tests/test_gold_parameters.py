@@ -256,6 +256,9 @@ class TestSelectorParameter:
         assert block.splitlines()[-1] == (
             '\t\tformatStringDefinition = IF([Volume unit Value] = "Weight", "#,0.00", "#,0")'
         )
+        # #1272: Fabric refuses a measure with both; the authored static format is the
+        # fallback in the ontology, never emitted beside the dynamic one.
+        assert "formatString:" not in block
 
 
 class TestRangeParameter:

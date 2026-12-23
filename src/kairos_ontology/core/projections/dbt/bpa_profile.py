@@ -651,7 +651,8 @@ PROFILE: tuple[RuleProfile, ...] = (
         _d(
             _BC,
             "measureFormatString is mandatory past lifecycle 'intent' (DD-113); asserted "
-            "on the rendered TMDL.",
+            "on the rendered TMDL. A measure with measureFormatStringExpression carries "
+            "formatStringDefinition instead, which the rule also accepts (#1272).",
             enforced_by="gold.measure-format-missing",
         ),
     ),
