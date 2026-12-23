@@ -3185,6 +3185,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-deploy-powerbi-semantic-model/9.template",
         # fabric-cicd pinned at 1.4.0, before the bump to 1.5.0.
         "dataplatform-deploy-powerbi-semantic-model/10.template",
+        # fabric-cicd pinned at 1.5.0, before the bump to 1.6.0.
+        "dataplatform-deploy-powerbi-semantic-model/11.template",
     ),
     # DD-240: the notebook embeds the BPA profile, which moved to version 2.
     "fabric/KairosModelBpa.Notebook/notebook-content.py": (
