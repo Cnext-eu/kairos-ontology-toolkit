@@ -626,6 +626,28 @@ def _reconcile_managed_output(target_output: Path, current_paths: Iterable[str])
     return removed
 
 
+def _reconcile_erd_output(erd_output: Path, written: list[str]) -> None:
+    """Remove the diagrams of renamed or deleted domains after a full `erd` run (#861).
+
+    Only files an earlier run recorded are deleted. A diagram from before the manifest
+    existed may be stale or may be somebody's own file, so it is named, never removed.
+    """
+    manifest = erd_output / _PROJECTION_MANIFEST_NAME
+    if not written and not manifest.is_file():
+        return
+    removed = _reconcile_managed_output(erd_output, written)
+    if removed:
+        print(f"  ✓ removed {removed} stale erd artifact(s)")
+    unknown = sorted(
+        path.name for path in erd_output.glob("*-erd.mmd") if path.name not in set(written)
+    )
+    if unknown:
+        print(
+            f"  ⚠️  not drawn by this run, and not recorded by an earlier one: "
+            f"{', '.join(unknown)}. Delete what belongs to a renamed or removed domain."
+        )
+
+
 #: Glob-safe shape of the ``YYYY-MM-DD-HHMMSS`` slug that older toolkit versions
 #: embedded in report filenames (now replaced by stable names). Used only to prune
 #: those legacy files; it matches the exact digit layout so hand-authored files are
@@ -718,6 +740,10 @@ def run_projections(
     # Every path the `ddd` target writes this run, per-domain and hub-wide, so the
     # output directory can be reconciled to exactly this set afterwards (DD-230, #861).
     ddd_paths_written: list[str] = []
+    # The same for `erd` (#861).
+    erd_paths_written: list[str] = []
+    # Targets for which some domain failed: what they wrote is not the whole hub.
+    failed_targets: set[str] = set()
 
     print("🚀 Kairos Ontology Projections")
     print("=" * 50)
@@ -770,6 +796,11 @@ def run_projections(
         except Exception as e:
             print(f"  ⚠️  Could not parse {onto_file.name}: {e}")
             fatal_target_errors.append(f"{onto_file.stem}: ontology load failed: {e}")
+
+    # True when this run saw only part of the hub: one selected file, or a domain that did
+    # not load. Such a run may add and refresh files, but must not conclude that a file it
+    # did not write is stale, nor redraw a hub-wide diagram from the part it saw.
+    partial_run = ontologies_path.is_file() or bool(fatal_target_errors)
 
     if not ontology_graphs:
         print("  ⚠️  No ontologies loaded - check ontology files exist")
@@ -1061,6 +1092,8 @@ def run_projections(
                         total_files += _write_artifacts(artifacts, target_output)
                         if target_name == "ddd":
                             ddd_paths_written.extend(artifacts)
+                        elif target_name == "erd":
+                            erd_paths_written.extend(artifacts)
                     print(f"  [{onto_name}] ✓ Generated {len(artifacts)} file(s)")
 
                     # Track dbt domains for project config generation
@@ -1083,6 +1116,7 @@ def run_projections(
                     )
             except Exception as e:
                 print(f"  [{onto_name}] ✗ Failed: {e}")
+                failed_targets.add(target_name)
                 _tb.print_exc()
                 # Not fatal to the run, which is why it must at least reach the run log.
                 from types import SimpleNamespace
@@ -1271,23 +1305,33 @@ def run_projections(
         from .hub_config import hub_display_name
 
         erd_output = TARGET_REGISTRY["erd"].output_path(output_path)
-        hub_name = hub_display_name(hub_root) if hub_root is not None else "master"
-        master = generate_master_class_diagram(
-            (
-                (
-                    info["graph"],
-                    namespace if namespace is not None else _auto_detect_namespace(info["graph"]),
-                    _own_source_graph(info["load_result"]),
-                )
-                for info in ontology_graphs
-            ),
-            hub_name,
-        )
-        if master is not None:
-            write_text_lf(erd_output / MASTER_CLASS_DIAGRAM_NAME, master)
-            print(f"  ✓ {MASTER_CLASS_DIAGRAM_NAME}")
+        if partial_run or "erd" in failed_targets:
+            print(
+                f"  ℹ  {MASTER_CLASS_DIAGRAM_NAME} and stale files left as they are: this "
+                "run did not draw every domain"
+            )
         else:
-            print("  ℹ  no per-domain ERDs to merge into a master diagram")
+            hub_name = hub_display_name(hub_root) if hub_root is not None else "master"
+            master = generate_master_class_diagram(
+                (
+                    (
+                        info["graph"],
+                        namespace
+                        if namespace is not None
+                        else _auto_detect_namespace(info["graph"]),
+                        _own_source_graph(info["load_result"]),
+                    )
+                    for info in ontology_graphs
+                ),
+                hub_name,
+            )
+            if master is not None:
+                write_text_lf(erd_output / MASTER_CLASS_DIAGRAM_NAME, master)
+                erd_paths_written.append(MASTER_CLASS_DIAGRAM_NAME)
+                print(f"  ✓ {MASTER_CLASS_DIAGRAM_NAME}")
+            else:
+                print("  ℹ  no per-domain ERDs to merge into a master diagram")
+            _reconcile_erd_output(erd_output, erd_paths_written)
 
     if "ddd" in targets_to_run:
         # Hub-wide bounded-context artifacts (DD-230, #846). A context cuts across domain
@@ -1383,8 +1427,12 @@ def run_projections(
             # has ddd output or already carries a manifest. Since DD-232 every hub with a
             # class gets the language artifacts, so in practice every hub is reconciled; a
             # hub with no classes at all still gets no manifest.
+            # Not after a partial run: `project --ontology party.ttl` would delete every
+            # other domain's files (found with #861).
             manifest = ddd_output / _PROJECTION_MANIFEST_NAME
-            if ddd_paths_written or manifest.is_file():
+            if partial_run or "ddd" in failed_targets:
+                print("  ℹ  stale ddd files left as they are: this run did not see every domain")
+            elif ddd_paths_written or manifest.is_file():
                 removed = _reconcile_managed_output(ddd_output, ddd_paths_written)
                 if removed:
                     print(f"  ✓ removed {removed} stale ddd artifact(s)")
