@@ -108,6 +108,9 @@ class GoldColumnSpec:
     sort_by: str = ""
     #: The only values the column may hold, tested in the dbt build (DD-269 buckets).
     accepted_values: tuple[str, ...] = ()
+    #: The timestamp whose stored day an as-of days column counts from (DD-269, #1278).
+    #: Not rendered: it lets the product check warn when the calendar is not in UTC.
+    stored_day_of: str = ""
 
 
 #: Provenance of the date key a business timestamp gets (DD-268): the derivation names the

@@ -431,12 +431,42 @@ def _as_of_bucket_sql(days: str, buckets, empty: str, value) -> str:
     return "\n".join(lines)
 
 
-def _as_of_columns(policy, authored, model, emitted, resource_uri: str) -> tuple:
+def _as_of_column_names(policy, table_name: str) -> tuple[frozenset[str], frozenset[str]]:
+    """The as-of columns authored on *table_name*: ``(excludable, hideable)`` (#1278).
+
+    A days column and a bucket label can be excluded or hidden. A bucket's order column
+    can only be hidden (it already is): it goes when its label goes, and excluding it on
+    its own would leave the label sorting by a column that is not there.
+    """
+    specs = [
+        item
+        for item in getattr(policy.gold, "as_of_columns", ()) or ()
+        if item.table.casefold() == table_name.casefold()
+    ]
+    names = frozenset(item.name for item in specs)
+    orders = frozenset(f"{item.name}{AS_OF_ORDER_SUFFIX}" for item in specs if item.kind == "bucket")
+    return names, names | orders
+
+
+def _as_of_columns(
+    policy,
+    authored,
+    model,
+    emitted,
+    resource_uri: str,
+    *,
+    excluded: frozenset[str] = frozenset(),
+    hidden: frozenset[str] = frozenset(),
+) -> tuple:
     """The as-of columns (DD-269) the domain authored for one Gold table, after its others.
 
     They read the table's Silver model, so a column ``goldExcludeColumn`` keeps out of Gold
     can still feed one. Refused on an incremental table: a merge touches only changed rows,
     so every other row would keep the days of the day it was last written.
+
+    *excluded* and *hidden* are the table's ``goldExcludeColumn`` / ``goldHideColumn``
+    names (#1278). An excluded days column still feeds its buckets, which repeat its SQL;
+    an excluded bucket takes its order column with it.
     """
     table_name = authored.table_name.value
     specs = [
@@ -505,10 +535,20 @@ def _as_of_columns(policy, authored, model, emitted, resource_uri: str) -> tuple
         date = source(
             spec, spec.date_column, {CanonicalTypeKind.DATE, CanonicalTypeKind.TIMESTAMP}, "date"
         )
-        if spec.condition_column:
-            source(spec, spec.condition_column, {CanonicalTypeKind.STRING}, "text")
-        expression = _as_of_days_sql(replace(spec, date_column=date.name), time_zone)
+        # Silver's spelling, not the author's: the match is case-insensitive, and the
+        # emitted SQL must name the column as the warehouse does (#1278).
+        condition = (
+            source(spec, spec.condition_column, {CanonicalTypeKind.STRING}, "text").name
+            if spec.condition_column
+            else ""
+        )
+        expression = _as_of_days_sql(
+            replace(spec, date_column=date.name, condition_column=condition), time_zone
+        )
         days_sql[spec.name.casefold()] = expression
+        if spec.name in excluded:
+            continue
+        is_timestamp = date.canonical_type.kind is CanonicalTypeKind.TIMESTAMP
         result.append(
             GoldColumnSpec(
                 source_name=date.name,
@@ -522,7 +562,9 @@ def _as_of_columns(policy, authored, model, emitted, resource_uri: str) -> tuple
                     "counted from the run's as-of date."
                 ),
                 provenance=(f"{AS_OF_DERIVATION}{date.name}", AS_OF_RULE),
+                hidden=spec.name in hidden,
                 expression=expression,
+                stored_day_of=date.name if is_timestamp else "",
             )
         )
     for spec in (item for item in specs if item.kind == "bucket"):
@@ -530,18 +572,24 @@ def _as_of_columns(policy, authored, model, emitted, resource_uri: str) -> tuple
         claim(spec.name, spec)
         claim(order, spec)
         days = days_sql[spec.days_column.casefold()]
+        if spec.name in excluded:
+            continue
         labels = (*(bucket.label for bucket in spec.buckets), spec.empty_label)
         provenance = (f"{AS_OF_DERIVATION}{spec.days_column}", AS_OF_RULE)
         result.append(
             GoldColumnSpec(
                 source_name=spec.days_column,
                 name=spec.name,
+                # Bytes, not characters: Fabric Warehouse sizes VARCHAR(n) in bytes under
+                # its UTF-8 collation, so "Non échu" needs 9, not 8 (#1278).
                 canonical_type=CanonicalTypeSpec(
-                    CanonicalTypeKind.STRING, length=max(len(label) for label in labels)
+                    CanonicalTypeKind.STRING,
+                    length=max(len(label.encode("utf-8")) for label in labels),
                 ),
                 nullable=False,
                 role=SilverColumnRole.BUSINESS.value,
                 comment=spec.description or f"Bucket of {spec.days_column}.",
+                hidden=spec.name in hidden,
                 provenance=provenance,
                 expression=_as_of_bucket_sql(
                     days,
@@ -2378,10 +2426,15 @@ def _shape_tables(
                     resource_uri=authored.resource_uri,
                 )
         table_excluded = _excluded_column_names(policy, authored.table_name.value)
+        # As-of columns (DD-269) are Gold columns too, so they can be excluded and hidden
+        # like the Silver model's own (#1278).
+        as_of_excludable, as_of_hideable = _as_of_column_names(
+            policy, authored.table_name.value
+        )
         excluded_matched.update(
             f"{authored.table_name.value}.{name}"
             for name in table_excluded
-            if any(column.name == name for column in model.columns)
+            if name in as_of_excludable or any(column.name == name for column in model.columns)
         )
         table_hidden = _hidden_column_names(policy, authored.table_name.value)
         hidden_matched.update(
@@ -2390,12 +2443,21 @@ def _shape_tables(
             # An excluded column is not in the product at all, so hiding it matched
             # nothing -- the author has two annotations fighting over one column and
             # should hear about it.
-            if name not in table_excluded and any(column.name == name for column in model.columns)
+            if name not in table_excluded
+            and (name in as_of_hideable or any(column.name == name for column in model.columns))
         )
         emitted_columns = _columns(model, authored.resource_uri, table_excluded, table_hidden)
         emitted_columns = (
             *emitted_columns,
-            *_as_of_columns(policy, authored, model, emitted_columns, authored.resource_uri),
+            *_as_of_columns(
+                policy,
+                authored,
+                model,
+                emitted_columns,
+                authored.resource_uri,
+                excluded=table_excluded,
+                hidden=table_hidden,
+            ),
         )
         tables.append(
             GoldTableSpec(
