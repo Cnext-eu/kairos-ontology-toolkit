@@ -147,6 +147,80 @@ def extract_refs(text: str) -> frozenset[str]:
     return frozenset(REF_RE.findall(strip_jinja_comments(text)))
 
 
+#: Keys inside a test definition whose values are prose or metadata, never a dependency.
+_TEST_PROSE_KEYS = frozenset({"description", "meta", "docs"})
+
+
+def _test_strings(value: object) -> list[str]:
+    """Every string value in one test definition, prose and metadata keys skipped.
+
+    Covers each spelling dbt accepts: a bare test name, ``{relationships: {to: ...}}``,
+    dbt 1.10's ``{relationships: {arguments: {to: ...}}}`` and ``{name:/test_name: ...}``.
+    """
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [
+            text
+            for key, item in value.items()
+            if key not in _TEST_PROSE_KEYS
+            for text in _test_strings(item)
+        ]
+    if isinstance(value, list):
+        return [text for item in value for text in _test_strings(item)]
+    return []
+
+
+def _entry_test_refs(entry: dict[str, Any]) -> frozenset[str]:
+    """The ``ref()`` targets in one properties entry's tests, entry and column level."""
+    columns = entry.get("columns")
+    holders = (
+        [entry, *(column for column in columns if isinstance(column, dict))]
+        if isinstance(columns, list)
+        else [entry]
+    )
+    refs: set[str] = set()
+    for holder in holders:
+        for key in ("data_tests", "tests"):
+            tests = holder.get(key)
+            if isinstance(tests, list):
+                for text in _test_strings(tests):
+                    refs |= extract_refs(text)
+    return frozenset(refs)
+
+
+@lru_cache(maxsize=_SQL_TEXT_CACHE_SIZE)
+def _properties_entry_refs(text: str) -> tuple[tuple[str, frozenset[str]], ...]:
+    try:
+        document = yaml_io.safe_load(text)
+    except yaml.YAMLError:
+        return ()
+    if not isinstance(document, dict):
+        return ()
+    found: dict[str, set[str]] = {}
+    for section in ("models", "seeds"):
+        entries = document.get(section)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str):
+                found.setdefault(entry["name"], set()).update(_entry_test_refs(entry))
+    return tuple((name, frozenset(refs)) for name, refs in sorted(found.items()) if refs)
+
+
+def properties_entry_refs(text: str) -> dict[str, frozenset[str]]:
+    """Map each ``models:``/``seeds:`` entry a properties document declares to its test refs.
+
+    A ``ref()`` in a published properties document -- a ``relationships`` test's ``to:``,
+    or any other generic test argument -- is a dependency of the entry it sits in (#1270):
+    dbt disables the test when its target is not in the project. Only string values under
+    ``data_tests``/``tests`` count, at entry and column level; YAML comments, descriptions
+    and ``meta`` never do. An unparseable document has no entries. Entries without a test
+    ``ref()`` are left out. Shared by both closure walks so they agree.
+    """
+    return dict(_properties_entry_refs(text))
+
+
 @dataclass(frozen=True, slots=True)
 class SourceExtraction:
     """Result of scanning one authored SQL text for ``source()`` calls."""
@@ -328,12 +402,15 @@ def _record_closure_member(binding: EntityBinding, resolved: dict[str, Path], pa
 SEED_PROPERTIES_SUFFIXES = (".yml", ".yaml")
 
 
-def _record_seed_docs(binding: EntityBinding, seed_docs: dict[str, Path], seed_path: Path) -> None:
+def _record_seed_docs(
+    binding: EntityBinding, seed_docs: dict[str, Path], seed_path: Path
+) -> str | None:
     """Record *seed_path*'s sibling ``<name>.yml``/``.yaml`` column docs, if authored.
 
     Authoring both spellings for one seed is rejected rather than silently resolved: dbt
     would load both documents and report a duplicate ``seeds:`` entry, and picking one here
-    would emit a project that disagrees with the hub.
+    would emit a project that disagrees with the hub. Returns the document's text, so the
+    walk can follow the ``ref()`` calls its tests make (#1270).
     """
     matches = [
         candidate
@@ -350,9 +427,10 @@ def _record_seed_docs(binding: EntityBinding, seed_docs: dict[str, Path], seed_p
             ),
             "sqlPath",
         )
+    text: str | None = None
     for match in matches:
         try:
-            match.read_text(encoding="utf-8")
+            text = match.read_text(encoding="utf-8")
         except (OSError, UnicodeError) as exc:
             raise _failure(
                 binding,
@@ -364,6 +442,7 @@ def _record_seed_docs(binding: EntityBinding, seed_docs: dict[str, Path], seed_p
                 "sqlPath",
             ) from exc
         seed_docs[match.stem.casefold()] = match.resolve()
+    return text
 
 
 def _dependency_sql_paths(
@@ -380,6 +459,13 @@ def _dependency_sql_paths(
     column-docs document (#586 stage b), which is dbt's plain ``seeds:`` properties form
     and never a ``meta.kairos`` contract. ``ref()`` names match authored stems exactly, as
     dbt itself does.
+
+    A ``ref()`` in a test of a recorded model's properties entry (in any
+    ``models/**/*.yml``) or of a recorded seed's column docs is an extra edge (#1270):
+    published properties travel with their resource, and dbt disables a test whose target
+    is not in the project. Such an edge pulls in an authored model or seed exactly as a
+    SQL ``ref()`` does; one that matches nothing authored is skipped, because its target
+    may be a toolkit-generated Silver model (the plan walk warns when it is not).
     """
     models_dir = hub_root.joinpath(*_TRANSFORMS_PARTS, "models")
     seeds_dir = hub_root.joinpath(*_TRANSFORMS_PARTS, "seeds")
@@ -388,9 +474,20 @@ def _dependency_sql_paths(
     # explicit in the data structure, independent of whether the underlying filesystem or
     # glob implementation happens to be case-sensitive.
     model_index: dict[str, tuple[Path, ...]] = {}
+    # Test refs per declared model name, unioned over every models properties document.
+    model_properties_refs: dict[str, set[str]] = {}
     if models_dir.is_dir():
         for model_path in sorted(models_dir.rglob("*.sql")):
             model_index[model_path.stem] = (*model_index.get(model_path.stem, ()), model_path)
+        for properties_path in sorted(models_dir.rglob("*")):
+            if properties_path.suffix.lower() not in SEED_PROPERTIES_SUFFIXES:
+                continue
+            try:
+                properties_text = properties_path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            for name, refs in properties_entry_refs(properties_text).items():
+                model_properties_refs.setdefault(name, set()).update(refs)
     seed_index: dict[str, tuple[Path, ...]] = {}
     if seeds_dir.is_dir():
         for seed_path in sorted(seeds_dir.rglob("*.csv")):
@@ -402,6 +499,66 @@ def _dependency_sql_paths(
     # it -- so the pair must not read as a collision.
     seed_docs: dict[str, Path] = {}
     pending = [selected_path]
+
+    def record_seed(seed_path: Path) -> None:
+        if not _record_closure_member(binding, resolved, seed_path):
+            return
+        # Seed CSVs are never scanned for refs, but their bytes ARE carried on the plan and
+        # emitted, so an unreadable/undecodable seed (e.g. a cp1252 Excel export) must fail
+        # here as a binding diagnostic rather than crash provenance collection later.
+        try:
+            seed_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise _failure(
+                binding,
+                "dbt-source.dependency-unresolved",
+                (
+                    f"could not read dbt seed dependency {seed_path}: {exc} "
+                    "(seed CSVs must be UTF-8)"
+                ),
+                "sqlPath",
+            ) from exc
+        docs_text = _record_seed_docs(binding, seed_docs, seed_path)
+        if docs_text is not None:
+            for ref_name in sorted(properties_entry_refs(docs_text).get(seed_path.stem, ())):
+                resolve(ref_name, from_properties=True)
+
+    def resolve(ref_name: str, *, from_properties: bool) -> None:
+        sql_matches = model_index.get(ref_name, ())
+        seed_matches = seed_index.get(ref_name, ())
+        if sql_matches and seed_matches:
+            raise _failure(
+                binding,
+                "dbt-source.dependency-ambiguous",
+                (
+                    f"dbt ref({ref_name!r}) resolves to both an authored model SQL file "
+                    "and an authored seed CSV file; dbt model and seed names share one "
+                    "namespace, so rename one of them"
+                ),
+                "sqlPath",
+            )
+        if len(sql_matches) == 1:
+            pending.append(sql_matches[0].resolve())
+            return
+        if len(seed_matches) == 1:
+            record_seed(seed_matches[0].resolve())
+            return
+        if from_properties and not sql_matches and not seed_matches:
+            # Nothing authored: possibly a generated Silver model, which the plan walk
+            # checks against the generated artifacts.
+            return
+        raise _failure(
+            binding,
+            "dbt-source.dependency-unresolved",
+            (
+                f"dbt ref({ref_name!r}) must resolve to exactly one authored SQL file "
+                "under integration/transforms/dbt/models or exactly one authored seed "
+                "CSV file under integration/transforms/dbt/seeds (names match "
+                "case-exactly)"
+            ),
+            "sqlPath",
+        )
+
     while pending:
         path = pending.pop()
         if not _record_closure_member(binding, resolved, path):
@@ -429,54 +586,9 @@ def _dependency_sql_paths(
                 "sqlPath",
             )
         for ref_name in sorted(extract_refs(text)):
-            sql_matches = model_index.get(ref_name, ())
-            seed_matches = seed_index.get(ref_name, ())
-            if sql_matches and seed_matches:
-                raise _failure(
-                    binding,
-                    "dbt-source.dependency-ambiguous",
-                    (
-                        f"dbt ref({ref_name!r}) resolves to both an authored model SQL file "
-                        "and an authored seed CSV file; dbt model and seed names share one "
-                        "namespace, so rename one of them"
-                    ),
-                    "sqlPath",
-                )
-            if len(sql_matches) == 1:
-                pending.append(sql_matches[0].resolve())
-                continue
-            if len(seed_matches) == 1:
-                seed_path = seed_matches[0].resolve()
-                if _record_closure_member(binding, resolved, seed_path):
-                    # Seed CSVs are never scanned for refs, but their bytes ARE carried
-                    # on the plan and emitted, so an unreadable/undecodable seed (e.g. a
-                    # cp1252 Excel export) must fail here as a binding diagnostic rather
-                    # than crash provenance collection later.
-                    try:
-                        seed_path.read_text(encoding="utf-8")
-                    except (OSError, UnicodeError) as exc:
-                        raise _failure(
-                            binding,
-                            "dbt-source.dependency-unresolved",
-                            (
-                                f"could not read dbt seed dependency {seed_path}: {exc} "
-                                "(seed CSVs must be UTF-8)"
-                            ),
-                            "sqlPath",
-                        ) from exc
-                    _record_seed_docs(binding, seed_docs, seed_path)
-                continue
-            raise _failure(
-                binding,
-                "dbt-source.dependency-unresolved",
-                (
-                    f"dbt ref({ref_name!r}) must resolve to exactly one authored SQL file "
-                    "under integration/transforms/dbt/models or exactly one authored seed "
-                    "CSV file under integration/transforms/dbt/seeds (names match "
-                    "case-exactly)"
-                ),
-                "sqlPath",
-            )
+            resolve(ref_name, from_properties=False)
+        for ref_name in sorted(model_properties_refs.get(path.stem, ())):
+            resolve(ref_name, from_properties=True)
     return tuple(
         sorted(
             (*resolved.values(), *seed_docs.values()),

@@ -895,6 +895,49 @@ def test_emit_publishes_closure_model_properties_and_singular_tests(tmp_path):
     assert (target / "tests" / "generic" / "is_positive.sql").is_file()
 
 
+def test_emit_publishes_seeds_that_only_properties_yaml_refs(tmp_path):
+    """#1270: a relationships test in published YAML pulls its seed into the project."""
+    hub = _tested_contracted_hub(tmp_path / "hub")
+    dbt = hub / "integration" / "transforms" / "dbt"
+    lists = dbt / "seeds" / "hub-lists"
+    lists.mkdir()
+    (lists / "odq_required_field.csv").write_text("field_code\nA\n", encoding="utf-8")
+    (lists / "odq_rule_required_field.csv").write_text("field_code\nA\n", encoding="utf-8")
+    seed_docs = (
+        "version: 2\nseeds:\n  - name: odq_rule_required_field\n    columns:\n"
+        "      - name: field_code\n        data_tests:\n"
+        "          - relationships: {to: \"ref('odq_required_field')\", field: field_code}\n"
+    )
+    (lists / "odq_rule_required_field.yml").write_text(seed_docs, encoding="utf-8")
+    model_docs = _INT_PROPERTIES + (
+        "          - relationships: {to: \"ref('odq_rule_required_field')\", field: field_code}\n"
+    )
+    model_docs = model_docs.replace("data_tests: [not_null, is_positive]\n", "data_tests:\n")
+    (dbt / "models" / "int_customer_clean.yml").write_text(model_docs, encoding="utf-8")
+    before = compile_domain(_tested_contracted_hub(tmp_path / "plain"), "party").provenance_hash
+
+    result = compile_domain(hub, "party", CompileMode.EMIT)
+
+    assert result.succeeded, [item.render() for item in result.diagnostics.items]
+    assert result.provenance_hash != before
+    target = tmp_path / "publish" / "medallion" / "dbt"
+    _emit_compile_artifacts(result, target, hub)
+    for name in ("odq_required_field.csv", "odq_rule_required_field.csv"):
+        assert (target / "seeds" / "hub-lists" / name).is_file()
+    assert (target / "seeds" / "hub-lists" / "odq_rule_required_field.yml").read_text(
+        encoding="utf-8"
+    ) == seed_docs
+    assert (target / "models" / "int_customer_clean.yml").is_file()
+    from kairos_ontology.core.dbt_validation import _dangling_refs
+
+    assert _dangling_refs(target) == {}
+    assert not [
+        item
+        for item in result.diagnostics.items
+        if item.code == "dbt-source.properties-ref-unresolved"
+    ]
+
+
 def test_a_test_reading_an_unpublished_model_warns_and_stays_behind(tmp_path):
     hub = _tested_contracted_hub(tmp_path / "hub")
     (hub / "integration" / "transforms" / "dbt" / "tests" / "assert_partial.sql").write_text(

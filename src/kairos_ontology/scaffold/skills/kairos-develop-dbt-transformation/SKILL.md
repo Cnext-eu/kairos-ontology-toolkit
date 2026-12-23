@@ -313,6 +313,9 @@ entry for an `int_merged__` model, and returning to kairos-design-mapping to wir
    file, which is published whole with the closure. A singular test under `tests/`
    is published only when every `ref()` it makes is published. Otherwise
    `compile --check` warns `dbt-source.test-not-published` (DD-261).
+   A `ref()` in a properties test (a `relationships` `to:`) publishes its model
+   or seed with the closure; one that names nothing authored or generated
+   warns `dbt-source.properties-ref-unresolved`, because dbt would disable it.
 
    **`fabric-warehouse` adapter caveat:** when `supported_adapters` includes `fabric-warehouse` and
    `config.contract.enforced: true`, `dbt-fabric`'s materialization macro rejects the

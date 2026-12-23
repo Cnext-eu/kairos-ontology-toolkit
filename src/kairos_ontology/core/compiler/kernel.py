@@ -105,6 +105,7 @@ from .dbt_source import (
     check_target_class_match,
     extract_refs,
     extract_sources,
+    properties_entry_refs,
     resolve_dbt_model_dependency_paths,
     resolve_dbt_model_source,
     strip_jinja_comments,
@@ -4030,6 +4031,9 @@ class _DbtDependencyClosure:
     #: Optional ``seeds/<name>.yml`` column-docs siblings of ``seed_paths`` (#586 stage b).
     seed_properties_paths: tuple[str, ...]
     source_pairs: tuple[tuple[str, str], ...]
+    #: ``(properties document, ref name)`` test refs that match nothing in the inputs
+    #: (#1270); warned about unless the name is a generated model.
+    properties_unresolved: tuple[tuple[str, str], ...] = ()
 
 
 _TRANSFORMS_PREFIX = "integration/transforms/dbt/"
@@ -4128,6 +4132,11 @@ def _dbt_dependency_closures(
     ``scope.inputs``, keeping the CompilePlan the single authority for emitted bytes
     (#580). Returns each binding's SQL paths, seed CSV leaves (#586), those seeds'
     optional column-docs siblings (#586 stage b), and extracted ``source()`` pairs (#584).
+
+    A test ``ref()`` in a recorded model's properties entry or a recorded seed's column
+    docs is an extra edge, as in the filesystem walk (#1270). One that matches nothing in
+    the inputs is recorded as ``properties_unresolved`` rather than failing: it may name a
+    generated Silver model, which only ``_planned_dbt_dependencies`` can tell.
     """
     if not any(binding.source.dbt_model is not None for binding in bindings):
         # Ordinary relation-backed domains skip the input indexing entirely.
@@ -4135,13 +4144,19 @@ def _dbt_dependency_closures(
     inputs = {item.name.replace("\\", "/"): item.content for item in scope.inputs}
     # Lookup is by exact stem (dbt matches ref() names exactly); the emitted-project
     # collision checks in _planned_dbt_dependencies remain casefolded.
+    models_prefix = "integration/transforms/dbt/models/"
     seeds_prefix = "integration/transforms/dbt/seeds/"
     sql_inputs: dict[str, list[str]] = {}
     seed_inputs: dict[str, list[str]] = {}
     seed_properties_inputs: dict[str, list[str]] = {}
-    for path in inputs:
-        if path.startswith("integration/transforms/dbt/models/") and path.endswith(".sql"):
+    # Declared model name -> [(properties document, its test refs)], documents sorted.
+    model_properties_refs: dict[str, list[tuple[str, frozenset[str]]]] = {}
+    for path in sorted(inputs):
+        if path.startswith(models_prefix) and path.endswith(".sql"):
             sql_inputs.setdefault(Path(path).stem, []).append(path)
+        elif path.startswith(models_prefix) and Path(path).suffix.lower() in _PROPERTIES_SUFFIXES:
+            for name, refs in properties_entry_refs(inputs[path]).items():
+                model_properties_refs.setdefault(name, []).append((path, refs))
         elif path.startswith(seeds_prefix) and path.endswith(".csv"):
             seed_inputs.setdefault(Path(path).stem, []).append(path)
         elif path.startswith(seeds_prefix) and Path(path).suffix in SEED_PROPERTIES_SUFFIXES:
@@ -4152,12 +4167,80 @@ def _dbt_dependency_closures(
         model = binding.source.dbt_model
         if model is None:
             continue
+        location = SourceLocation(path=binding.source_path, pointer="/source/dbtModel/sqlPath")
         sql_paths: list[str] = []
         seed_paths: list[str] = []
         seed_properties_paths: list[str] = []
+        unresolved: list[tuple[str, str]] = []
         pairs: set[tuple[str, str]] = set()
         pending = [model.sql_path.replace("\\", "/")]
         visited: set[str] = set()
+
+        def resolve(ref_name: str, properties_path: str | None) -> None:
+            sql_candidates = sql_inputs.get(ref_name, [])
+            seed_candidates = seed_inputs.get(ref_name, [])
+            if sql_candidates and seed_candidates:
+                diagnostics.append(
+                    CompileDiagnostic(
+                        code="dbt-source.dependency-ambiguous",
+                        message=(
+                            f"dbt ref({ref_name!r}) resolves to both an authored model "
+                            "SQL file and an authored seed CSV file in the immutable "
+                            "CompilePlan input closure"
+                        ),
+                        location=location,
+                    )
+                )
+                return
+            if len(sql_candidates) == 1:
+                pending.append(sql_candidates[0])
+                return
+            if len(seed_candidates) == 1:
+                record_seed(ref_name, seed_candidates[0])
+                return
+            if properties_path is not None and not sql_candidates and not seed_candidates:
+                if (properties_path, ref_name) not in unresolved:
+                    unresolved.append((properties_path, ref_name))
+                return
+            diagnostics.append(
+                CompileDiagnostic(
+                    code="dbt-source.dependency-unresolved",
+                    message=(
+                        f"dbt ref({ref_name!r}) is absent or ambiguous in the "
+                        "immutable CompilePlan input closure (searched authored "
+                        "models and seeds)"
+                    ),
+                    location=location,
+                )
+            )
+
+        def record_seed(seed_name: str, seed_path: str) -> None:
+            if seed_path in seed_paths:
+                return
+            seed_paths.append(seed_path)
+            # Column docs ride along with their seed. Exactly one candidate is required for
+            # the same reason the filesystem walk requires it: two spellings would make dbt
+            # load duplicate seeds: entries.
+            docs_candidates = seed_properties_inputs.get(seed_name, [])
+            if len(docs_candidates) == 1:
+                docs_path = docs_candidates[0]
+                seed_properties_paths.append(docs_path)
+                docs_refs = properties_entry_refs(inputs[docs_path]).get(seed_name, ())
+                for ref_name in sorted(docs_refs):
+                    resolve(ref_name, docs_path)
+            elif docs_candidates:
+                diagnostics.append(
+                    CompileDiagnostic(
+                        code="dbt-source.dependency-ambiguous",
+                        message=(
+                            f"dbt seed {seed_name!r} has more than one "
+                            "column-docs document in the immutable CompilePlan "
+                            "input closure; author exactly one"
+                        ),
+                        location=location,
+                    )
+                )
+
         while pending:
             sql_path = pending.pop()
             if sql_path in visited:
@@ -4181,73 +4264,14 @@ def _dbt_dependency_closures(
                             f"arguments could not be resolved statically: "
                             f"{SUPPORTED_SOURCE_FORMS}"
                         ),
-                        location=SourceLocation(
-                            path=binding.source_path,
-                            pointer="/source/dbtModel/sqlPath",
-                        ),
+                        location=location,
                     )
                 )
             for ref_name in sorted(extract_refs(sql_content)):
-                sql_candidates = sql_inputs.get(ref_name, [])
-                seed_candidates = seed_inputs.get(ref_name, [])
-                if sql_candidates and seed_candidates:
-                    diagnostics.append(
-                        CompileDiagnostic(
-                            code="dbt-source.dependency-ambiguous",
-                            message=(
-                                f"dbt ref({ref_name!r}) resolves to both an authored model "
-                                "SQL file and an authored seed CSV file in the immutable "
-                                "CompilePlan input closure"
-                            ),
-                            location=SourceLocation(
-                                path=binding.source_path,
-                                pointer="/source/dbtModel/sqlPath",
-                            ),
-                        )
-                    )
-                    continue
-                if len(sql_candidates) == 1:
-                    pending.append(sql_candidates[0])
-                    continue
-                if len(seed_candidates) == 1:
-                    if seed_candidates[0] not in seed_paths:
-                        seed_paths.append(seed_candidates[0])
-                        # Column docs ride along with their seed. Exactly one candidate is
-                        # required for the same reason the filesystem walk requires it:
-                        # two spellings would make dbt load duplicate seeds: entries.
-                        docs_candidates = seed_properties_inputs.get(ref_name, [])
-                        if len(docs_candidates) == 1:
-                            seed_properties_paths.append(docs_candidates[0])
-                        elif docs_candidates:
-                            diagnostics.append(
-                                CompileDiagnostic(
-                                    code="dbt-source.dependency-ambiguous",
-                                    message=(
-                                        f"dbt seed {ref_name!r} has more than one "
-                                        "column-docs document in the immutable CompilePlan "
-                                        "input closure; author exactly one"
-                                    ),
-                                    location=SourceLocation(
-                                        path=binding.source_path,
-                                        pointer="/source/dbtModel/sqlPath",
-                                    ),
-                                )
-                            )
-                    continue
-                diagnostics.append(
-                    CompileDiagnostic(
-                        code="dbt-source.dependency-unresolved",
-                        message=(
-                            f"dbt ref({ref_name!r}) is absent or ambiguous in the "
-                            "immutable CompilePlan input closure (searched authored "
-                            "models and seeds)"
-                        ),
-                        location=SourceLocation(
-                            path=binding.source_path,
-                            pointer="/source/dbtModel/sqlPath",
-                        ),
-                    )
-                )
+                resolve(ref_name, None)
+            for properties_path, refs in model_properties_refs.get(Path(sql_path).stem, ()):
+                for ref_name in sorted(refs):
+                    resolve(ref_name, properties_path)
         closures.append(
             _DbtDependencyClosure(
                 binding=binding,
@@ -4255,6 +4279,7 @@ def _dbt_dependency_closures(
                 seed_paths=tuple(sorted(seed_paths)),
                 seed_properties_paths=tuple(sorted(seed_properties_paths)),
                 source_pairs=tuple(sorted(pairs)),
+                properties_unresolved=tuple(sorted(unresolved)),
             )
         )
     return tuple(closures), tuple(diagnostics)
@@ -4492,6 +4517,7 @@ def _planned_dbt_dependencies(
 
     _select_authored_tests(closures, inputs, selected, generated_models, select_dependency)
     diagnostics.extend(_unpublished_test_diagnostics(closures, inputs, selected, generated_models))
+    diagnostics.extend(_unresolved_properties_ref_diagnostics(closures, generated_models))
 
     dependencies = tuple(
         PlannedDbtDependency(
@@ -4505,6 +4531,37 @@ def _planned_dbt_dependencies(
         for item in sorted(selected.values(), key=lambda item: str(item["path"]))
     )
     return dependencies, tuple(diagnostics)
+
+
+def _unresolved_properties_ref_diagnostics(
+    closures: tuple[_DbtDependencyClosure, ...], generated_models: dict[str, str]
+) -> list[CompileDiagnostic]:
+    """Warn about a published test ``ref()`` that names nothing the project contains (#1270).
+
+    Non-blocking, like ``dbt-source.test-not-published``: dbt still builds the project, but
+    it disables the test at parse time, so the check it promises never runs.
+    """
+    diagnostics: list[CompileDiagnostic] = []
+    seen: set[tuple[str, str]] = set()
+    for closure in closures:
+        for properties_path, ref_name in closure.properties_unresolved:
+            if ref_name.casefold() in generated_models or (properties_path, ref_name) in seen:
+                continue
+            seen.add((properties_path, ref_name))
+            diagnostics.append(
+                CompileDiagnostic(
+                    code="dbt-source.properties-ref-unresolved",
+                    message=(
+                        f"dbt properties document {properties_path!r} has a test that "
+                        f"refs {ref_name!r}, which is neither an authored model or seed "
+                        "nor a generated model; dbt will disable that test, so it never "
+                        "runs. Author the target, or fix the ref() name"
+                    ),
+                    location=SourceLocation(path=properties_path),
+                    severity=DiagnosticSeverity.WARNING,
+                )
+            )
+    return diagnostics
 
 
 def _closure_bindings_by_name(
