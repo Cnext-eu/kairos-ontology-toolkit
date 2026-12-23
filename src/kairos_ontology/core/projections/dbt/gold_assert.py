@@ -191,6 +191,11 @@ def _property(lines: list[str], name: str) -> str | None:
     return None
 
 
+def _has_expression(lines: list[str], name: str) -> bool:
+    """True when an object carries the expression property *name* (``name = ...``)."""
+    return any(line.split("=", 1)[0].strip() == name for line in lines if "=" in line)
+
+
 def _fail_bpa(code: str, message: str, path: str) -> None:
     raise GoldContractError(code, message, rule_id=_BPA_RULE, resource_uri=path)
 
@@ -247,9 +252,28 @@ def _assert_best_practice(artifacts: dict[str, str]) -> None:
                         f"{path}: measure {name} has no expression",
                         path,
                     )
+                static_format = _property(lines, "formatString")
+                dynamic_format = _has_expression(lines, "formatStringDefinition")
+                # Fabric refuses to import a measure that carries both (#1272), and the
+                # TOM SDK deserializes it without complaint, so this is the only check
+                # that catches it before a deploy.
+                if static_format is not None and dynamic_format:
+                    _fail_bpa(
+                        "gold.measure-format-conflict",
+                        (
+                            f"{path}: measure {name} has both formatString and "
+                            "formatStringDefinition, which Fabric refuses to import"
+                        ),
+                        path,
+                    )
                 # PROVIDE_FORMAT_STRING_FOR_MEASURES skips a hidden measure, and so does
                 # this: a selector's text-valued `<name> Value` is read, not shown (#1113).
-                if not _property(lines, "formatString") and _property(lines, "isHidden") is None:
+                # A dynamic format string (formatStringDefinition) is a format string.
+                if (
+                    not static_format
+                    and not dynamic_format
+                    and _property(lines, "isHidden") is None
+                ):
                     _fail_bpa(
                         "gold.measure-format-missing",
                         f"{path}: measure {name} has no formatString",

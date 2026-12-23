@@ -1173,7 +1173,14 @@ def _measure_lines(measure: GoldMeasureSpec, table_name: str, ignores: BpaIgnore
             if measure.data_type in _MEASURE_TMDL_TYPES
             else []
         ),
-        f"\t\tformatString: {measure.format_string}",
+        # #1272: Fabric refuses a measure with both formatString and
+        # formatStringDefinition. The authored measureFormatString stays required (DD-113)
+        # as the documented fallback, but a dynamic format string replaces it here.
+        *(
+            []
+            if measure.format_string_expression
+            else [f"\t\tformatString: {measure.format_string}"]
+        ),
         f"\t\tdisplayFolder: {measure.folder}",
         f"\t\tlineageTag: {_guid(f'{table_name}.{measure.measure_id}')}",
         f'\t\tannotation Kairos_Lifecycle = "{measure.lifecycle.value}"',

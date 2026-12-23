@@ -863,7 +863,7 @@ kairos-ext:measureParameterDependency a owl:AnnotationProperty ;
 
 kairos-ext:measureFormatStringExpression a owl:AnnotationProperty ;
     rdfs:label "measure format string expression"@en ;
-    rdfs:comment "Optional DAX expression returning the measure's format string at query time -- a dynamic format string, emitted as TMDL formatStringDefinition (issue #1113). Use it when a selector switches between measures of different units. measureFormatString stays required: it is the static fallback."@en ;
+    rdfs:comment "Optional DAX expression returning the measure's format string at query time -- a dynamic format string, emitted as TMDL formatStringDefinition (issue #1113). Use it when a selector switches between measures of different units. measureFormatString stays required as the documented fallback, but is not emitted beside it: Fabric refuses a measure that carries both formatString and formatStringDefinition (issue #1272)."@en ;
     rdfs:domain kairos-ext:Measure ;
     rdfs:range xsd:string .
 

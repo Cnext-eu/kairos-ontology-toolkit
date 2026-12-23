@@ -245,6 +245,29 @@ class TestRenderAssertions:
             assert_gold_semantics(artifacts)
         assert excinfo.value.code == "gold.measure-format-missing"
 
+    def test_a_measure_with_only_a_dynamic_format_passes(self):
+        # #1272: a formatStringDefinition is the measure's format string.
+        assert_gold_semantics(
+            _artifacts(
+                fact=(
+                    "\tmeasure 'Total' = 1\n\t\tlineageTag: x\n"
+                    '\t\tformatStringDefinition = IF(1 = 1, "0.0%", "#,0")\n'
+                )
+            )
+        )
+
+    def test_a_measure_with_both_format_properties_fails(self):
+        # #1272: Fabric refuses to import such a measure; the TOM SDK accepts it.
+        artifacts = _artifacts(
+            fact=(
+                "\tmeasure 'Total' = 1\n\t\tformatString: #,0\n\t\tlineageTag: x\n"
+                '\t\tformatStringDefinition = "#,0.0"\n'
+            )
+        )
+        with pytest.raises(GoldContractError) as excinfo:
+            assert_gold_semantics(artifacts)
+        assert excinfo.value.code == "gold.measure-format-conflict"
+
     def test_an_unmarked_date_table_fails(self):
         body = "\tdataCategory: Time\n\n" + _column_tmdl("date_key", "int64", "\t\tisKey", "\t\tsummarizeBy: none")
         with pytest.raises(GoldContractError) as excinfo:

@@ -202,7 +202,8 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
   `[Volume unit Value]`. A measure that reads nothing else (a dynamic title) lives on the
   parameter's table.
 - A selector measure switching units gets `kairos-ext:measureFormatStringExpression`
-  (`semantic-model.selector-measure-format`).
+  (`semantic-model.selector-measure-format`). Keep its `measureFormatString` too: it is
+  required, but only the dynamic one is emitted, because Fabric refuses a measure with both.
 - A calculation group takes a positive `calculationGroupPrecedence`, unique in the model;
   Time Intelligence takes the next one above all of them, so it is applied first (DD-268). A
   date-basis group applies its role with `TREATAS(VALUES('dim_date'[full_date]), fact[role_date])`,
