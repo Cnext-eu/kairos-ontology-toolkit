@@ -429,7 +429,9 @@ class GoldGrantTableSpec:
     One row per grant, one column per dimension. ``target_tables`` are the Gold tables
     it filters, usually one: a table's row filter shows a row when any of the user's
     grants matches it on every dimension that applies there. Every dimension names its
-    columns on each table, or declares that it does not apply to it (#1197).
+    columns on each table, or declares that it does not apply to it (#1197). On a table
+    every dimension skips, a list's only one included, the filter shows every row to a
+    user who holds a usable grant, and no row to anyone else (#1273).
     """
 
     model_name: str
@@ -439,6 +441,10 @@ class GoldGrantTableSpec:
     grant_id_column: str
     target_tables: tuple[str, ...]
     dimensions: tuple[GoldGrantDimensionSpec, ...]
+
+    def matched_on(self, table_name: str) -> bool:
+        """False on a table every dimension declares ``grantNotApplicable`` (#1273)."""
+        return any(item.applies_on(table_name) for item in self.dimensions)
 
 
 @dataclass(frozen=True, slots=True)

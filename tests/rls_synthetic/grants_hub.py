@@ -88,6 +88,31 @@ PARTIAL_POLICY_TTL = POLICY_TTL.replace(
 )
 assert PARTIAL_POLICY_TTL != POLICY_TTL
 
+#: A list on the country alone, filtering clients (#1273). Exchange rates are not related
+#: to clients and carry no country, so instead of a public table the list is declared not
+#: applicable there: a user sees every rate when holding a usable country, none otherwise.
+LIST_POLICY_TTL = POLICY_TTL.replace(
+    '    kairos-ext:securityPublicTable "fact_exchange_rate: published market rates, no client data" ;\n',
+    "",
+).replace(
+    """        [ kairos-ext:grantColumn "country_reference" ;
+          kairos-ext:targetColumn "Client.country" ] ,
+        [ kairos-ext:grantColumn "city_reference" ;
+          kairos-ext:targetColumn "Client.city" ] ,
+        [ kairos-ext:grantColumn "type_reference" ;
+          kairos-ext:targetColumn "Client.client_type" ] .""",
+    """        [ kairos-ext:grantColumn "country_reference" ;
+          kairos-ext:targetColumn "Client.country" ;
+          kairos-ext:grantNotApplicable "ExchangeRate: a rate has no country" ] .""",
+)
+assert "securityPublicTable" not in LIST_POLICY_TTL and "ExchangeRate:" in LIST_POLICY_TTL
+
+LIST_POLICY = GrantPolicy(
+    identity="upnOrObjectId",
+    user_column="user_reference",
+    dimensions=(Dimension("country_reference", ("country",)),),
+)
+
 #: The country table as the oracle reads it under the partial policy.
 COUNTRY_POLICY = GrantPolicy(
     identity="upnOrObjectId",
@@ -177,11 +202,11 @@ def swapped(name: str | None, upn: str, object_id: str) -> tuple[Persona, ...]:
     )
 
 
-def make_hub(directory: Path, *, partial: bool = False) -> Path:
+def make_hub(directory: Path, *, partial: bool = False, policy_ttl: str = "") -> Path:
     """A copy of ``rls-hub`` at *directory* whose ``sales`` policy is the grant policy,
-    or with *partial* the one that also filters the country table (#1197)."""
+    with *partial* the one that also filters the country table (#1197), or *policy_ttl*."""
     shutil.copytree(rls_hub.HUB, directory)
-    policy = PARTIAL_POLICY_TTL if partial else POLICY_TTL
+    policy = policy_ttl or (PARTIAL_POLICY_TTL if partial else POLICY_TTL)
     (directory / "model" / "security" / "sales.ttl").write_text(policy, encoding="utf-8")
     return directory
 

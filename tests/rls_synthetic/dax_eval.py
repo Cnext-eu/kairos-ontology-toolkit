@@ -41,6 +41,8 @@ _REACHED = re.compile(
 _IDENTITY = re.compile(_COLUMN.format("u") + r" = (?P<fn>USERPRINCIPALNAME \(\)|USEROBJECTID \(\))")
 _TERM_WILDCARD = re.compile(r'^"(?P<w>(?:[^"]|"")*)" IN (?P<var>__allowed_\d+)$')
 _TERM_NUMBER_WILDCARD = re.compile(r"^(?P<w>-?\d+) IN (?P<var>__allowed_\d+)$")
+#: A list on a table it does not apply to (#1273): the user holds a usable value.
+_TERM_ANY_VALUE = re.compile(r"^NOT ISEMPTY \( (?P<var>__allowed_\d+) \)$")
 _TERM_COLUMN = re.compile(r"^" + _COLUMN.format("x") + r" IN (?P<var>__(?:allowed|reached)_\d+)$")
 
 # DD-265: the user's grants, and one row of the target table tested against each of them.
@@ -273,6 +275,9 @@ def _compile(text: str, table: str, variables: dict[str, set[str]]):
         grant_table, grants = variables[match.group("var")]
         test = _compile_grant(match.group("body"), table, grant_table)
         return lambda row: any(test(grant, row) for grant in grants)
+    if (match := _TERM_ANY_VALUE.fullmatch(text)) is not None:
+        held = bool(variables[match.group("var")])
+        return lambda row: held
     if (match := _TERM_NUMBER_WILDCARD.fullmatch(text)) is not None:
         hit = int(match.group("w")) in variables[match.group("var")]
         return lambda row: hit

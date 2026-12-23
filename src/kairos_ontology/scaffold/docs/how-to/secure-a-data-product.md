@@ -425,10 +425,9 @@ skipped columns**: the same grants, reduced to company, branch and department.
   restricted user sees no quotes, is not what this term does.
 - **Explicit only.** A dimension with no column on the table and no declaration still fails
   `security.grant-dimension-table-mismatch`, so a missing mapping never opens a table.
-- **Only on a table the grant table filters**: one its other dimensions have a target on. A
-  table reached through a relationship has no filter of its own to skip a dimension in.
-- **At least one dimension must still apply** (`security.grant-nothing-applies`), so a list
-  (one dimension) cannot use it. The reason is required.
+- **Only on a table the grant table filters**: one its other dimensions have a target on,
+  or one every dimension declares it on (next section). A table reached through a
+  relationship has no filter of its own to skip a dimension in. The reason is required.
 
 It is neither the wildcard nor a public table:
 
@@ -446,6 +445,44 @@ If the business means "everyone sees every quote", declare `securityPublicTable`
 skipped dimension on each column. The product report lists, under each grant table,
 `partial_tables`: every table some dimensions do not apply to, with those dimensions and
 their reasons. A coverage path that starts on such a table is marked `partial`.
+
+### Lists, and a fact none of their values is on
+
+An access portal often writes one **list** per dimension: a grant table with one dimension
+each, for the company, the branch, the client, the sales rep. The lists are ANDed, and each
+filters the job, so every fact related to jobs follows. A fact that is **not** related to the
+job, such as a quote, must then be filtered by every list on its own columns, or each list
+fails `security.uncovered-table` there. When a list's value is not on the quote at all (the
+department, the origin country, the sales rep), declare on its dimension that it does not
+apply there (#1273):
+
+```turtle
+tms:SalesRepGrants a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "SalesRepGrants" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantDimension
+      [ kairos-ext:grantColumn "sales_rep_reference" ;
+        kairos-ext:targetColumn "Job.sales_rep_reference" ;
+        kairos-ext:grantNotApplicable
+            "Quote: the source system records no sales rep on a quote" ] .
+```
+
+On the quote that list compares nothing. It only checks that the user **holds a usable
+value** in it:
+
+- **A user with no row in the list sees no quote**, as they see no job. A user whose values
+  are all blank holds none either.
+- **Any value opens every quote**, within the other lists. A user limited to their own sales
+  rep sees every quote the company and branch lists allow. That is the same widening as a
+  skipped dimension above, so confirm it with the business for each list.
+- **The other lists still filter the quote** on the columns it has.
+- **Only where the list does not reach anyway.** When a relationship from the job already
+  carries the list to the table (a consignment of the job), the declaration would change
+  nothing, and it is refused (`security.invalid-grant-not-applicable`).
+
+A grant table with several dimensions may do the same when every one of its dimensions
+declares the table: there a grant is usable when none of its values is blank.
 
 ### Grants with a report or scope name
 
@@ -699,8 +736,7 @@ The common ones:
 | `security.duplicate-grant-table` | declare a warehouse table once; link the one `GrantTable` where it is needed |
 | `security.grant-wildcard-missing` | give the integer dimension an integer `grantWildcard` such as `"-1"` |
 | `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table, or of each table the grant table filters; bring a value held elsewhere onto it, or, when the table has no such value, declare `grantNotApplicable` on that dimension (see "A dimension a table does not have") |
-| `security.invalid-grant-not-applicable` | write `"<table>: <reason>"`, name each table once, name a table the grant table's other dimensions target, and do not also target it from that dimension |
-| `security.grant-nothing-applies` | keep at least one dimension the table carries; if no access rule is about its rows, declare it `securityPublicTable` instead |
+| `security.invalid-grant-not-applicable` | write `"<table>: <reason>"`, name each table once, name a table the grant table's other dimensions target (or declare it on every dimension), do not also target it from that dimension, and drop a declaration on a table a relationship already carries the grant table to |
 | `security.grant-lookup-with-other-dimensions` | a lookup is only for a grant table with one dimension; bring the value onto the target table in Gold, or give it a one-dimension grant table of its own (see "The one-row rule") |
 | `security.uncovered-table` | fix the relationship the message names, or give the grant table's dimensions a `grantTarget` on that fact; if no access rule is about its rows, declare it `securityPublicTable` with a reason |
 | `security.coverage-unchecked` | the product does not shape, or the shape pass failed, so coverage could not be proven; fix the error the message carries (run `emit-gold <product>` to see it in full), or report a toolkit bug if it is an internal error |

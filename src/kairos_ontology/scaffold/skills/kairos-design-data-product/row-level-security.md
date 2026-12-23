@@ -42,8 +42,9 @@ A grant with several conditions is matched on **one row of one Gold table**. So:
 - every dimension of a grant table is a column of the same Gold table
   (`security.grant-dimension-table-mismatch`). On a second table the grant table filters, a
   dimension that table has no value for may declare `grantNotApplicable "<table>: <reason>"`
-  (#1197): there a grant is matched on the other dimensions, a blank value still grants
-  nothing, and at least one dimension must still apply (`security.grant-nothing-applies`).
+  (#1197): there a grant is matched on the other dimensions, and a blank value still grants
+  nothing. A list (one dimension) may declare it on a fact its target does not reach and
+  that has none of its values (#1273): there the user only needs a usable value in the list.
   It is not the wildcard (a value of one grant, on every table) and not
   `securityPublicTable` (the table stays filtered by every other dimension and grant table).
   It opens the table for the restriction it skips, so it needs the business's confirmation;
