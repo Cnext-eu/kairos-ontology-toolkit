@@ -196,6 +196,7 @@ the grant table filters.
   twice and a dimension that both targets and skips a table).
 - **At least one dimension applies** on every table (`security.grant-nothing-applies`); a list
   can therefore not use it. Such a filter would only check that the user holds a grant.
+  *Withdrawn by the amendment for #1273 below.*
 - Coverage is unchanged: a partly matched table is a target, so it seeds the proof. The
   report lists the skipped dimensions per table (`partial_tables`) and marks a coverage path
   that starts on one `partial`. A policy without the term generates exactly what it did.
@@ -217,3 +218,37 @@ every skipped dimension count, so a restricted user sees no quotes. It is as che
 generate (the test becomes `value == wildcard`), but it is not what the business asked for:
 quotes filtered on what quotes have. Treating a missing column as skipped without a
 declaration: a typo or a missing mapping would silently open a table.
+
+### Amendment (#1273): a grant table none of whose dimensions applies to a table
+
+**Context.** An access portal writes one list per dimension. The lists are ANDed and each
+targets the job. A quote is not related to the job, so each list must also filter the quote
+on the quote's own columns, and some lists (department, origin country, sales rep) have none
+there. `grantNotApplicable` was refused on a list (`security.grant-nothing-applies`), and
+without it the quote failed `security.uncovered-table`: lists could not say what a grant
+table with several dimensions already could.
+
+**Decision.** A table every dimension of a grant table declares `grantNotApplicable` on is
+filtered by that grant table, though no dimension targets it.
+
+- There the filter checks only that the user **holds a usable grant**: for a list, a value
+  that is not blank (`NOT ISEMPTY` of the user's values); for several dimensions, a grant
+  none of whose values is blank, which is what the #1197 rule leaves when it skips every
+  dimension. A user with no grant, or only blank ones, sees no row.
+- The other grant tables still filter the table, ANDed as before. The reason stays required.
+- The table seeds coverage like any target, so a quote secured this way is covered.
+- **Refused where it changes nothing.** When a relationship from a table the grant table is
+  matched on already carries its filter to the declared table, the declaration only reads as
+  if the table were not restricted (`security.invalid-grant-not-applicable`, checked with
+  coverage on the whole product). Skipping some dimensions on a table no dimension targets
+  stays refused for the reason of #1197: the others have no filter there.
+- `security.grant-nothing-applies` is withdrawn. Only policies it refused generate anything
+  new; every policy that compiled before generates exactly what it did.
+
+**Consequences.** Like a skipped dimension, this is **open for the restriction it skips**: a
+user limited to one sales rep sees every quote the other lists allow. The how-to says so and
+asks for the business's confirmation per list. It is still not `securityPublicTable`: a user
+with no row in the list sees nothing.
+
+**Rejected:** a per-table term on the grant table (`grantNotApplicableTable`). It would say
+the same as declaring every dimension, through a second term and a second set of rules.

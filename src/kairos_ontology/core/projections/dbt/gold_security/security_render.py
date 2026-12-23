@@ -78,14 +78,15 @@ def _usable(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec) -> str
 def _list_lines(
     security: GoldSecuritySpec,
     grant: GoldGrantTableSpec,
-    target: GoldGrantTargetSpec,
+    target: GoldGrantTargetSpec | None,
     number: int,
 ) -> tuple[list[str], str]:
     """Return the ``VAR`` lines for a one-dimension grant table and its boolean test.
 
     The user's values are read once, without the blank ones; the wildcard among them
     grants every row; otherwise the target's columns are tested with ``IN``, directly or
-    through the values a lookup returns for them.
+    through the values a lookup returns for them. Without a *target*, on a table the
+    list does not apply to (#1273), the test is only that the user holds a usable value.
     """
     (dimension,) = grant.dimensions
     allowed = f"__allowed_{number}"
@@ -97,6 +98,8 @@ def _list_lines(
         f"        {_usable(grant, dimension)}",
         "    )",
     ]
+    if target is None:
+        return variables, f"NOT ISEMPTY ( {allowed} )"
     tests = [f"{_wildcard_literal(dimension)} IN {allowed}"] if dimension.wildcard else []
     if target.lookup is None:
         tests.extend(
@@ -172,7 +175,8 @@ def _grant_lines(
     """Return the ``VAR`` lines for a grant table with several dimensions and its test.
 
     The user's grants are read once; the test is true for a row of the target table
-    when at least one grant matches it on every dimension.
+    when at least one grant matches it on every dimension. On a table no dimension
+    applies to (#1273) only the blank guards are left: any usable grant shows the row.
     """
     grants = f"__grants_{number}"
     variables = [
@@ -210,7 +214,9 @@ def table_filters(security: GoldSecuritySpec) -> dict[str, str]:
         variables: list[str] = []
         tests: list[str] = []
         for number, grant in enumerate(lists.get(name, []), start=1):
-            lines, test = _list_lines(security, grant, grant.dimensions[0].on(name), number)
+            (dimension,) = grant.dimensions
+            target = dimension.on(name) if dimension.applies_on(name) else None
+            lines, test = _list_lines(security, grant, target, number)
             variables.extend(lines)
             tests.append(test)
         for number, grant in enumerate(grants.get(name, []), start=1):

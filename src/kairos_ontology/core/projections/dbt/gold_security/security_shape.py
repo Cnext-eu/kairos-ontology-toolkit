@@ -246,47 +246,40 @@ def _check_not_applicable(
     """The tables the grant table filters, or ``None`` after recording why it cannot.
 
     A table is filtered when a dimension targets it. On each of them every other
-    dimension either targets it too or declares that it does not apply there; a
-    declaration naming a table no dimension targets is refused: a table reached only
-    through a relationship has no filter of its own to skip a dimension in.
+    dimension either targets it too or declares that it does not apply there. A table
+    no dimension targets is filtered only when every dimension declares that it does
+    not apply there (#1273): the filter then checks only that the user holds a usable
+    grant, which is how a list is kept off a fact that has none of its values. A
+    declaration on such a table by some dimensions only is refused: the others have
+    no filter there to be matched in. Whether a relationship already carries the grant
+    table there is a question of the whole product, checked with coverage.
     """
     before = len(findings)
     tables = sorted({target.table_name for item in dimensions for target in item.targets})
     declared = sorted(
         {name for item in dimensions for name, _reason in item.not_applicable} - set(tables)
     )
+    skipped_everywhere: list[str] = []
     for name in declared:
         if all(not item.applies_on(name) for item in dimensions):
-            findings.append(
-                GoldContractError(
-                    "security.grant-nothing-applies",
-                    (
-                        f"no dimension of grant table {label} applies on {name!r}: every "
-                        "one declares grantNotApplicable there, so the filter would only "
-                        "check that the user holds a grant at all. Keep at least one "
-                        "dimension the table carries, or, when no user's access depends "
-                        'on its rows, securityPublicTable "<table>: <reason>"'
-                    ),
-                    rule_id=_DYNAMIC_RULE,
-                    resource_uri=resource_uri,
-                )
+            skipped_everywhere.append(name)
+            continue
+        findings.append(
+            GoldContractError(
+                "security.invalid-grant-not-applicable",
+                (
+                    f"grantNotApplicable names {name!r}, which grant table {label} does "
+                    "not filter: no dimension has a target on it, and not every dimension "
+                    "declares that it does not apply there. Declare it on every dimension "
+                    "when none of their values is on that table, or target it"
+                ),
+                rule_id=_DYNAMIC_RULE,
+                resource_uri=resource_uri,
             )
-        else:
-            findings.append(
-                GoldContractError(
-                    "security.invalid-grant-not-applicable",
-                    (
-                        f"grantNotApplicable names {name!r}, which grant table {label} does "
-                        "not filter: no dimension has a target on it. A dimension is "
-                        "skipped only on a table its other dimensions are matched on; a "
-                        "table reached only through a relationship has no filter of its own"
-                    ),
-                    rule_id=_DYNAMIC_RULE,
-                    resource_uri=resource_uri,
-                )
-            )
+        )
     if len(findings) > before:
         return None
+    tables = sorted({*tables, *skipped_everywhere})
     covered = {
         item.column: (
             tuple(target.table_name for target in item.targets),

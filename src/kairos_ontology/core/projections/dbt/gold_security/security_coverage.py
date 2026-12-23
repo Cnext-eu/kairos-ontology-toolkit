@@ -234,6 +234,7 @@ def check_security_coverage(
                     by_name[name.casefold()].resource_uri,
                 )
             )
+    findings.extend(_check_skipped_but_reached(security, by_name, edges, names))
     findings.extend(_check_protected_conflicts(security, by_name, relationships, protected))
     findings.extend(
         _check_userelationship(
@@ -243,6 +244,47 @@ def check_security_coverage(
     if findings:
         raise GoldContractError.collected(findings)
     return ()
+
+
+def _check_skipped_but_reached(
+    security: GoldSecuritySpec,
+    by_name: dict[str, GoldTableSpec],
+    edges: dict[str, set[str]],
+    names: dict[str, str],
+) -> list[GoldContractError]:
+    """Refuse a table every dimension skips that the grant table reaches anyway (#1273).
+
+    Skipping every dimension on a table keeps the grant table's filter there down to
+    "holds a usable grant". When a relationship from a table it is matched on already
+    carries the filter there, the declaration changes nothing while reading as if the
+    grant table did not restrict that table.
+    """
+    findings: list[GoldContractError] = []
+    for grant in security.grant_tables:
+        skipped = [name for name in grant.target_tables if not grant.matched_on(name)]
+        if not skipped:
+            continue
+        matched = {name.casefold() for name in grant.target_tables if grant.matched_on(name)}
+        parents = _parents(matched, edges)
+        for name in skipped:
+            key = name.casefold()
+            if key not in parents:
+                continue
+            path = " -> ".join(names.get(item, item) for item in _path(parents, key))
+            table = by_name.get(key)
+            findings.append(
+                _error(
+                    "security.invalid-grant-not-applicable",
+                    (
+                        f"every dimension of grant table {grant.schema}.{grant.table_name} "
+                        f"declares grantNotApplicable on {name!r}, but its filter reaches "
+                        f"that table anyway ({path}), so the declaration changes nothing. "
+                        "Remove it; the table stays filtered through the relationship"
+                    ),
+                    table.resource_uri if table is not None else "",
+                )
+            )
+    return findings
 
 
 def _check_protected_conflicts(

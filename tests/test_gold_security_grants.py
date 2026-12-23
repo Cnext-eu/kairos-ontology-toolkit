@@ -1145,27 +1145,6 @@ def _party(*declared: str) -> str:
             "security.invalid-grant-not-applicable",
             "does not filter",
         ),
-        # every dimension skips the table
-        (
-            _COMPANY_AND_BRANCH_ON_JOBS.replace(
-                '"dim_job.company_code" ]',
-                '"dim_job.company_code" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
-            ).replace(
-                '"dim_job.branch_id" ]',
-                '"dim_job.branch_id" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
-            )
-            + _party("fact_claim: x"),
-            "security.grant-nothing-applies",
-            "no dimension of grant table",
-        ),
-        # a list: with its one dimension skipped nothing applies
-        (
-            '[ kairos-ext:grantColumn "company_reference" ; '
-            'kairos-ext:targetColumn "dim_job.company_code" ; '
-            'kairos-ext:grantNotApplicable "fact_claim: claims have no company" ]',
-            "security.grant-nothing-applies",
-            "applies on 'fact_claim'",
-        ),
         (
             _COMPANY_AND_BRANCH_ON_JOBS + _party("fact_claim"),
             "security.invalid-grant-not-applicable",
@@ -1190,6 +1169,171 @@ def test_a_not_applicable_declaration_is_refused_when_it_cannot_hold(dimensions,
     codes = [item.code for item in getattr(error, "findings", ())] or [error.code]
     assert codes == [code]
     assert says in str(error)
+
+
+# --- a grant table none of whose dimensions applies to a table (#1273) -----------------
+
+_NO_COMPANY = "claims have no company"
+
+#: A list on the company, filtering jobs; a claim is not related to a job and has no
+#: company of its own, so the list does not apply to claims.
+_LIST_SKIPPING_CLAIMS = (
+    '[ kairos-ext:grantColumn "company_reference" ; '
+    'kairos-ext:targetColumn "dim_job.company_code" ; '
+    f'kairos-ext:grantNotApplicable "fact_claim: {_NO_COMPANY}" ]'
+)
+
+_LIST_POLICY = GrantPolicy(
+    "objectId", "user_reference", (Dimension("company_reference", ()),)
+)
+
+
+def _skipping_list():
+    return _shape_with_claim(policy_ttl(dimensions=_LIST_SKIPPING_CLAIMS, grant_id=""))
+
+
+def _expected_claims_of(policy: GrantPolicy, grants, claims, user: str) -> set[str]:
+    skipped = tuple(item.column for item in policy.dimensions)
+    kept, rows = grant_oracle.projected(policy, grants, skipped)
+    shown = grant_oracle.visible(kept, rows, claims, f"{user}@example.test", user)
+    return {row["claim_no"] for row in shown}
+
+
+def test_a_list_can_be_declared_not_applicable_on_a_table_it_does_not_reach():
+    security = _skipping_list()
+    (grant,) = security.grant_tables
+    assert grant.target_tables == ("dim_job", "fact_claim")
+    assert grant.matched_on("dim_job") and not grant.matched_on("fact_claim")
+    # The claim is now covered: the list's filter starts on it.
+    assert check_security_coverage(security, TABLES_WITH_CLAIM, RELATIONSHIPS, ()) == ()
+    filters = table_filters(security)
+    claim = filters["fact_claim"]
+    # No column of the claim is compared; the user must still hold a usable value.
+    assert "'fact_claim'" not in claim
+    assert "NOT ISEMPTY ( __allowed_1 )" in claim
+    assert "TRIM ( 'grant_StaffGrants'[company_reference] ) <> \"\"" in claim
+    # Jobs are filtered as by any list.
+    assert "'dim_job'[company_code] IN __allowed_1" in filters["dim_job"]
+
+
+@pytest.mark.parametrize(
+    ("user", "claims"),
+    [
+        ("anna", {"C1", "C2", "C3", "C4"}),
+        ("carl", {"C1", "C2", "C3", "C4"}),  # the wildcard is a usable value
+        # a value no job has still shows every claim: the list does not restrict claims
+        ("gus", {"C1", "C2", "C3", "C4"}),
+        ("eve", {"C1", "C2", "C3", "C4"}),  # one usable company among the blank ones
+        ("dora", set()),  # no row in the list: nothing, on claims as on jobs
+    ],
+)
+def test_a_skipped_list_shows_claims_to_users_who_hold_a_usable_value(user, claims):
+    security = _skipping_list()
+    assert _visible_claims(security, GRANTS, CLAIMS, user) == claims
+    assert _expected_claims_of(_LIST_POLICY, GRANTS, CLAIMS, user) == claims
+
+
+def test_a_skipped_list_shows_nothing_to_a_user_whose_values_are_all_blank():
+    security = _skipping_list()
+    blank = [_grant("ivy", company_reference=value) for value in ("", "  ", None)]
+    assert _visible_claims(security, blank, CLAIMS, "ivy") == set()
+    assert _expected_claims_of(_LIST_POLICY, blank, CLAIMS, "ivy") == set()
+
+
+def test_a_grant_table_whose_every_dimension_is_skipped_keeps_only_the_blank_guards():
+    dimensions = (
+        _COMPANY_AND_BRANCH_ON_JOBS.replace(
+            '"dim_job.company_code" ]',
+            '"dim_job.company_code" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
+        ).replace(
+            '"dim_job.branch_id" ]',
+            '"dim_job.branch_id" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
+        )
+        + _party("fact_claim: x")
+    )
+    security = _shape_with_claim(policy_ttl(dimensions=dimensions, grant_id=""))
+    (grant,) = security.grant_tables
+    assert grant.target_tables == ("dim_job", "fact_claim")
+    claim = table_filters(security)["fact_claim"]
+    assert "'fact_claim'" not in claim and " == " not in claim
+    policy = GrantPolicy(
+        "objectId",
+        "user_reference",
+        (
+            Dimension("branch_reference", (), wildcard=-1),
+            Dimension("company_reference", ()),
+            Dimension("party_reference", ()),
+        ),
+    )
+    for user in ("anna", "bob", "carl", "dora", "eve", "fay", "gus", "hal"):
+        assert _visible_claims(security, GRANTS, CLAIMS, user) == _expected_claims_of(
+            policy, GRANTS, CLAIMS, user
+        ), user
+
+
+def test_a_list_without_the_declaration_still_leaves_the_claim_uncovered():
+    text = policy_ttl(
+        dimensions=_LIST_SKIPPING_CLAIMS.replace(
+            f' ; kairos-ext:grantNotApplicable "fact_claim: {_NO_COMPANY}"', ""
+        ),
+        grant_id="",
+    )
+    security = _shape_with_claim(text)
+    with pytest.raises(GoldContractError) as raised:
+        check_security_coverage(security, TABLES_WITH_CLAIM, RELATIONSHIPS, ())
+    codes = {item.code for item in raised.value.findings}
+    assert codes == {"security.uncovered-table"}
+    assert "'fact_claim'" in str(raised.value)
+
+
+def test_a_skipped_table_the_filter_reaches_anyway_is_refused():
+    """A consignment is reached from the job, so skipping the list there changes nothing."""
+    text = policy_ttl(
+        dimensions=(
+            '[ kairos-ext:grantColumn "company_reference" ; '
+            'kairos-ext:targetColumn "dim_job.company_code" ; '
+            'kairos-ext:grantNotApplicable "fact_consignment: consignments have no company" ]'
+        ),
+        grant_id="",
+    )
+    security = _shape_with_claim(text)
+    with pytest.raises(GoldContractError) as raised:
+        check_security_coverage(security, TABLES_WITH_CLAIM, RELATIONSHIPS, ())
+    (finding,) = [
+        item
+        for item in raised.value.findings
+        if item.code == "security.invalid-grant-not-applicable"
+    ]
+    assert "'fact_consignment'" in str(finding)
+    assert "dim_job -> fact_consignment" in str(finding)
+
+
+def test_some_dimensions_skipping_a_table_none_targets_is_still_refused():
+    """Only every dimension together may skip a table no dimension targets."""
+    dimensions = (
+        _COMPANY_AND_BRANCH_ON_JOBS.replace(
+            '"dim_job.company_code" ]',
+            '"dim_job.company_code" ; kairos-ext:grantNotApplicable "fact_claim: x" ]',
+        )
+        + _party("fact_claim: x")
+    )
+    with pytest.raises(GoldContractError) as raised:
+        _shape_with_claim(policy_ttl(dimensions=dimensions, grant_id=""))
+    codes = [item.code for item in raised.value.findings]
+    assert codes == ["security.invalid-grant-not-applicable"]
+    assert "not every dimension" in str(raised.value)
+
+
+def test_the_report_lists_the_skipped_list_under_its_table():
+    security = _skipping_list()
+    security = replace(
+        security, coverage=coverage_paths(security, TABLES_WITH_CLAIM, RELATIONSHIPS)
+    )
+    (grant,) = security_report(security)["grant_tables"]
+    assert grant["target_tables"] == ["dim_job", "fact_claim"]
+    assert grant["partial_tables"] == {
+        "fact_claim": [{"dimension": "company_reference", "reason": _NO_COMPANY}]
+    }
 
 
 def test_the_report_groups_the_skipped_dimensions_by_table():

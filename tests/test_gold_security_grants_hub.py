@@ -18,7 +18,7 @@ from click.testing import CliRunner
 
 from kairos_ontology.cli.main import cli
 from kairos_ontology.core.hub_utils import publish_root
-from tests.rls_synthetic import dax_eval, grants_hub, oracle, rls_hub
+from tests.rls_synthetic import dax_eval, grant_oracle, grants_hub, oracle, rls_hub
 
 _DEFINITION = Path("powerbi") / "sales" / "Sales.SemanticModel" / "definition"
 _SOURCES = "models/gold/security/_sales_grants__sources.yml"
@@ -260,3 +260,80 @@ def test_the_partial_personas_exercise_the_skipped_dimensions(rows):
     # Grants restricted on the client type only still open every country.
     assert countries["de-or-corporate"] == everyone
     assert 0 < len(countries["be-sme"]) < len(everyone)
+
+
+# --- a list that does not apply to the exchange rates (#1273) ----------------------------
+
+
+@pytest.fixture(scope="module")
+def list_hub(tmp_path_factory) -> Path:
+    hub = grants_hub.make_hub(
+        tmp_path_factory.mktemp("grants-list") / "hub", policy_ttl=grants_hub.LIST_POLICY_TTL
+    )
+    _invoke(hub, "compile", "--all", "--emit", "--confirm-emit")
+    _invoke(hub, "emit-gold", grants_hub.PRODUCT, "--confirm-emit")
+    return hub
+
+
+@pytest.fixture(scope="module")
+def list_filters(list_hub: Path) -> dict[str, str]:
+    roles = (publish_root(list_hub) / _DEFINITION / "roles" / "security.tmdl").read_text(
+        encoding="utf-8"
+    )
+    return dax_eval.table_filters(roles, grants_hub.ROLE)
+
+
+def _list_expected(persona, rows) -> dict[str, list[str]]:
+    grants = grants_hub.grant_rows()
+    own = dict(rows)
+    own[rls_hub.DIM_CLIENT] = grant_oracle.visible(
+        grants_hub.LIST_POLICY, grants, rows[rls_hub.DIM_CLIENT], persona.upn, persona.object_id
+    )
+    policy, projected = grant_oracle.projected(
+        grants_hub.LIST_POLICY, grants, ("country_reference",)
+    )
+    own[rls_hub.FACT_RATE] = grant_oracle.visible(
+        policy, projected, rows[rls_hub.FACT_RATE], persona.upn, persona.object_id
+    )
+    shown = oracle.propagate(own, rls_hub.RELATIONSHIPS, rows)
+    return {
+        table: sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])
+        for table in sorted(shown)
+    }
+
+
+def test_the_list_filters_the_rates_on_holding_a_country_only(list_filters):
+    assert set(list_filters) == {rls_hub.DIM_CLIENT, rls_hub.FACT_RATE, grants_hub.MODEL_TABLE}
+    rates = list_filters[rls_hub.FACT_RATE]
+    assert f"'{rls_hub.FACT_RATE}'" not in rates
+    assert "NOT ISEMPTY ( __allowed_1 )" in rates
+
+
+@pytest.mark.parametrize("persona", grants_hub.PERSONAS, ids=lambda item: item.name)
+def test_each_persona_sees_what_the_list_gives(list_filters, rows, persona):
+    ctx = _context(persona, rows)
+    own = {
+        table: dax_eval.visible(list_filters[table], table, ctx)
+        if table in list_filters
+        else rows[table]
+        for table in rows
+    }
+    shown = oracle.propagate(own, rls_hub.RELATIONSHIPS, rows)
+    expectation = _list_expected(persona, rows)
+    for table in rows:
+        keys = sorted("|".join(row[c] for c in rls_hub.ROW_KEYS[table]) for row in shown[table])
+        assert keys == expectation[table], table
+
+
+def test_the_list_personas_split_on_the_rates(rows):
+    rates = {
+        persona.name: _list_expected(persona, rows)[rls_hub.FACT_RATE]
+        for persona in grants_hub.PERSONAS
+    }
+    everything = sorted(
+        "|".join(row[c] for c in rls_hub.ROW_KEYS[rls_hub.FACT_RATE])
+        for row in rows[rls_hub.FACT_RATE]
+    )
+    assert rates["nobody"] == []  # no row in the list
+    assert rates["unknown-keys"] == everything  # a usable value, though it opens no client
+    assert rates["global"] == everything
