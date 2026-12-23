@@ -4895,7 +4895,9 @@ def _propose_alignments(
     # states that nothing was written. Entries are either
     # ``{"kind": "cached", "path": ...}`` (a domain skipped by the freshness
     # cache — already on disk, untouched by this run) or
-    # ``{"kind": "write", ...}`` (a pending registry + unresolved-anchors write).
+    # ``{"kind": "write", ...}`` (a pending registry + unresolved-anchors write) or
+    # ``{"kind": "anchors", ...}`` (only the unresolved-anchors record of a domain whose
+    # registry this run declined to write, #696).
     staged_outputs: list[dict[str, Any]] = []
     if emit_output:
         assert output_dir is not None
@@ -6014,9 +6016,39 @@ def _propose_alignments(
                             f" WARNING: {stale_path.name} is now stale and could not be "
                             f"removed ({exc}); delete it by hand before running validate."
                         )
+                # A table whose confirmed names point at several classes is skipped
+                # before any AI call, and is not a missing reference model (#696). The
+                # record is where a person chooses the class, so it is written although
+                # the domain is not; without it the domain is skipped on every run.
+                open_anchors = [
+                    a
+                    for a in merged_anchors
+                    if a.status == "open"
+                    and any(a.system == ta.system and a.table == ta.table for ta in alignment.tables)
+                ]
+                if open_anchors and anchor_doc_path is not None:
+                    reason = (
+                        f"the reference class of {len(open_anchors)} of its {domain_total} "
+                        "table(s) is ambiguous: "
+                        + "; ".join(_describe_open_anchor(a) for a in open_anchors)
+                        + f". Choose one per table in {anchor_doc_path.name} (status: "
+                        "resolved, resolved_uri: <the class>), or correct the confirmed "
+                        "concepts, and run again"
+                    )
+                    staged_outputs.append(
+                        {
+                            "kind": "anchors",
+                            "domain": domain_id,
+                            "anchors": merged_anchors,
+                            "anchor_path": anchor_doc_path,
+                        }
+                    )
+                else:
+                    reason = (
+                        f"no reference model resolved for any of its {domain_total} table(s)"
+                    )
                 report(
-                    f"     ⛔ Skipped writing {domain_id}: no reference model "
-                    f"resolved for any of its {domain_total} table(s) "
+                    f"     ⛔ Skipped writing {domain_id}: {reason} "
                     "(fallback-only, incomplete). Pass --allow-fallback-output "
                     f"to write it anyway.{removed}"
                 )
@@ -6059,9 +6091,10 @@ def _propose_alignments(
         if staged["kind"] == "cached":
             output_files.append(staged["path"])
             continue
-        out_path = write_alignment_output(staged["alignment"], output_dir, model=model)
-        output_files.append(out_path)
-        report(f"     ✓ Written: {out_path.name}")
+        if staged["kind"] == "write":
+            out_path = write_alignment_output(staged["alignment"], output_dir, model=model)
+            output_files.append(out_path)
+            report(f"     ✓ Written: {out_path.name}")
 
         # uri-anchor-contract: write the versioned unresolved-anchors record
         # alongside the claims registry, only when there is something to say
@@ -6090,6 +6123,12 @@ def _propose_alignments(
     # buffered events are lost at exit and the run appears never to have happened.
     flush_tracing()
     return output_files, alignments
+
+
+def _describe_open_anchor(anchor: UnresolvedAnchor) -> str:
+    """``erp.orders (PurchaseOrder: Order, TransportOrder)``; the record has the full URIs."""
+    names = ", ".join(re.split(r"[#/]", uri)[-1] for uri in anchor.candidate_uris)
+    return f"{anchor.system}.{anchor.table} ({anchor.likely_entity}: {names})"
 
 
 def run_propose_alignment(
