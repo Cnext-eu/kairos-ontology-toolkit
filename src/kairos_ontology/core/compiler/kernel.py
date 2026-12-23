@@ -1427,6 +1427,7 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
         ontology_version=version,
         template_root=str(template_root),
         target_platform=adapter,
+        schema_name=_silver_schema(graph, ontology_iri, ontology_paths),
         relations=tuple(relations),
         classes=classes,
         properties=properties,
@@ -1448,6 +1449,57 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
         value_object_bounds=_value_object_bounds(graph, properties, value_object_via_tokens),
     )
     return scope, context
+
+
+_PORTABLE_SCHEMA = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _silver_schema(graph: Graph, ontology_iri: str, ontology_paths: tuple[str, ...]) -> str:
+    """The warehouse schema of the domain's Silver models (#1267).
+
+    ``kairos-ext:silverSchema`` on the domain's ``owl:Ontology``, else ``silver``, where
+    every domain's Silver lands unless it says otherwise. The value must be an identifier
+    that needs no brackets: a hyphenated schema has to be delimited in every query, on
+    Fabric Warehouse and Databricks alike.
+    """
+    declared = graph.objects(URIRef(ontology_iri), _EXT_NS.silverSchema)
+    values = sorted({str(item).strip() for item in declared})
+    if not values:
+        return "silver"
+    location = SourceLocation(path=ontology_paths[0] if ontology_paths else "")
+    if len(values) > 1:
+        raise CompileError(
+            [
+                CompileDiagnostic(
+                    code="silver.schema-invalid",
+                    message=(
+                        f"{ontology_iri} declares kairos-ext:silverSchema more than once "
+                        f"({', '.join(repr(item) for item in values)}); a domain's Silver "
+                        "models land in one schema"
+                    ),
+                    location=location,
+                    rule_id="DD-272",
+                )
+            ]
+        )
+    (value,) = values
+    if not _PORTABLE_SCHEMA.fullmatch(value):
+        raise CompileError(
+            [
+                CompileDiagnostic(
+                    code="silver.schema-invalid",
+                    message=(
+                        f"kairos-ext:silverSchema {value!r} on {ontology_iri} is not a plain "
+                        "SQL identifier: use letters, digits and underscores, starting with "
+                        f"a letter or underscore (for example "
+                        f"{re.sub(r'[^A-Za-z0-9_]', '_', value) or 'silver'!r})"
+                    ),
+                    location=location,
+                    rule_id="DD-272",
+                )
+            ]
+        )
+    return value
 
 
 def _value_object_bounds(

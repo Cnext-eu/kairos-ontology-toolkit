@@ -37,7 +37,10 @@ semantics.
 - Declare the Gold profile and schema explicitly (`goldProductProfile`, `goldSchema`,
   `namingConvention`) on the domain's ontology resource in
   `model/extensions/<domain>-gold-ext.ttl`. Template: `model/extensions/gold-ext.ttl.template`
-  in the toolkit scaffold.
+  in the toolkit scaffold. Name the schema by layer and domain, `gold_<domain>` with the
+  domain's hyphens as underscores (`gold_reference_data`), never by data product: a product is
+  a semantic model that reads tables and creates no schema (#1267). A hyphenated schema warns
+  with `gold.schema-not-portable`.
 - Design the tables from the business process: its grain first, then the dimensions that
   describe it (DD-240). Ask which data products will read them — a fact one product needs and
   a dimension several products share are both domain decisions, and the shape rules in

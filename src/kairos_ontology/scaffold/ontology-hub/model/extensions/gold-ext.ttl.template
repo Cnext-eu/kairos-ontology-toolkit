@@ -19,8 +19,11 @@
     rdfs:comment "Governed dimensional Gold data for {DOMAIN}."@en ;
     owl:imports <{DOMAIN_ONTOLOGY_URI}> .
 
+# goldSchema: gold_<domain>, hyphens as underscores (gold_reference_data, not
+# gold_reference-data), so no query has to bracket it. Name it by layer and domain, never
+# by data product: a product is a semantic model that reads tables, not a schema (#1267).
 <{DOMAIN_ONTOLOGY_URI}>
-    kairos-ext:goldSchema "gold_{domain}" ;
+    kairos-ext:goldSchema "gold_{domain_snake}" ;
     kairos-ext:goldProductProfile "dimensional-powerbi-v1" ;
     kairos-ext:namingConvention "camel-to-snake" .
 

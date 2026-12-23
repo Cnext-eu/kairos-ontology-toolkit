@@ -202,6 +202,8 @@ class ResolutionContext:
     ontology_version: str
     template_root: str
     target_platform: str = FABRIC_WAREHOUSE
+    #: The warehouse schema of the domain's Silver models: ``kairos-ext:silverSchema`` on
+    #: the domain's ``owl:Ontology``, else ``silver`` (#1267).
     schema_name: str = "silver"
     relations: tuple[ResolvedRelation, ...] = ()
     classes: tuple[ResolvedClass, ...] = ()
@@ -1583,7 +1585,9 @@ def _assemble_bound_sources(
         model_name=model_name,
         domain_name=context.domain,
         schema_name=context.schema_name,
-        artifact_path=f"models/{context.schema_name}/{context.domain}/{model_name}.sql",
+        # The folder is the layer, not the warehouse schema (#1267): a domain that sets
+        # kairos-ext:silverSchema keeps its files where every other domain's are.
+        artifact_path=f"models/silver/{context.domain}/{model_name}.sql",
         outcome=ModelOutcome.GENERATED,
     )
     silver_model = BoundSilverModel(

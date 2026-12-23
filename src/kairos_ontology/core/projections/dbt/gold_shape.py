@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from .bpa_profile import BpaIgnore, BpaIgnoreError, parse_bpa_ignore
-from .gold_bpa_checks import check_product
+from .gold_bpa_checks import GoldAdvisory, check_product
 from .gold_bpa_checks import _scannable
 from .gold_shape_checks import (
     check_model_shape,
@@ -2720,6 +2720,31 @@ def _relationship_key(item: GoldRelationshipSpec) -> tuple[str, str, str, str]:
     )
 
 
+_PLAIN_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _check_schema_names(tables) -> tuple[GoldAdvisory, ...]:
+    """Warn on a ``goldSchema`` that needs brackets in every query (#1267, DD-272).
+
+    ``gold_reference-data`` is a delimited identifier on Fabric Warehouse and Databricks
+    alike. Not blocking: a hub may already have built and granted such a schema.
+    """
+    findings: list[GoldAdvisory] = []
+    for schema in sorted({table.schema_name for table in tables}):
+        if _PLAIN_IDENTIFIER.fullmatch(schema):
+            continue
+        fixed = re.sub(r"[^A-Za-z0-9_]", "_", schema)
+        findings.append(
+            GoldAdvisory(
+                "gold.schema-not-portable",
+                f"goldSchema {schema!r} is not a plain SQL identifier, so every query must "
+                f"bracket it; use letters, digits and underscores, for example {fixed!r}. "
+                "Name schemas by layer and domain, never by data product",
+            )
+        )
+    return tuple(findings)
+
+
 def _shape_bpa_ignores(
     members: tuple["GoldDomainInput", ...],
     tables: tuple[GoldTableSpec, ...],
@@ -3260,6 +3285,7 @@ def _shape_dimensional_product(
         calculation_groups=calculation_groups,
     )
     advisories = check_product(ordered, ordered_measures, bpa_ignores)
+    advisories += _check_schema_names(ordered)
     if calendar is not None:
         _check_dax_names_timestamp_roles(calendar, ordered_measures, calculation_groups)
     if not defer_bridges:

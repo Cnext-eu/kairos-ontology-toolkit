@@ -105,7 +105,9 @@ def test_emit_writes_gold_into_the_installable_medallion_package(tmp_path, monke
     project = yaml.safe_load((target / "dbt_project.yml").read_text(encoding="utf-8"))
     gold_config = project["models"]["kairos_medallion_project"]["gold"]
     assert "party" in gold_config
-    assert gold_config["party"]["+schema"] == "gold_party"
+    # The schema is set in each model's config(), so the folder declares none (#1267).
+    assert "+schema" not in gold_config["party"]
+    assert gold_config["party"]["+tags"] == ["gold", "party"]
 
 
 def test_second_emit_is_stable(tmp_path, monkeypatch):

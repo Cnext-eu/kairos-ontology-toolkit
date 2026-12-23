@@ -28,24 +28,24 @@ on-run-start:
   - "SET TIME ZONE 'UTC'"
 {% endif %}
 
+# Every generated model sets its warehouse schema in its own config() call: Silver from
+# kairos-ext:silverSchema (default `silver`), Gold from kairos-ext:goldSchema (#1267).
+# Folder-level `+schema` here would be overridden, so none is declared.
 models:
   {{ project_name }}:
     silver:
       +materialized: table
 {%- for domain in domains %}
       {{ domain.name }}:
-        +schema: 'silver_{{ domain.name }}'
         +tags: ['silver', '{{ domain.name }}']
 {%- endfor %}
 {%- if gold_domains %}
     gold:
       +materialized: table
       shared:
-        +schema: 'gold_shared'
         +tags: ['gold', 'shared']
 {%- for domain in gold_domains %}
       {{ domain.name }}:
-        +schema: 'gold_{{ domain.name }}'
         +tags: ['gold', '{{ domain.name }}']
 {%- endfor %}
 {%- endif %}
