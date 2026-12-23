@@ -394,6 +394,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.40.0rc1] — 2026-12-23
+
+### Added
+- **`kairos-ontology package-dbt-release`.** Zips the emitted dbt project and adds
+  `metadata/<domain>.provenance.json` for every emitted domain. Without `--confirm-emit` it
+  writes nothing and prints the SHA-256 the archive would have. It refuses a domain whose
+  compile plan is blocked, and a symlink in the emitted tree.
+- **Hand-authored models can use `kairos_not_null_columns` too.** The compiler reads it as
+  declaring its columns not null, exactly like a `not_null` on each column.
+  `validate-dbt-contracts` warns (`dbt-contract.not-null-per-column`) on a contracted model with
+  two or more `not_null` column tests and shows the test to write instead.
+
+### Changed
+- **`compile --emit` no longer writes `metadata/<domain>.provenance.json` into the tracked dbt
+  package (DD-270).** The file recorded the digest of every authored input in a domain's import
+  closure, so it changed on every input edit, whether or not a model did, and two pull requests
+  conflicted on its roll-up hash and on the manifest line that recorded it. On a 17-domain hub
+  that forced a "merge `main` and emit again" commit on most concurrent merges. The emitted tree
+  now changes only when generated output changes. Run `compile --all --emit --confirm-emit` once
+  after upgrading: the emit removes the old files and their manifest entries. A consumer that
+  read the file from the Git package finds it in the release's `dbt-artifacts.zip` instead.
+- **`release-projections.yml` builds `dbt-artifacts.zip` with `package-dbt-release`.** The
+  archive is the tracked dbt package unchanged, plus the provenance file for every emitted
+  domain. It stays deterministic. The release `build` job now compiles every emitted domain's
+  plan to produce those files.
+- **`pr-validate.yml` and `managed-check.yml` run on `merge_group`.** A hub that enables a merge
+  queue for `main` has every pull request validated against current `main` and everything
+  queued ahead of it. Nothing changes until a queue is enabled. `CICD.md` explains when to
+  enable one. Refresh the three workflows with `kairos-ontology update --refresh-workflows`.
+- **The emitted Silver and Gold YAML changes for every hub.** Run
+  `kairos-ontology compile --all --emit --confirm-emit` after upgrading, or the drift gate
+  fails. `compile --explain` now reports a binding's `not-null` check as
+  `kairos_not_null_columns`.
+
+### Removed
+- **The `compile.stale-dependent` warning and the `stale_dependent_domains` key of
+  `compile --format json`.** They compared the working tree with the tracked provenance files,
+  which no longer exist. A per-domain emit that leaves another domain's output stale is
+  reported by the drift gate as a diff of generated models.
+
+### Performance
+- **The generated dbt package checks nulls in one query per model (DD-271).** A Silver or
+  Gold model's `not_null` column tests are now one `kairos_not_null_columns` test, which
+  counts the nulls of every listed column in a single query. dbt ran one warehouse query per
+  column before, and on a wide Fabric table each took 30 to 42 seconds. A failure returns one
+  row with the number of nulls per column. A `not_null` with its own config keeps its own test.
+- **A Gold table no longer repeats the Silver tests of the columns it passes through.** When a
+  Gold table is rebuilt from its Silver model on every run, a column it selects unchanged keeps
+  the Silver model's `not_null` and `unique` guarantees, so the Gold test is left out. An
+  incremental Gold table, a derived column, and a source model outside the package keep their
+  tests.
+
 ## [5.39.0] — 2026-12-14
 
 A minor release. A domain can compute days since or until a date, and ageing buckets over
