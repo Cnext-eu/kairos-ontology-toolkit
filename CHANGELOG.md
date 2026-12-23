@@ -394,6 +394,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.40.0rc4] — 2026-12-23
+
+### Added
+- **Warnings for row-level security that silently hides rows (#1200).**
+  - `kairos_not_padded`: a grant value or user with a space before or after it.
+  - `kairos_user_identity_format`: a user value that is not the kind `identityExpression`
+    compares, such as a display name under `objectId`.
+  - `security.inactive-role-unfiltered`: a fact with an active and an inactive relationship to
+    one filtered dimension, so grants follow only one of its roles. `compile --check` and
+    `emit-gold` print it.
+
+  The first two are warn-level dbt tests on a product's grant tables. None of the three blocks a
+  build.
+
+### Fixed
+- **`validate`'s GDPR scan no longer treats a satellite class as protection for its parent
+  (#1112).** Declaring one class `kairos-ext:gdprSatelliteOf` a parent silenced every personal
+  data warning on that parent, although nothing reads the annotation and the properties kept
+  flowing to the parent's Silver and Gold tables. Those properties are now reported. **A hub
+  that uses `gdprSatelliteOf` may see more warnings**; the scan still never fails a build.
+- **The scan recommends controls that work.** It told authors to add `gdprSatelliteOf`, a
+  retired term with no effect. It now names what does change the output: leave a property
+  unbound, keep its column out of Gold with `goldExcludeColumn`, or limit rows with a policy in
+  `model/security/`.
+- **`propose-alignment` says when a domain is skipped because a table's reference class is
+  ambiguous (#696).** When confirmed concepts give one name to several classes, the table is
+  skipped before any AI call. A domain with only such tables was reported as "no reference model
+  resolved", and `dom-<domain>.unresolved-anchors.yaml`, where the class is chosen, was not
+  written, so it was skipped again on every run. The message now names the tables and candidate
+  classes, and the file is written.
+- **`project --target erd` removes the diagram of a renamed or deleted domain (#861).** The old
+  `<domain>-erd.mmd` stayed in `ontology-hub-publish/architecture/erd/`, and the drift gate could
+  not see it. The run now records what it wrote in `.kairos-projection-manifest.json` and removes
+  recorded files it no longer writes. **Commit that new file.** A diagram from before this release
+  is never deleted: the run names it, so you can remove it yourself.
+- **`project --ontology <file>` no longer deletes other domains' `ddd` files**, and no longer
+  redraws the hub-wide master class diagram from one domain. A run in which a domain fails is
+  treated the same way.
+- **An imported subclass of a domain class shows its own members in the class diagram (#862).**
+  It was drawn as an empty box, although nothing else in the diagram listed them.
+
+### Security
+- **The hidden `security_lookup_*` tables of a row-level security policy now have a row filter
+  (#1200, DD-263).** A list that looks its values up in another table reads a hidden copy of
+  that table, and the role did not filter the copy. A user with Build permission, or an XMLA
+  client, could read its key, return and condition columns for every row. The copy now shows a
+  user only the rows their own granted values look up; a user who holds the wildcard sees none
+  of its rows and still everything the wildcard grants. What users see in the Gold tables does
+  not change.
+
+  **A hub with a lookup in a policy must run `emit-gold`, release and deploy to get the
+  filter.** Only `roles/security.tmdl` and the product report (new key
+  `security.filtered_lookups`) change. A policy without a lookup, or no policy, generates the
+  same model.
+
+### Documentation
+- **How to build a dimension from the attributes of a fact (#1241).** The guide "Choose a
+  relationship pattern" shows how two facts share a dimension such as `dim_shipment` when the
+  shipment is itself a fact: a class of its own, bound to the same source.
+
+### Notes
+- `macros/kairos_security_tests.sql` ships with every hub, so **every hub sees that file change**
+  on its next `compile --emit`; commit it. The grant source files change only in hubs with a
+  security policy.
+- The class diagram's header explains the new rule, so every `*-erd.mmd` changes once. Run
+  `project --target erd --target ddd` and commit the result; the drift gate fails until then.
+
 ## [5.40.0rc3] — 2026-12-23
 
 ### Added
