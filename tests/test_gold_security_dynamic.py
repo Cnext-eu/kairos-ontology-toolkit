@@ -579,11 +579,17 @@ def test_compile_emit_declares_the_grant_tables_as_a_dbt_source(
         "customer_reference",
     ]
     user, key = table["columns"]
-    assert user["tests"] == ["not_null"]
+    warn = {"config": {"severity": "warn"}}
+    assert user["tests"] == [
+        "not_null",
+        {"kairos_not_padded": warn},
+        {"kairos_user_identity_format": {"arguments": {"identity": "objectId"}, **warn}},
+    ]
     # A blank value grants nothing and the filter ignores it, so it warns (DD-265).
-    assert key["tests"][:2] == [
-        {"not_null": {"config": {"severity": "warn"}}},
-        {"kairos_not_blank": {"config": {"severity": "warn"}}},
+    assert key["tests"][:3] == [
+        {"not_null": warn},
+        {"kairos_not_blank": warn},
+        {"kairos_not_padded": warn},
     ]
 
 
@@ -655,7 +661,7 @@ def test_a_granted_value_is_tested_against_the_dimension_it_filters(
     text = _emitted_sources(hub)["security/_party_grants__sources.yml"]
     (table,) = yaml.safe_load(text)["sources"][0]["tables"]
     key = next(column for column in table["columns"] if column["name"] == "customer_reference")
-    assert key["tests"][2:] == [
+    assert key["tests"][3:] == [
         {
             "relationships": {
                 "arguments": {"to": "ref('dim_customer')", "field": "customer_id"},

@@ -9,6 +9,9 @@ not about how a hub authored it.
 
 from __future__ import annotations
 
+from dataclasses import replace
+from types import SimpleNamespace
+
 import pytest
 
 from kairos_ontology.core.projections.dbt.gold_security.security_coverage import (
@@ -387,3 +390,75 @@ def test_an_uncovered_fact_reached_only_through_the_calendar_is_reported():
     assert finding.resource_uri == "urn:test#fact_exchange_rate"
     assert "path dim_customer -> fact_invoice -> dim_date -> fact_exchange_rate" in str(finding)
     assert "fact_invoice.dim_date_sk -> dim_date.dim_date_sk points the wrong way" in str(finding)
+
+
+# --- #1200 B4: a second, inactive relationship to a filtered dimension -------------------
+
+_SHIPPER = _edge("fact_job", "dim_customer", column="shipper_sk")
+_CONSIGNEE = _edge("fact_job", "dim_customer", column="consignee_sk", active=False)
+_TWO_ROLES = (_SHIPPER, _CONSIGNEE, _edge("fact_shipment", "fact_job"))
+_ON_CUSTOMER = ("dim_customer", ("code",))
+
+
+def _codes(advisories) -> list[str]:
+    return [item.code for item in advisories]
+
+
+def test_an_inactive_role_to_a_filtered_dimension_warns():
+    security = _security(_grant_list("CustomerPermissions", _ON_CUSTOMER))
+    (advisory,) = check_security_coverage(security, TABLES, _TWO_ROLES, ())
+    assert advisory.code == "security.inactive-role-unfiltered"
+    assert advisory.resource_uri == FACT.resource_uri
+    assert "fact_job.consignee_sk -> dim_customer is inactive" in advisory.message
+    assert "through fact_job.shipper_sk" in advisory.message
+    assert "permissions.CustomerPermissions" in advisory.message
+
+
+def test_an_inactive_role_warns_when_the_dimension_is_filtered_from_above():
+    security = _security(_grant_list("CountryPermissions", ("dim_country", ("code",))))
+    edges = (*_TWO_ROLES, _edge("dim_customer", "dim_country"))
+    assert _codes(check_security_coverage(security, TABLES, edges, ())) == [
+        "security.inactive-role-unfiltered"
+    ]
+
+
+def test_each_grant_table_is_judged_on_its_own():
+    """One list names the role columns on the fact, the other relies on the relationship."""
+    named = _grant_list("Named", ("fact_job", ("shipper_code", "consignee_code")))
+    security = _security(named, _grant_list("CustomerPermissions", _ON_CUSTOMER))
+    (advisory,) = check_security_coverage(security, TABLES, _TWO_ROLES, ())
+    assert "permissions.CustomerPermissions" in advisory.message
+    assert check_security_coverage(_security(named), TABLES, _TWO_ROLES, ()) == ()
+
+
+def test_an_inactive_relationship_to_an_unfiltered_dimension_is_quiet():
+    security = _security(_grant_list("CustomerPermissions", _ON_CUSTOMER))
+    edges = (
+        *EDGES,
+        _edge("fact_job", "dim_country", column="origin_sk"),
+        _edge("fact_job", "dim_country", column="destination_sk", active=False),
+    )
+    assert check_security_coverage(security, TABLES, edges, ()) == ()
+
+
+def test_a_public_fact_does_not_warn():
+    security = replace(
+        _security(_grant_list("CustomerPermissions", _ON_CUSTOMER)),
+        public_tables=(("fact_job", "no restriction"), ("fact_shipment", "no restriction")),
+    )
+    assert check_security_coverage(security, TABLES, _TWO_ROLES, ()) == ()
+
+
+def test_emit_gold_prints_the_inactive_role(capsys):
+    from kairos_ontology.cli.emit_gold import _report_shape_findings
+
+    security = _security(_grant_list("CustomerPermissions", _ON_CUSTOMER))
+    advisories = check_security_coverage(security, TABLES, _TWO_ROLES, ())
+    logical = SimpleNamespace(
+        advisories=[(item.code, item.message, item.resource_uri) for item in advisories]
+    )
+    _report_shape_findings(logical, SimpleNamespace(name="sales"))
+    printed = capsys.readouterr().out
+    assert "1 row-level security finding(s) for 'sales'" in printed
+    assert "security.inactive-role-unfiltered: grant table" in printed
+    assert "model-shape" not in printed

@@ -60,7 +60,7 @@ uv run --with pyodbc --with requests python -m tests.rls_synthetic.fabric.fabric
 |---|---|
 | `prepare` | copies the hub, binds `kairos.yaml` to the warehouse, runs `compile --emit` and `emit-gold`, writes `profiles.yml`, the dataplatform's `generate_schema_name` macro and the source bindings |
 | `load` | creates and fills `erp.*` and `permissions.*` in the warehouse |
-| `build` | `dbt deps` and `dbt build`. Expect three warnings: a grant for a country no row has, and `kairos_case_collision` on `dim_country.country_code` (`BE`/`be`) and `dim_client.city` (`Antwerp`/`ANTWERP`) |
+| `build` | `dbt deps` and `dbt build`. Expect three warnings: a grant for a country no row has, and `kairos_case_collision` on `dim_country.country_code` (`BE`/`be`) and `dim_client.city` (`Antwerp`/`ANTWERP`). `kairos_user_identity_format` also warns on each grant table that holds a synthetic object ID (`oid-...`), which is not a real one |
 | `deploy` | creates or updates the semantic model and refreshes it. It writes the runner as a member of `Reader`, which the service ignores (see "A restricted user"); the runs pass because the runner is a workspace admin using `Roles=` |
 | `personas` | per persona: rewrite the grant tables, refresh until the model holds them, query over XMLA with `Roles=Reader`, compare. Exit code 1 on any difference |
 

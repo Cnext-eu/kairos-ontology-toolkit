@@ -65,12 +65,14 @@ def _dimension_tests(
     Only the wildcard means "any", so a null or blank value is a loader mistake. The row
     filter already ignores such a grant, so these warn: the build reports the rows, and
     a grant that grants nothing does not stop a deploy. The others find values that can
-    never match as intended: one no row of a dimension has, and compared values that
-    differ only by case, which are one value to the filter (#1181).
+    never match as intended: one with a space around it (#1200), one no row of a dimension
+    has, and compared values that differ only by case, which are one value to the filter
+    (#1181).
     """
     tests: list = [{"not_null": dict(_WARN)}]
     if dimension.tmdl_type == "string":
         tests.append({"kairos_not_blank": dict(_WARN)})
+        tests.append({"kairos_not_padded": dict(_WARN)})
         literal = "'" + dimension.wildcard.replace("'", "''") + "'"
     else:
         literal = dimension.wildcard
@@ -117,6 +119,21 @@ def _dimension_tests(
     return tests
 
 
+def _user_tests(security: GoldSecuritySpec) -> list:
+    """The user column's tests: a user is required; a value that can match no one, because
+    it is padded or is not the kind of identity the role compares, warns (#1200)."""
+    return [
+        "not_null",
+        {"kairos_not_padded": dict(_WARN)},
+        {
+            "kairos_user_identity_format": {
+                "arguments": {"identity": security.identity_expression},
+                **_WARN,
+            }
+        },
+    ]
+
+
 def _grant_source(
     product_name: str,
     grant: GoldGrantTableSpec,
@@ -141,7 +158,7 @@ def _grant_source(
                 "name": grant.user_column,
                 "description": "The user identity the role compares with "
                 f"{security.identity_expression or 'the identity expression'}.",
-                "tests": ["not_null"],
+                "tests": _user_tests(security),
             },
             *(
                 [

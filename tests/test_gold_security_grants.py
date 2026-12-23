@@ -806,9 +806,10 @@ def test_a_list_may_look_its_values_up():
     assert [list(test)[0] for test in tests] == [
         "not_null",
         "kairos_not_blank",
+        "kairos_not_padded",
         "kairos_case_collision",
     ]
-    assert tests[2]["kairos_case_collision"]["arguments"] == {
+    assert tests[3]["kairos_case_collision"]["arguments"] == {
         "to": "ref('fact_consignment')",
         "field": "mode",
     }
@@ -1384,14 +1385,24 @@ def test_the_grant_table_is_a_source_and_blank_dimensions_only_warn():
         "company_reference",
         "party_reference",
     ]
-    assert columns["user_reference"] == ["not_null"]
+    assert columns["user_reference"][0] == "not_null"  # a grant without a user is an error
+    assert all(
+        body["config"] == {"severity": "warn"}
+        for test in columns["user_reference"][1:]
+        for body in test.values()
+    )
     assert columns["grant_id"] == ["not_null"]
     warn = {"config": {"severity": "warn"}}
     # A blank grants nothing; the filter ignores it, so the build reports it and goes on.
-    assert columns["company_reference"][:2] == [{"not_null": warn}, {"kairos_not_blank": warn}]
+    assert columns["company_reference"][:3] == [
+        {"not_null": warn},
+        {"kairos_not_blank": warn},
+        {"kairos_not_padded": warn},
+    ]
     assert columns["branch_reference"][0] == {"not_null": warn}
     assert all("kairos_not_blank" not in test for test in columns["branch_reference"])
-    assert columns["company_reference"][2] == {
+    assert all("kairos_not_padded" not in test for test in columns["branch_reference"])
+    assert columns["company_reference"][3] == {
         "relationships": {
             "arguments": {"to": "ref('dim_job')", "field": "company_code"},
             "config": {"severity": "warn", "where": "company_reference <> '*'"},

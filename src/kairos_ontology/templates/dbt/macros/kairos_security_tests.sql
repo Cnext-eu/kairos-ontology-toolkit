@@ -28,3 +28,36 @@ from {{ model }}
 where {{ adapter.quote(column_name) }} is not null
   and trim({{ adapter.quote(column_name) }}) = ''
 {% endmacro %}
+
+{#-
+  A value with a space before or after it is not the value it looks like, so the grant may
+  give nothing (#1200). SQL Server ignores trailing spaces when it compares, so both sides
+  get an end marker. A value of only spaces is `kairos_not_blank`'s to report.
+-#}
+{% macro test_kairos_not_padded(model, column_name) %}
+select {{ adapter.quote(column_name) }} as padded_value
+from {{ model }}
+where trim({{ adapter.quote(column_name) }}) <> ''
+  and concat({{ adapter.quote(column_name) }}, '|')
+      <> concat(trim({{ adapter.quote(column_name) }}), '|')
+{% endmacro %}
+
+{#-
+  The user column must hold what the role compares it with (#1200): an object id for
+  `objectId`, a user principal name for `upn`, either for `upnOrObjectId`. A display name
+  matches no one, and that user sees no rows. This checks the shape only: an e-mail alias
+  looks like a user principal name. `_` is any one character in `like`.
+-#}
+{% macro test_kairos_user_identity_format(model, column_name, identity) %}
+{%- set value = "trim(" ~ adapter.quote(column_name) ~ ")" -%}
+{%- set object_id = value ~ " like '________-____-____-____-____________'" -%}
+{%- set upn = "(" ~ value ~ " like '%_@_%' and " ~ value ~ " not like '% %')" -%}
+select {{ adapter.quote(column_name) }} as user_value
+from {{ model }}
+where {{ adapter.quote(column_name) }} is not null
+  and not (
+    {%- if identity == 'objectId' %} {{ object_id }}
+    {%- elif identity == 'upn' %} {{ upn }}
+    {%- else %} {{ object_id }} or {{ upn }}
+    {%- endif %} )
+{% endmacro %}

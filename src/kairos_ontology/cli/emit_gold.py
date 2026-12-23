@@ -392,30 +392,43 @@ def _emit_gold_product(
 
 
 def _report_shape_findings(logical, product) -> None:
-    """The model-shape practices the product breaks (DD-240); never blocks the emit."""
+    """The model-shape practices the product breaks (DD-240) and the access rules that may
+    not do what was meant (#1200); never blocks the emit."""
     from ..core.projections.dbt.gold_shape_checks import CODES
 
-    codes = set(CODES.values())
-    findings = [
-        (code, message)
-        for code, message, _resource in getattr(logical, "advisories", ()) or ()
-        if code in codes
-    ]
-    if not findings:
-        return
-    for code, message in findings:
-        events.log_diagnostic(
-            _finding(code, "warning", message, rule_id="DD-240-practices"),
-            command="emit-gold",
-            product=product.name,
-            gate="gold-shape",
-        )
-    click.echo(
-        f"   ⚠ {len(findings)} model-shape finding(s) for {product.name!r} "
-        "(docs/toolkit/practices/semantic-model.md):"
-    )
-    for code, message in findings:
-        click.echo(f"     {code}: {message}")
+    advisories = getattr(logical, "advisories", ()) or ()
+    shape_codes = set(CODES.values())
+    for kind, gate, rule_id, guide, belongs in (
+        (
+            "model-shape",
+            "gold-shape",
+            "DD-240-practices",
+            "docs/toolkit/practices/semantic-model.md",
+            lambda code: code in shape_codes,
+        ),
+        (
+            "row-level security",
+            "gold-security",
+            "DD-263-security",
+            "docs/toolkit/how-to/secure-a-data-product.md",
+            lambda code: code.startswith("security."),
+        ),
+    ):
+        findings = [
+            (code, message) for code, message, _resource in advisories if belongs(code)
+        ]
+        if not findings:
+            continue
+        for code, message in findings:
+            events.log_diagnostic(
+                _finding(code, "warning", message, rule_id=rule_id),
+                command="emit-gold",
+                product=product.name,
+                gate=gate,
+            )
+        click.echo(f"   ⚠ {len(findings)} {kind} finding(s) for {product.name!r} ({guide}):")
+        for code, message in findings:
+            click.echo(f"     {code}: {message}")
 
 
 @click.command(name="harvest-gold")
