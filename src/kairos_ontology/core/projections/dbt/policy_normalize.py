@@ -3295,6 +3295,19 @@ def _normalize_as_of_column(fact: AsOfColumnFact) -> AsOfColumnSpec:
             "asOfConditionColumn and asOfConditionValue go together: the days are computed "
             "only on rows whose condition column holds one of the values",
         )
+    condition_values = (
+        tuple(sorted({item.strip() for item in fact.condition_values.values if item.strip()}))
+        if fact.condition_values is not None
+        else ()
+    )
+    if fact.condition_column is not None and not condition_values:
+        # Blank values are dropped, and `in ()` is a syntax error at dbt build (#1278).
+        raise _as_of_error(
+            fact,
+            "gold.as-of-condition-incomplete",
+            "every asOfConditionValue is blank; give at least one value the condition "
+            "column must hold",
+        )
     return AsOfColumnSpec(
         resource_uri=fact.resource_uri,
         kind="days",
@@ -3308,15 +3321,7 @@ def _normalize_as_of_column(fact: AsOfColumnFact) -> AsOfColumnSpec:
             if fact.condition_column is not None
             else ""
         ),
-        condition_values=(
-            tuple(
-                sorted(
-                    {item.strip() for item in fact.condition_values.values if item.strip()}
-                )
-            )
-            if fact.condition_values is not None
-            else ()
-        ),
+        condition_values=condition_values,
     )
 
 

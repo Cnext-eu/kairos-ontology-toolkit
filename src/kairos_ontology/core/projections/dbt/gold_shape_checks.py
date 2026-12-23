@@ -445,6 +445,24 @@ def check_model_shape(
                     ),
                 )
 
+    # An as-of days column on a timestamp counts from the same stored day (DD-269, #1278):
+    # the as-of date is the calendar's day, the timestamp's day may be UTC's.
+    if calendar_time_zone and calendar_time_zone.upper() != "UTC":
+        for table in tables:
+            for column in table.columns:
+                if column.stored_day_of:
+                    on_table(
+                        TIMESTAMP_DAY,
+                        table.name,
+                        (
+                            f"as-of column {table.name}.{column.name} counts days from "
+                            f"{column.stored_day_of}, a timestamp, by the day it was stored "
+                            f"in; the as-of date is the day in {calendar_time_zone}, so that "
+                            "is the right day only if the source stores local time. If it "
+                            "stores UTC, rows near midnight are one day off,"
+                        ),
+                    )
+
     # --- A fiscal year the generated calendar does not apply (DD-268 §5) -------------
     if calendar_table and fiscal_year_start_month != 1:
         on_table(

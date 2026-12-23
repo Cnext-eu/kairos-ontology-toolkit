@@ -180,8 +180,9 @@ rules:
 
   - id: semantic-model.timestamp-role-is-the-stored-day
     statement: >
-      A calendar role on a timestamp relates through the day the value was stored in;
-      on a calendar outside UTC, the author confirms the source stores local time.
+      A calendar role on a timestamp relates through the day the value was stored in, and
+      an as-of days column on a timestamp counts from that day; on a calendar outside UTC,
+      the author confirms the source stores local time.
     rationale: >
       A relationship matches on the exact value, so a role on a timestamp relates through
       the timestamp's hidden date key: its stored day (DD-268). With a UTC calendar that is
@@ -193,9 +194,9 @@ rules:
     enforcement: advisory
     stage: compile --check
     check: calendar.timestamp-day-is-stored-day
-    source: DD-268, #1109
+    source: DD-268, #1109, #1278
     excusable: true
-    objects: [relationship]
+    objects: [relationship, table]
 
   - id: semantic-model.fiscal-year-not-applied
     statement: >

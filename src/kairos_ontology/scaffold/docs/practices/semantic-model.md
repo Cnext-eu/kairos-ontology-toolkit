@@ -110,13 +110,13 @@ Every fact has at least one relationship to the calendar.
 
 ### `semantic-model.timestamp-role-is-the-stored-day`
 
-A calendar role on a timestamp relates through the day the value was stored in; on a calendar outside UTC, the author confirms the source stores local time.
+A calendar role on a timestamp relates through the day the value was stored in, and an as-of days column on a timestamp counts from that day; on a calendar outside UTC, the author confirms the source stores local time.
 
 - **Why:** A relationship matches on the exact value, so a role on a timestamp relates through the timestamp's hidden date key: its stored day (DD-268). With a UTC calendar that is the calendar's day whether the source stores UTC or local time. With a calendar in another zone it is the calendar's day only for a source that stores local time; a UTC source puts the rows near midnight on the wrong day, and nothing converts it yet. Record why the stored day is right, or bind the role to a date the source computed in the calendar's zone.
 - **Enforcement:** advisory, at `compile --check`
 - **Check:** `calendar.timestamp-day-is-stored-day`
 - **Source:** DD-268,
-- **Excusable:** yes, on a relationship
+- **Excusable:** yes, on a relationship or table
 
 ### `semantic-model.fiscal-year-not-applied`
 
