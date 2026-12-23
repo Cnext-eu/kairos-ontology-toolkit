@@ -60,6 +60,8 @@ verify, deploy.
 
 ## Know what you are running
 
-Read `metadata/<domain>.provenance.json` in the package: toolkit version, adapter, and a
-sha256 per authored input. It tells you whether a behaviour change came from the hub or
-from your side without going back to the hub repository.
+Read `metadata/<domain>.provenance.json` in the hub release's `dbt-artifacts.zip`: toolkit
+version, adapter, and a sha256 per authored input. It tells you whether a behaviour change
+came from the hub or from your side without going back to the hub repository. The Git
+package you pin by SHA does not contain it (DD-270). For a hub commit that has no release,
+run `kairos-ontology package-dbt-release` in a checkout of the hub at that commit.

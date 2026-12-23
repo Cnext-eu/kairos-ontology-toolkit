@@ -280,7 +280,7 @@ during cleanup.
 | [DD-215](decisions/dd-215-the-target-platform-names-the-engine-and-boolean-ness-is-rendered-per-adapter.md) | The target platform names the engine, and boolean-ness is rendered per adapter | Accepted | 2026-09-03 |
 | [DD-216](decisions/dd-216-the-declared-silver-contract-gets-its-own-diagram.md) | The declared Silver contract gets its own diagram | Accepted | 2026-09-04 |
 | [DD-217](decisions/dd-217-gold-projection-is-controllable-at-the-column.md) | Gold projection is controllable at the column | Accepted | 2026-09-04 |
-| [DD-218](decisions/dd-218-emitted-artifacts-carry-their-own-provenance-sidecar-not-a-manifest-schema-bump.md) | Emitted artifacts carry their own provenance sidecar, not a manifest schema bump | Accepted | 2026-09-05 |
+| [DD-218](decisions/dd-218-emitted-artifacts-carry-their-own-provenance-sidecar-not-a-manifest-schema-bump.md) | Emitted artifacts carry their own provenance sidecar, not a manifest schema bump | Accepted (amended by DD-270) | 2026-09-05 |
 | [DD-219](decisions/dd-219-scaffolded-guidance-is-managed-and-maintainer-only-skills-stay-out-of-client-repos.md) | Scaffolded guidance is managed, and maintainer-only skills stay out of client repos | Accepted | 2026-09-05 |
 | [DD-220](decisions/dd-220-a-proposal-never-re-renders-an-authored-relationship-and-a-childs-own-identity-is-not-a.md) | A proposal never re-renders an authored relationship, and a child's own identity is not a foreign key | Accepted | 2026-09-05 |
 | [DD-221](decisions/dd-221-gold-rendering-defaults-hide-technical-columns-mark-keys-and-carry-descriptions.md) | Gold rendering defaults hide technical columns, mark keys, and carry descriptions | Accepted | 2026-09-05 |
@@ -332,5 +332,6 @@ during cleanup.
 | [DD-267](decisions/dd-267-a-measure-whose-dependencies-span-several-tables-names-its-home-table.md) | A measure whose dependencies span several tables names its home table | Accepted | 2026-12-12 |
 | [DD-268](decisions/dd-268-the-calendar-holds-what-is-true-everywhere-and-local-time-holidays-and-today-are-declared.md) | The calendar holds what is true everywhere, and local time, holidays and today are declared | Proposed | 2026-12-12 |
 | [DD-269](decisions/dd-269-a-domain-computes-days-and-buckets-against-the-as-of-date-in-gold.md) | A domain computes days and buckets against the as-of date in Gold | Accepted | 2026-12-14 |
+| [DD-270](decisions/dd-270-the-silver-provenance-sidecar-is-written-into-the-release-archive-not-the-tracked-tree.md) | The Silver provenance sidecar is written into the release archive, not the tracked tree | Accepted | 2026-12-23 |
 
 ---

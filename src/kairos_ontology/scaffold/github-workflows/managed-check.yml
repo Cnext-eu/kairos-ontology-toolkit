@@ -11,6 +11,9 @@ name: Managed files check
 on:
   pull_request:
     branches: [main]
+  # So a repository that requires this check can enable a merge queue (DD-270): a
+  # required check that never runs for the queue blocks every merge.
+  merge_group:
 
 permissions:
   contents: read

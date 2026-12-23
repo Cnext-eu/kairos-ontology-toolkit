@@ -42,9 +42,9 @@ _VALID_FORMATS: Final[frozenset[str]] = frozenset({"text", "json"})
 #: its logging configuration.
 #:
 #: Deliberately an environment variable and not a ``kairos.yaml`` key: that file's raw
-#: bytes are a compile provenance input, hashed into ``provenance_hash``, and the
-#: provenance sidecar is a tracked, drift-gated artifact -- so adding a key there would
-#: rewrite the hash for every domain in the hub while changing no model bytes.
+#: bytes are a compile provenance input, hashed into ``provenance_hash`` -- so adding a
+#: key there would change the provenance every release records for every domain in the
+#: hub while changing no model bytes.
 ENV_LOG_LEVEL: Final[str] = "KAIROS_LOG_LEVEL"
 
 #: Accepted spellings, lowercased. ``warn`` is included because people type it.

@@ -1229,7 +1229,6 @@ def _emit_compile_artifacts(
     run_shared_gold: set[str] | None = None,
 ) -> Path:
     from ..core.compiler.emit import EmitPart, emit_artifact_batch
-    from ..core.compiler.provenance import provenance_artifact
 
     target = emit_dir.resolve(strict=False)
     _check_cross_domain_model_collisions(result, target)
@@ -1239,12 +1238,10 @@ def _emit_compile_artifacts(
     }
     diagrams = _split_diagram_artifacts(domain_artifacts)
     diagrams.update(_diagram_artifacts(result, hub))
-    # DD-218. Domain-owned, not shared: the shared manifest is rewritten by whichever
-    # domain emits last, so provenance placed there would describe an arbitrary one.
-    scope = getattr(result.plan, "scope", None) if result.plan is not None else None
-    if scope is not None:
-        provenance_path, provenance_content = provenance_artifact(scope)
-        domain_artifacts[provenance_path] = provenance_content
+    # No provenance sidecar here (DD-270). It records the digest of every authored input
+    # in the domain's import closure, so in this tracked tree it changed on every input
+    # edit, whether or not a model did, and two pull requests conflicted on its roll-up
+    # hash by construction. `package-dbt-release` writes it into the release archive.
     shared_artifacts = _reconciled_shared_artifacts(result, target, run_shared_gold)
     dependency_artifacts = _reconciled_dbt_dependencies(result, target, pending_domains)
     # One transaction for the domain's own, shared and dependency manifests (#598). They
@@ -1446,8 +1443,6 @@ def compile_cmd(
                     emit_mode=emit_mode,
                     no_cache=no_cache,
                     output_format=output_format,
-                    whole_hub=all_domains,
-                    quiet=quiet,
                     # Emit keeps them too: the product step checks every product
                     # and writes its grant table source (DD-263).
                     plans=plans if check_mode or emit_mode else None,
@@ -1646,96 +1641,6 @@ def _gate_failure(
     )
 
 
-def _stale_dependent_domains(hub: Path, emit_target: Path, emitted: str) -> tuple[str, ...]:
-    """Return the other domains whose committed output no longer matches the hub (#796).
-
-    A domain's provenance sidecar records the sha256 of every authored file in its
-    transitive import closure, so editing one domain's `.ttl` or contract invalidates the
-    recorded provenance of every domain that imports it, directly or transitively. A
-    per-domain emit refreshes only the domain it was given, reports success, and leaves
-    the rest of the committed tree stale -- which nothing notices until CI's drift gate
-    re-emits everything and produces a large hash-only diff.
-
-    The toolkit already holds what it needs to say so: each sidecar enumerates its inputs
-    with their digests, so the answer is a lookup against the working tree, not an
-    inference. Reported, never fatal -- the output that was written is correct, just
-    incomplete.
-    """
-    metadata = emit_target / "metadata"
-    if not metadata.is_dir():
-        return ()
-    digests: dict[str, str | None] = {}
-
-    def digest(name: str) -> str | None:
-        if name not in digests:
-            # The sidecar is toolkit-generated, but it is still a file on disk this
-            # reads paths out of, so keep the lookup inside the hub.
-            candidate = Path(name)
-            if candidate.is_absolute() or ".." in candidate.parts:
-                digests[name] = None
-                return digests[name]
-            path = hub / candidate
-            try:
-                content = path.read_text(encoding="utf-8")
-            except OSError:
-                # An input that cannot be read now cannot be compared. Staying quiet is
-                # right: the drift gate is the backstop, and a false alarm here would
-                # train people to ignore this warning.
-                digests[name] = None
-            else:
-                digests[name] = hashlib.sha256(content.encode("utf-8")).hexdigest()
-        return digests[name]
-
-    stale: set[str] = set()
-    for sidecar in sorted(metadata.glob("*.provenance.json")):
-        try:
-            document = json.loads(sidecar.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        domain = document.get("domain")
-        if not isinstance(domain, str) or domain == emitted:
-            continue
-        for item in document.get("inputs", ()):
-            if not isinstance(item, dict):
-                continue
-            name, recorded = item.get("name"), item.get("sha256")
-            if not isinstance(name, str) or not isinstance(recorded, str):
-                continue
-            current = digest(name)
-            if current is not None and current != recorded:
-                stale.add(domain)
-                break
-    return tuple(sorted(stale))
-
-
-def _log_stale_dependents(domain: str, stale: tuple[str, ...]) -> None:
-    """Put the stale-dependents warning in the run log, whatever the console shows."""
-    for other in stale:
-        events.log_diagnostic(
-            _note(
-                "compile.stale-dependent",
-                "warning",
-                f"{other}: committed output records authored inputs that changed since it "
-                "was emitted; run: kairos-ontology compile --all --emit --confirm-emit",
-                rule_id="#796",
-            ),
-            command="compile",
-            domain=domain,
-            gate="emit",
-        )
-
-
-def _report_stale_dependents(domains: tuple[str, ...], *, quiet: bool) -> None:
-    if not domains or quiet:
-        return
-    click.echo(
-        f"! {len(domains)} other domain(s) record authored inputs that have changed "
-        "since they were emitted;"
-    )
-    click.echo(f"  their committed output is now stale: {', '.join(domains)}")
-    click.echo("  run: kairos-ontology compile --all --emit --confirm-emit")
-
-
 def _compile_one_domain(
     hub: Path,
     domain: str,
@@ -1746,8 +1651,6 @@ def _compile_one_domain(
     emit_mode: bool,
     no_cache: bool,
     output_format: str,
-    whole_hub: bool = False,
-    quiet: bool = False,
     plans: dict[str, Any] | None = None,
     pending_domains: frozenset[str] = frozenset(),
     run_shared_gold: set[str] | None = None,
@@ -1946,7 +1849,6 @@ def _compile_one_domain(
         # not a second compile.
         result = replace(result, mode="check+explain")
     emit_target = None
-    stale_dependents: tuple[str, ...] = ()
     if emit_mode and result.can_emit:
         # The emit location is fixed and not configurable: derived dbt artifacts
         # always land in the sibling publish root, never inside the hub.
@@ -1962,16 +1864,9 @@ def _compile_one_domain(
                 # Nothing was written (the batch validates before it commits); say what
                 # collided instead of ending the run in a traceback.
                 raise click.ClickException(f"{domain}: {exc}") from exc
-            # Only meaningful for a partial emit: `--all` has just refreshed everything,
-            # so anything it would report is already fixed (#796).
-            if not whole_hub:
-                stale_dependents = _stale_dependent_domains(hub, emit_target, domain)
-                _log_stale_dependents(domain, stale_dependents)
     if plans is not None and result.succeeded and result.plan is not None:
         plans[domain] = result.plan
     payload = _payload(result) if output_format == "json" else None
-    if payload is not None and stale_dependents:
-        payload["stale_dependent_domains"] = list(stale_dependents)
     if payload is None:
         for diagnostic in result.diagnostics.ordered:
             click.echo(diagnostic.render(), err=not result.succeeded)
@@ -2018,5 +1913,4 @@ def _compile_one_domain(
                 click.echo(
                     f"✓ {domain}: emitted {len(result.artifacts)} artifact(s) to {emit_target}"
                 )
-                _report_stale_dependents(stale_dependents, quiet=quiet)
     return result.succeeded, payload

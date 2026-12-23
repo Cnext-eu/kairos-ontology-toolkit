@@ -1777,8 +1777,10 @@ def test_init_release_workflow_uses_supported_project_options(tmp_path):
             # #1244: the retained optional projections were built and thrown away.
             assert "project --target all" not in content
             assert "kairos-ontology project" not in content
-            assert content.count('find "ontology-hub-publish/medallion/dbt"') == 2
-            assert content.count("-type f -print -quit | grep -q .") == 1
+            # DD-270: the symlink refusal and the no-empty-archive rule moved from shell
+            # into `package-dbt-release` (tests/scenarios/test_scenario_provenance.py).
+            assert "kairos-ontology package-dbt-release" in content
+            assert 'if [ -f "../dbt-artifacts.zip" ]' in content
             # DD-206 §8: the hub release ships powerbi-semantic-model.zip beside the
             # dbt artifact for every Gold-configured domain, checksummed, with no
             # dangling archive when no domain is Gold-configured.
@@ -1787,10 +1789,7 @@ def test_init_release_workflow_uses_supported_project_options(tmp_path):
             assert "package-powerbi-release" in content
             assert "powerbi-semantic-model.zip.sha256" in content
             assert "persist-credentials: false" in content
-            assert 'find "ontology-hub-publish/medallion/dbt"' in content
-            assert "-type l -print -quit | grep -q ." in content
             assert "rm -f dbt-artifacts.zip" in content
-            assert content.index("-type l -print -quit") < content.index("-type f -print -quit")
             # DD-206: the release workflow must verify already-tracked bytes at the
             # tagged commit, never regenerate different bytes after tagging. The old
             # "rm -rf ontology-hub-publish/medallion/dbt" + "compile --all --emit
@@ -1861,7 +1860,9 @@ def test_init_release_workflow_packages_dbt_deterministically(tmp_path):
     """#1244: `zip -r` stamped checkout times, so every run gave a different SHA-256."""
     content = _scaffolded_workflow(tmp_path, "release-projections.yml")
     assert "zip -r ../" not in content
-    assert "write_tree_archive" in content
+    # DD-270: the deterministic archive is now built by `package-dbt-release`.
+    assert "package-dbt-release" in content
+    assert "--output ../dbt-artifacts.zip" in content
     assert "dbt-artifacts.zip.sha256" in content
 
 

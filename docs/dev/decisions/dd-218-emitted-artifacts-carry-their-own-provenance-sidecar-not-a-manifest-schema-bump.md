@@ -1,11 +1,15 @@
 # DD-218: Emitted artifacts carry their own provenance sidecar, not a manifest schema bump
 
-**Status:** Accepted
+**Status:** Accepted (amended by [DD-270](dd-270-the-silver-provenance-sidecar-is-written-into-the-release-archive-not-the-tracked-tree.md))
 **Date:** 2026-09-05
 **Affects:** `core/compiler/provenance.py` (new), the emitted `metadata/*.provenance.json`
 artifact in both the Silver and Gold lanes, and `cli/compile.py` / `cli/emit_gold.py` at
 their `emit_artifacts` call sites. No change to the emit manifest.
 **Implementation:** `core/compiler/provenance.py`, `tests/test_compile_provenance.py`
+
+> **Amended by DD-270.** `compile --emit` no longer writes the Silver sidecar into the
+> tracked dbt tree; `package-dbt-release` writes it into the release archive. The
+> document, its schema id and the Gold lane are unchanged.
 
 ### Context
 

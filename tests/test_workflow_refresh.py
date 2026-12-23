@@ -176,13 +176,13 @@ def test_superseded_templates_ship_in_the_package():
 #: *dataplatform* template, which they can never equal.
 _LIVE_WORKFLOW_TEMPLATE_DIGESTS: dict[str, str] = {
     "github-workflows/managed-check.yml":
-        "664f3c795c777926b85e4105e871e302ed5ee5fc5d3e848eda3076ec244c7ee3",
+        "48c453602c8b0136ef3f38b911f7001a7c1534bde328149491519f63c9bdb4da",
     "github-workflows/pr-validate.yml":
-        "8d8346b04c774d806573e9ca8a7649cab34c4355fde2000f2f6ec30151a41ed0",
+        "953f60d7fccbfadd29fb8368a077f3cb0d3d30e19e425d205f101d49ef344427",
     "github-workflows/full-validate.yml":
         "64fa0918bd8d7b779d564ebe6931d2e4f9dca5c1610da38904f589c5b673b688",
     "github-workflows/release-projections.yml":
-        "16db448c5803569de567efc09576cba90b30c7909051332572a1f0cbc14943fc",
+        "0eeb9076322b4434da1dc05a6d0be777a02a5707236481517ed8911b18c2a679",
     "github-workflows/assign-copilot.yml":
         "06e75b76b56fe7d8444c2e0d1555b3e23c752791f3f42338c41b36b23ed63938",
     "github-workflows/copilot-setup-steps.yml":
@@ -250,7 +250,7 @@ def test_recorded_hub_generations_are_refreshable(tmp_path):
         for name, text in zip(_SUPERSEDED_WORKFLOW_TEMPLATES[destination], superseded)
         if name.startswith("hub-pr-validate/")
     ]
-    assert len(hub_generations) == 10, "expected ten recorded hub generations"
+    assert len(hub_generations) == 11, "expected eleven recorded hub generations"
 
     for generation in hub_generations[1:]:
         scaffolded = tmp_path / "pr-validate.yml"

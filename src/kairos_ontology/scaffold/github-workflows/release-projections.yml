@@ -6,6 +6,12 @@
 # Tag-triggered workflow: validates, and creates a GitHub Release with the
 # already-tracked dbt artifacts for downstream consumption.
 #
+# The one member of dbt-artifacts.zip that is not tracked is the provenance sidecar,
+# metadata/<domain>.provenance.json (DD-270). It lists the digest of every authored
+# input, so it is a pure function of the tagged commit and the locked toolkit version,
+# and it is written here because in the tracked tree it made concurrent pull requests
+# conflict on every merge.
+#
 # DD-206 §4 ("release-relevant output... does not generate different bytes
 # after tagging"): a release publishes exactly the bytes reviewed and merged
 # in the hub PR at this tagged commit. It never regenerates
@@ -230,19 +236,19 @@ jobs:
       # Fixed member timestamps and order (`core.release_archive`), so the same tracked
       # files always give the same archive and SHA-256 (#1244). `zip -r` stamped each
       # member with its checkout time, so every run produced different bytes.
-      - name: Package dbt artifacts
+      #
+      # `package-dbt-release` zips the tracked tree unchanged and adds one provenance
+      # sidecar per emitted domain (DD-270). It refuses a symlink in the tree, and a
+      # domain whose compile plan is blocked. A hub with nothing emitted gets no archive.
+      - name: Package dbt artifacts and their provenance
         run: |
           set -euo pipefail
           rm -f dbt-artifacts.zip dbt-artifacts.zip.sha256
-          if [ -d "ontology-hub-publish/medallion/dbt" ] && \
-             find "ontology-hub-publish/medallion/dbt" -type l -print -quit | grep -q .; then
-            echo "::error::Refusing to package symlinks from compiler output."
-            exit 1
-          fi
-          if [ -d "ontology-hub-publish/medallion/dbt" ] && \
-             find "ontology-hub-publish/medallion/dbt" -type f -print -quit | grep -q .; then
-            uv run --no-sync python -c 'import sys,pathlib;from kairos_ontology.core.release_archive import write_tree_archive;print(write_tree_archive(pathlib.Path(sys.argv[1]),pathlib.Path(sys.argv[2])))' \
-              ontology-hub-publish/medallion/dbt dbt-artifacts.zip
+          cd ontology-hub
+          uv run --no-sync kairos-ontology package-dbt-release \
+            --confirm-emit \
+            --output ../dbt-artifacts.zip
+          if [ -f "../dbt-artifacts.zip" ]; then
             echo "DBT_PACKAGE=true" >> "$GITHUB_ENV"
           else
             echo "DBT_PACKAGE=false" >> "$GITHUB_ENV"

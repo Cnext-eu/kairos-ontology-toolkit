@@ -45,6 +45,7 @@ from .authored_reports import (
 )
 from .emit_gold import apply_gold_connection_cmd, emit_gold_cmd, harvest_gold_cmd
 from .environment import check_environments_cmd, hub_release_cmd, resolve_environment_cmd
+from .package_dbt_release import package_dbt_release_cmd
 from .package_powerbi_release import package_powerbi_release_cmd
 from .product_migration import migrate_product_files_cmd
 from .decisions import decision
@@ -406,6 +407,7 @@ def register_commands(group: click.Group) -> None:
     group.add_command(apply_report_theme_cmd)
     group.add_command(business_doc_cmd)
     group.add_command(harvest_gold_cmd)
+    group.add_command(package_dbt_release_cmd)
     group.add_command(package_powerbi_release_cmd)
     group.add_command(decision)
     group.add_command(gates_cmd)

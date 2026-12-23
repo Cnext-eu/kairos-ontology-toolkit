@@ -63,12 +63,20 @@ def write_tree_archive(root: Path, output: Path) -> str | None:
     """Zip the files under *root* into *output* plus an ``<output>.sha256`` sidecar.
 
     Returns the archive's SHA-256, or ``None`` without writing anything when *root* holds no
-    file, so a caller never attaches an empty archive. The sidecar has the ``sha256sum``
-    layout (``<digest>  <name>``) that ``sha256sum --check`` reads.
+    file, so a caller never attaches an empty archive.
     """
     members = tree_members(root)
     if not members:
         return None
+    return write_members_archive(members, output)
+
+
+def write_members_archive(members: Mapping[str, str | bytes], output: Path) -> str:
+    """Zip *members* into *output* plus an ``<output>.sha256`` sidecar; return the SHA-256.
+
+    The sidecar has the ``sha256sum`` layout (``<digest>  <name>``) that
+    ``sha256sum --check`` reads.
+    """
     data = deterministic_zip(members)
     digest = hashlib.sha256(data).hexdigest()
     output.parent.mkdir(parents=True, exist_ok=True)

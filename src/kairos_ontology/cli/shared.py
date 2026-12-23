@@ -3120,6 +3120,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "hub-pr-validate/9.template",
         # Pre-#1244 hub generation, before the `powerbi` job rendered the release archive.
         "hub-pr-validate/10.template",
+        # Pre-DD-270 hub generation, before the `merge_group` trigger.
+        "hub-pr-validate/11.template",
     ),
     # Pre-#771 generation, before every `uv run` gained `--no-sync`. Also carries the
     # pre-#721 skill-context placement for full-validate.
@@ -3138,6 +3140,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "hub-managed-check/2.template",
         # Pre-#1124, before every action was pinned to a commit SHA.
         "hub-managed-check/3.template",
+        # Pre-DD-270, before the `merge_group` trigger.
+        "hub-managed-check/4.template",
     ),
     # Pre-#771/#773 generation, before `--no-sync`, the missing `--locked`, and the
     # GH_HOST / --prerelease fixes that make a GHES release possible at all. Generation 3
@@ -3151,6 +3155,9 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         # Pre-#1244 single-job generation: always re-ran `validate` and the unused
         # `project --target all`, and failed after packaging when a release existed.
         "hub-release-projections/5.template",
+        # Pre-DD-270, when dbt-artifacts.zip was the tracked tree alone and the
+        # provenance sidecar was a tracked file inside it.
+        "hub-release-projections/6.template",
     ),
     # Pre-#1124 generation, before every action was pinned to a commit SHA.
     ".github/workflows/copilot-setup-steps.yml": (

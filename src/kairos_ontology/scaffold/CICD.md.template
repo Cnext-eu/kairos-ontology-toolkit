@@ -21,11 +21,29 @@ uv run kairos-ontology compile <domain> --explain --format json
 uv run kairos-ontology compile --all --emit --confirm-emit
 ```
 
-Emit every domain, not just the changed one. A domain's provenance records the hash of every
-authored file in its transitive import closure, so editing one domain's `.ttl` or contract
-makes the committed output of every domain that imports it stale. Emitting only the changed
-domain succeeds and reports success, and the drift gate below — which runs exactly the `--all`
-form — then fails on a hash-only diff.
+Emit every domain, not just the changed one. A domain reads every authored file in its
+transitive import closure, so editing one domain's `.ttl` or contract can change the generated
+models of every domain that imports it. Emitting only the changed domain succeeds and reports
+success, and the drift gate below — which runs exactly the `--all` form — then fails on what
+was left stale.
+
+### Concurrent pull requests
+
+The emitted tree holds no digest of the authored inputs (DD-270), so two pull requests conflict
+in Git only where their generated output overlaps. They can still affect each other without
+overlapping: one adds a property to a shared class, the other adds an entity that inherits it.
+Each passes on its own, and `main` then holds output that no emit produces, so `Full validation`
+fails on `main` and the drift gate fails on every open pull request.
+
+Prevent that in one of two ways:
+
+- **Merge queue (preferred).** Enable a merge queue in the ruleset for `main` and require the
+  `PR Validation` jobs. `pr-validate.yml` and `managed-check.yml` run on `merge_group`, so the
+  queue tests each pull request combined with current `main` and with everything queued ahead
+  of it, and merges only a combination that passes.
+- **Without a queue,** require branches to be up to date before merging. Each pull request
+  then merges `main` before it can merge, and CI validates the combined result. Emit again
+  only when the drift gate fails on that result.
 
 The emit ends by naming its run log (`Run log: .kairos/logs/...`), which holds every finding
 grouped by domain and gate. `uv run kairos-ontology logs show --group-by code` reads it back;
@@ -61,6 +79,10 @@ On a tag of a `main` commit whose `Full validation` run passed, the release does
 ontology validation. Any other tag, a hotfix tag included, is validated in the release.
 `dbt-artifacts.zip` and `powerbi-semantic-model.zip` are deterministic: the same commit always
 gives the same bytes, and each ships with a `.sha256` file.
+
+`dbt-artifacts.zip` is the tracked dbt package unchanged, plus one generated file per emitted
+domain: `metadata/<domain>.provenance.json`, the digest of every authored input that produced
+the package (DD-270). `kairos-ontology package-dbt-release` builds it.
 
 ### Power BI release artifact
 
