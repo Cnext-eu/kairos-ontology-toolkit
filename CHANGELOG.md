@@ -394,6 +394,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.40.0rc2] — 2026-12-23
+
+### Changed
+- **The dataplatform deploy workflow pins fabric-cicd 1.6.0** (was 1.5.0). The calls the
+  workflow makes are unchanged. One new check can reach a deploy: fabric-cicd now stops when
+  two items in scope share a type and a name, which Fabric would have refused anyway.
+  `update --upgrade` refreshes `deploy-powerbi-semantic-model.yml` in a dataplatform that has
+  not edited it.
+
+### Fixed
+- **A seed or model that only a properties-YAML test `ref()`s is now emitted (#1270).**
+  `compile --emit` used to publish an authored seed only when a `.sql` file in the binding's
+  dependency closure `ref()`ed it. A `relationships` test (`to: "ref('x')"`) or another
+  generic test argument in a published properties document -- a closure model's YAML, or a
+  seed's own `seeds/<name>.yml` -- never pulled its target in, so the downstream dbt project
+  silently disabled the test in every environment. Both closure walks now treat such a
+  `ref()` as an edge of the model or seed entry it sits in, and follow it to a fixpoint: a
+  seed's docs can pull in another seed, or the hub-authored `int_reference__*` union model a
+  DD-257 crosswalk tests against. Only test values count; YAML comments and descriptions do
+  not. Hubs that use the pattern will see extra seeds or models emitted under
+  `medallion/dbt/` and a changed provenance hash; hubs without it compile byte-identically.
+  A test `ref()` that names nothing authored and no generated model now gets a non-blocking
+  `dbt-source.properties-ref-unresolved` warning naming the properties document, because
+  dbt would disable that test.
+- **A measure with a dynamic format string can be deployed.** A measure that authors
+  `kairos-ext:measureFormatStringExpression` was emitted with both a static `formatString`
+  and a `formatStringDefinition`. Fabric refuses to import such a model ("has both
+  FormatString property and FormatStringDefinition property defined"), so a dynamic format
+  string could not be deployed at all. Such a measure now carries only
+  `formatStringDefinition`. `measureFormatString` stays required (DD-113) as the documented
+  fallback, so no hub needs to change. `emit-gold` now also fails a measure that carries
+  both (`gold.measure-format-conflict`), because the TOM validation accepts it and only
+  Fabric refused it (#1272).
+- **As-of columns (DD-269): five defects fixed.** Hubs that declare no as-of column are not
+  affected.
+  - **They can be hidden or excluded.** `goldHideColumn` and `goldExcludeColumn` on an
+    as-of column failed with `gold.unknown-hidden-column` / `gold.unknown-excluded-column`.
+    Both now work. An excluded days column still feeds its bucket, and an excluded bucket
+    takes its `_order` column with it. The order column cannot be excluded on its own.
+  - **Bucket labels are sized in bytes.** Fabric Warehouse sizes `VARCHAR(n)` in UTF-8
+    bytes, so an accented label such as "Non échu" was truncated and the dbt build failed.
+  - **The condition column is spelled as Silver spells it.** `asOfConditionColumn
+    "Status_Code"` for Silver `status_code` emitted `Status_Code` into the SQL.
+  - **A days column on a timestamp warns on a calendar outside UTC**
+    (`calendar.timestamp-day-is-stored-day`), as calendar roles already did. It counts
+    from the day the value was stored in. Excuse it on the table with a
+    `kairos-ext:practiceException` when the source stores local time.
+  - **All-blank condition values fail at compile** (`gold.as-of-condition-incomplete`)
+    instead of emitting `in ()`, which failed at dbt build (#1278).
+
+### Security
+- **pypdf raised to 7.2.0 or later; the dependency audit passes again.** pypdf before 7.2.0
+  could use a large amount of memory on a crafted PDF (GHSA-vxwm-8m4v-3m2w). The
+  requirement is now `pypdf>=7.2.0,<8`, so hubs get the fix on their next install, not only
+  the toolkit's lock. pillow's advisory GHSA-rr9w-vmjp-9cg9 (a crash in `ImageMath` integer
+  division) has no fixed release yet. It is recorded as deliberately ignored, with the
+  reason: pillow comes in only through python-pptx in the optional `documents` extra, and
+  nothing calls `ImageMath`. The audit failure blocked stable releases (#1280).
+
 ## [5.40.0rc1] — 2026-12-23
 
 ### Added
