@@ -40,6 +40,10 @@ Your tests reach the dataplatform with the closure that the binding's `ref()`s s
 (DD-261):
 - **A closure model's own properties file**, such as `int_<source>__<entity>.yml`, is
   published whole, with its `data_tests`, even when no binding selects that model.
+- **A model or seed a published properties test `ref()`s**, such as a `relationships`
+  test's `to:` in a model's YAML or a seed's `seeds/<name>.yml`, is published with the
+  closure, so dbt does not disable the test. A test `ref()` that names nothing authored
+  or generated warns `dbt-source.properties-ref-unresolved`.
 - **A singular test** under `tests/` is published when every `ref()` it makes resolves to a
   published model or seed.
 - **A generic test** (`{% test name(...) %}`) under `tests/` is published when a published

@@ -616,3 +616,150 @@ def test_the_scan_still_reports_a_ref_nothing_declares(caplog):
     assert "no_such_model" in warned, warned
     # ...and the declared contract beside it stays quiet.
     assert "ref('customer_stage')" not in warned, warned
+
+
+# --- #1270: ref() in published properties YAML is a closure edge ---------------------------
+
+_RELATIONSHIPS = "      - name: customer_id\n        data_tests:\n" \
+    "          - relationships: {{to: \"ref('{target}')\", field: code}}\n"
+
+
+def _model_docs(name: str, target: str) -> str:
+    return f"version: 2\nmodels:\n  - name: {name}\n    columns:\n" + _RELATIONSHIPS.format(
+        target=target
+    )
+
+
+def _seed_docs(name: str, target: str) -> str:
+    return f"version: 2\nseeds:\n  - name: {name}\n    columns:\n" + _RELATIONSHIPS.format(
+        target=target
+    )
+
+
+def _properties_ref_hub(tmp_path: Path, target: str) -> Path:
+    """A contracted model whose upstream ``stg_party`` YAML tests a ref no SQL makes."""
+    hub = _use_contracted_customer(
+        _hub(tmp_path), "select customer_id, customer_name from {{ ref('stg_party') }}\n"
+    )
+    models = hub / "integration" / "transforms" / "dbt" / "models"
+    (models / "stg_party.sql").write_text(
+        "select customer_id, customer_name from {{ source('crm', 'customers') }}\n",
+        encoding="utf-8",
+    )
+    (models / "stg_party.yml").write_text(_model_docs("stg_party", target), encoding="utf-8")
+    return hub
+
+
+def test_inputs_walk_follows_model_and_seed_properties_refs():
+    binding = _contracted_binding()
+    scope = _scope_with_inputs(
+        ProvenanceInput(
+            "integration/transforms/dbt/models/customer_stage.sql", "select 1 as customer_id\n"
+        ),
+        ProvenanceInput(
+            "integration/transforms/dbt/models/schema.yml",
+            _model_docs("customer_stage", "odq_rule"),
+        ),
+        ProvenanceInput("integration/transforms/dbt/seeds/odq_rule.csv", "code\nA\n"),
+        ProvenanceInput(
+            "integration/transforms/dbt/seeds/odq_rule.yml",
+            _seed_docs("odq_rule", "int_reference__field"),
+        ),
+        ProvenanceInput(
+            "integration/transforms/dbt/models/int_reference__field.sql",
+            "select * from {{ ref('field') }}\n",
+        ),
+        ProvenanceInput("integration/transforms/dbt/seeds/reference/field.csv", "code\nA\n"),
+    )
+
+    closures, diagnostics = _dbt_dependency_closures((binding,), scope)
+
+    assert diagnostics == ()
+    (closure,) = closures
+    assert closure.sql_paths == (
+        "integration/transforms/dbt/models/customer_stage.sql",
+        "integration/transforms/dbt/models/int_reference__field.sql",
+    )
+    assert closure.seed_paths == (
+        "integration/transforms/dbt/seeds/odq_rule.csv",
+        "integration/transforms/dbt/seeds/reference/field.csv",
+    )
+    assert closure.seed_properties_paths == ("integration/transforms/dbt/seeds/odq_rule.yml",)
+    assert closure.properties_unresolved == ()
+
+
+def test_inputs_walk_flags_a_properties_ref_matching_model_and_seed():
+    binding = _contracted_binding()
+    scope = _scope_with_inputs(
+        ProvenanceInput(
+            "integration/transforms/dbt/models/customer_stage.sql", "select 1 as customer_id\n"
+        ),
+        ProvenanceInput(
+            "integration/transforms/dbt/models/schema.yml", _model_docs("customer_stage", "dup")
+        ),
+        ProvenanceInput("integration/transforms/dbt/models/dup.sql", "select 1\n"),
+        ProvenanceInput("integration/transforms/dbt/seeds/dup.csv", "id\n1\n"),
+    )
+
+    _, diagnostics = _dbt_dependency_closures((binding,), scope)
+
+    assert [item.code for item in diagnostics] == ["dbt-source.dependency-ambiguous"]
+
+
+def test_properties_ref_pulls_seed_into_plan_and_both_walks_agree(tmp_path):
+    """The #1270 repro end to end: the seed is planned, and the two walks name one closure."""
+    from kairos_ontology.core.compiler.dbt_source import resolve_dbt_model_dependency_paths
+
+    hub = _properties_ref_hub(tmp_path, "odq_required_field")
+    seeds = hub / "integration" / "transforms" / "dbt" / "seeds" / "hub-lists"
+    seeds.mkdir(parents=True)
+    (seeds / "odq_required_field.csv").write_text("code\nA\n", encoding="utf-8")
+
+    result = compile_domain(hub, "party", CompileMode.EMIT)
+
+    assert result.succeeded, [item.render() for item in result.diagnostics.items]
+    planned = {item.source_path for item in result.plan.dbt_dependencies}
+    assert "integration/transforms/dbt/seeds/hub-lists/odq_required_field.csv" in planned
+    assert "integration/transforms/dbt/models/stg_party.yml" in planned
+    binding = load_entity_binding(
+        (hub / "integration" / "bindings" / "customer.binding.yaml").read_text(encoding="utf-8"),
+        path="customer.binding.yaml",
+    )
+    filesystem = {
+        path.relative_to(hub.resolve()).as_posix()
+        for path in resolve_dbt_model_dependency_paths(binding, hub)
+    }
+    assert filesystem == {
+        item.source_path for item in result.plan.dbt_dependencies if item.kind != "properties"
+    }
+    assert "dbt-source.properties-ref-unresolved" not in {
+        item.code for item in result.diagnostics.items
+    }
+
+
+def test_dangling_properties_ref_is_a_non_blocking_warning(tmp_path):
+    hub = _properties_ref_hub(tmp_path, "nowhere")
+
+    result = compile_domain(hub, "party", CompileMode.EMIT)
+
+    assert result.succeeded, [item.render() for item in result.diagnostics.items]
+    (warning,) = [
+        item
+        for item in result.diagnostics.items
+        if item.code == "dbt-source.properties-ref-unresolved"
+    ]
+    assert warning.severity.value == "warning"
+    assert warning.location.path == "integration/transforms/dbt/models/stg_party.yml"
+    assert "'nowhere'" in warning.message and "disable" in warning.message
+    assert "models/stg_party.yml" in {item.path for item in result.plan.dbt_dependencies}
+
+
+def test_properties_ref_to_a_generated_model_is_not_warned_about(tmp_path):
+    hub = _properties_ref_hub(tmp_path, "customer")
+
+    result = compile_domain(hub, "party", CompileMode.EMIT)
+
+    assert result.succeeded, [item.render() for item in result.diagnostics.items]
+    assert "dbt-source.properties-ref-unresolved" not in {
+        item.code for item in result.diagnostics.items
+    }

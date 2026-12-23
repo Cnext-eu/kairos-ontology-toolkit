@@ -13,6 +13,7 @@ import yaml
 from kairos_ontology.core.compiler import CompileError, load_entity_binding
 from kairos_ontology.core.compiler.dbt_source import (
     contract_target_class,
+    properties_entry_refs,
     resolve_dbt_model_dependency_paths,
     resolve_dbt_model_source,
     validate_contract_target_class,
@@ -686,3 +687,193 @@ def test_a_column_outside_the_combined_test_stays_nullable(tmp_path: Path) -> No
     relation = _resolve(tmp_path, _with_combined_not_null({"arguments": {"columns": []}}))
 
     assert relation.columns[1].nullable
+
+
+# --- #1270: ref() in published properties YAML is a closure edge ---------------------------
+
+
+def _transforms(hub: Path) -> Path:
+    return hub / "integration" / "transforms" / "dbt"
+
+
+def _seed(hub: Path, name: str, *, docs: str | None = None, folder: str = "hub-lists") -> Path:
+    seeds = _transforms(hub) / "seeds" / folder
+    seeds.mkdir(parents=True, exist_ok=True)
+    csv_path = seeds / f"{name}.csv"
+    csv_path.write_text("field_code\nA\n", encoding="utf-8")
+    if docs is not None:
+        (seeds / f"{name}.yml").write_text(docs, encoding="utf-8")
+    return csv_path
+
+
+def _relationships_test(target: str) -> dict:
+    return {"relationships": {"to": f"ref('{target}')", "field": "field_code"}}
+
+
+def _closure(hub: Path) -> tuple[Path, ...]:
+    binding = load_entity_binding(_binding(), path="customer.binding.yml")
+    return resolve_dbt_model_dependency_paths(binding, hub)
+
+
+def _closure_model_docs(hub: Path, columns: list[dict]) -> None:
+    """Properties for ``stg_customer``, a closure model no binding selects."""
+    (_transforms(hub) / "models" / "intermediate" / "stg_customer.yml").write_text(
+        yaml.safe_dump(
+            {"version": 2, "models": [{"name": "stg_customer", "columns": columns}]},
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_closure_model_yaml_relationships_test_pulls_in_its_seed(tmp_path: Path) -> None:
+    """The #1270 repro: no SQL refs the seed, only a closure model's YAML test does."""
+    hub = _hub(tmp_path)
+    seed = _seed(hub, "odq_required_field")
+    _closure_model_docs(
+        hub,
+        [{"name": "customer_id", "data_tests": [_relationships_test("odq_required_field")]}],
+    )
+
+    assert seed.resolve() in _closure(hub)
+
+
+def test_dbt_1_10_arguments_spelling_and_entry_level_tests_count() -> None:
+    text = yaml.safe_dump(
+        {
+            "version": 2,
+            "models": [
+                {
+                    "name": "m",
+                    "tests": [{"relationships": {"arguments": {"to": "ref('a')"}}}],
+                    "columns": [{"name": "c", "data_tests": [_relationships_test("b")]}],
+                },
+                {"name": "no_tests", "columns": [{"name": "c", "data_tests": ["not_null"]}]},
+            ],
+            "seeds": [{"name": "s", "data_tests": [{"accepted": {"ref_model": "ref('c')"}}]}],
+        }
+    )
+
+    assert properties_entry_refs(text) == {"m": frozenset({"a", "b"}), "s": frozenset({"c"})}
+
+
+def test_seed_docs_ref_pulls_in_another_seed_to_a_fixpoint(tmp_path: Path) -> None:
+    hub = _hub(tmp_path)
+    second_docs = yaml.safe_dump(
+        {
+            "version": 2,
+            "seeds": [
+                {
+                    "name": "odq_rule_required_field",
+                    "columns": [
+                        {"name": "field_code", "data_tests": [_relationships_test("third")]}
+                    ],
+                }
+            ],
+        }
+    )
+    second = _seed(hub, "odq_rule_required_field", docs=second_docs)
+    first_docs = second_docs.replace("odq_rule_required_field", "first").replace(
+        "ref('third')", "ref('odq_rule_required_field')"
+    )
+    _seed(hub, "first", docs=first_docs)
+    third = _seed(hub, "third")
+    sql_path = _transforms(hub) / "models" / "intermediate" / "int_customer.sql"
+    sql_path.write_text(
+        "select * from {{ ref('stg_customer') }} join {{ ref('first') }} on 1 = 1\n",
+        encoding="utf-8",
+    )
+
+    paths = _closure(hub)
+
+    assert second.resolve() in paths
+    assert second.with_suffix(".yml").resolve() in paths
+    assert third.resolve() in paths
+
+
+def test_seed_docs_ref_to_a_union_model_pulls_in_the_model(tmp_path: Path) -> None:
+    """DD-257 crosswalk: seed docs ref() a hub-authored union model no SQL refs."""
+    hub = _hub(tmp_path)
+    models = _transforms(hub) / "models" / "intermediate"
+    union = models / "int_reference__mode.sql"
+    union.write_text("select * from {{ ref('mode') }}\n", encoding="utf-8")
+    shipped = _seed(hub, "mode", folder="reference")
+    crosswalk_docs = yaml.safe_dump(
+        {
+            "version": 2,
+            "seeds": [
+                {
+                    "name": "crosswalk",
+                    "columns": [
+                        {
+                            "name": "field_code",
+                            "data_tests": [_relationships_test("int_reference__mode")],
+                        }
+                    ],
+                }
+            ],
+        }
+    )
+    _seed(hub, "crosswalk", docs=crosswalk_docs)
+    (models / "int_customer.sql").write_text(
+        "select * from {{ ref('stg_customer') }} join {{ ref('crosswalk') }} on 1 = 1\n",
+        encoding="utf-8",
+    )
+
+    paths = _closure(hub)
+
+    assert union.resolve() in paths
+    assert shipped.resolve() in paths
+
+
+def test_ref_in_a_yaml_comment_or_description_is_ignored(tmp_path: Path) -> None:
+    hub = _hub(tmp_path)
+    seed = _seed(hub, "odq_required_field")
+    (_transforms(hub) / "models" / "intermediate" / "stg_customer.yml").write_text(
+        textwrap.dedent("""\
+            version: 2
+            models:
+              - name: stg_customer
+                description: "Checked against ref('odq_required_field') by hand."
+                columns:
+                  - name: customer_id
+                    # - relationships: {to: "ref('odq_required_field')", field: field_code}
+                    data_tests:
+                      - not_null:
+                          description: "see ref('odq_required_field')"
+            """),
+        encoding="utf-8",
+    )
+
+    assert seed.resolve() not in _closure(hub)
+
+
+def test_unparseable_properties_document_has_no_entries() -> None:
+    assert properties_entry_refs("models: [unclosed\n") == {}
+    assert properties_entry_refs("- just a list\n") == {}
+
+
+def test_unresolved_properties_ref_is_skipped_not_raised(tmp_path: Path) -> None:
+    """The target may be a generated Silver model; the plan walk decides whether to warn."""
+    hub = _hub(tmp_path)
+    _closure_model_docs(
+        hub, [{"name": "customer_id", "data_tests": [_relationships_test("customer")]}]
+    )
+
+    paths = _closure(hub)
+
+    assert {path.stem for path in paths} == {"int_customer", "stg_customer"}
+
+
+def test_properties_ref_matching_model_and_seed_is_ambiguous(tmp_path: Path) -> None:
+    hub = _hub(tmp_path)
+    _seed(hub, "dup")
+    (_transforms(hub) / "models" / "intermediate" / "dup.sql").write_text(
+        "select 1 as field_code\n", encoding="utf-8"
+    )
+    _closure_model_docs(hub, [{"name": "customer_id", "data_tests": [_relationships_test("dup")]}])
+
+    with pytest.raises(CompileError) as excinfo:
+        _closure(hub)
+
+    assert excinfo.value.diagnostics[0].code == "dbt-source.dependency-ambiguous"
