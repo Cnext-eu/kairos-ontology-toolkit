@@ -144,3 +144,24 @@ Both signals are already separate at the point of rendering, so the split is exa
 The stereotype is now independent of the stub decision. Every imported class carries one whether
 or not it lists members — without it, a class drawn with members is indistinguishable from a
 domain-local one, which would trade one misreading for another.
+
+### Amended (#862): an imported subclass is not an ancestor
+
+The amendment above kept the stub for an "inheritance ancestor **or descendant**", because its
+members are listed on the classes that inherit them. That holds for an ancestor only. Nothing in
+the diagram inherits from an imported *subclass* of a domain class, so its members appeared
+nowhere: with `party:Party` local and `ref:Agent rdfs:subClassOf party:Party` carrying
+`ref:agentCode`, `Agent` was an empty box.
+
+Only a superclass is a stub now. An imported subclass lists its members, except those a
+superclass drawn in the same diagram already lists; the inheritance edge leads to them. A class
+that is both an ancestor and a descendant keeps the stub, because its heir carries the members.
+The header states the rule.
+
+### Amended (#861): stale diagrams are removed, after a full run only
+
+`project --target erd` records the files it wrote in `.kairos-projection-manifest.json` and
+removes recorded files a later run no longer writes, as `ddd` does (DD-230). A run that did not
+draw every domain (`--ontology`, a domain that failed to load or to draw) removes nothing and
+leaves the hub-wide master alone. The same guard now protects `ddd`, where such a run deleted the
+other domains' files. Diagrams from before the manifest are named on each run and never deleted.

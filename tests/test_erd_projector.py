@@ -3,10 +3,17 @@
 """Unit and CLI-level tests for the binding-independent ERD projector (issue #631)."""
 
 
+import json
+
+import pytest
 from rdflib import BNode, Graph, Literal, Namespace, RDF, RDFS, OWL, XSD
 
 from kairos_ontology.core.projections.erd_projector import generate_erd_artifacts
-from kairos_ontology.core.projector import run_projections
+from kairos_ontology.core.projector import (
+    _PROJECTION_MANIFEST_NAME,
+    ProjectionRunError,
+    run_projections,
+)
 
 NS = "http://example.com/order#"
 ORDER = Namespace(NS)
@@ -445,6 +452,48 @@ class TestRelationshipOnlyEndpoints:
         assert "#string street" in content
 
 
+class TestImportedSubclasses:
+    """#862: an imported class that specializes a domain class has no heir in the diagram,
+    so drawing it as an empty stub hid its members altogether."""
+
+    @staticmethod
+    def _graph():
+        """``ref:Agent`` and its parent ``ref:Actor``, both imported; Agent is a Customer."""
+        g = _base_graph()
+        for cls in (REF.Agent, REF.Actor):
+            g.add((cls, RDF.type, OWL.Class))
+        g.add((REF.Agent, RDFS.subClassOf, ORDER.Customer))
+        g.add((REF.Agent, RDFS.subClassOf, REF.Actor))
+        for prop, owner in ((REF.agentCode, REF.Agent), (REF.actorName, REF.Actor)):
+            g.add((prop, RDF.type, OWL.DatatypeProperty))
+            g.add((prop, RDFS.domain, owner))
+            g.add((prop, RDFS.range, XSD.string))
+        return g
+
+    def _block(self, graph):
+        content = generate_erd_artifacts(graph, NS, "order")["order-erd.mmd"]
+        assert "Customer <|-- Agent" in content
+        return content.split("class Agent {")[1].split("}")[0]
+
+    def test_its_own_members_are_rendered(self):
+        assert "        string agentCode" in self._block(self._graph())
+        assert "<<ont/ref>>" in self._block(self._graph())
+
+    def test_members_its_drawn_superclass_lists_are_not_repeated(self):
+        block = self._block(self._graph())
+        assert "customerName" not in block
+        # Actor is not in the diagram, so this member would appear nowhere else.
+        assert "#string actorName" in block
+
+    def test_a_subclass_that_is_also_an_ancestor_stays_a_stub(self):
+        g = self._graph()
+        g.add((ORDER.Broker, RDF.type, OWL.Class))
+        g.add((ORDER.Broker, RDFS.subClassOf, REF.Agent))
+        assert "agentCode" not in self._block(g)
+        content = generate_erd_artifacts(g, NS, "order")["order-erd.mmd"]
+        assert "#string agentCode" in content.split("class Broker {")[1].split("}")[0]
+
+
 class TestReDeclaredImportedClasses:
     """#805: `kairos-design-domain` directs authors to reuse a reference-model class and
     re-declare its IRI locally to attach labels. Such a class keeps its reference-model
@@ -649,3 +698,110 @@ class TestCliLevelProjection:
         )
 
         assert (output_dir / "architecture" / "erd").exists()
+
+
+_DOMAIN = """\
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix : <https://example.test/ont/{name}#> .
+<https://example.test/ont/{name}> a owl:Ontology .
+:{cls} a owl:Class .
+"""
+
+
+@pytest.mark.parametrize("target", ["erd", "ddd"])
+class TestStaleFilesOfOtherDomains:
+    """#861: a renamed domain's diagram stayed in the tracked lane. Removing it must not
+    remove the files of a domain this run merely did not look at, which `ddd` did."""
+
+    @pytest.fixture
+    def hub(self, tmp_path):
+        ontologies = tmp_path / "hub" / "model" / "ontologies"
+        ontologies.mkdir(parents=True)
+        for name in ("vessel", "party"):
+            text = _DOMAIN.format(name=name, cls=name.title())
+            (ontologies / f"{name}.ttl").write_text(text, encoding="utf-8")
+        return ontologies
+
+    @staticmethod
+    def _project(source, target):
+        output = source if source.is_dir() else source.parent
+        output = output.parents[2] / "publish"
+        run_projections(
+            ontologies_path=source, catalog_path=None, output_path=output, target=target
+        )
+        return output / "architecture" / target
+
+    @staticmethod
+    def _files(lane):
+        return {
+            path.relative_to(lane).as_posix(): path.read_text(encoding="utf-8")
+            for path in lane.rglob("*")
+            if path.is_file()
+        }
+
+    def test_a_run_over_one_ontology_deletes_nothing(self, hub, target):
+        lane = self._project(hub, target)
+        before = self._files(lane)
+        assert _PROJECTION_MANIFEST_NAME in before
+        self._project(hub / "party.ttl", target)
+        assert set(self._files(lane)) >= set(before)
+        assert self._files(lane)[_PROJECTION_MANIFEST_NAME] == before[_PROJECTION_MANIFEST_NAME]
+
+    def test_a_domain_that_does_not_load_keeps_its_files(self, hub, target):
+        lane = self._project(hub, target)
+        before = self._files(lane)
+        (hub / "vessel.ttl").write_text("this is not turtle", encoding="utf-8")
+        with pytest.raises(ProjectionRunError):
+            self._project(hub, target)
+        assert set(self._files(lane)) >= set(before)
+
+    def test_a_domain_that_fails_to_draw_keeps_its_files(self, hub, target, monkeypatch):
+        from kairos_ontology.core import projector
+
+        lane = self._project(hub, target)
+        before = self._files(lane)
+        real = projector._run_projection
+
+        def failing(target_name, graph, output, templates, namespace, shapes, name, **kwargs):
+            if name == "vessel":
+                raise RuntimeError("cannot draw")
+            return real(
+                target_name, graph, output, templates, namespace, shapes, name, **kwargs
+            )
+
+        monkeypatch.setattr(projector, "_run_projection", failing)
+        self._project(hub, target)
+        assert set(self._files(lane)) >= set(before)
+
+
+class TestStaleErd:
+    hub = TestStaleFilesOfOtherDomains.hub
+    _project = staticmethod(TestStaleFilesOfOtherDomains._project)
+
+    def test_a_renamed_domain_leaves_no_diagram_behind(self, hub, capsys):
+        lane = self._project(hub, "erd")
+        (hub / "vessel.ttl").rename(hub / "vessel-maritime.ttl")
+        self._project(hub, "erd")
+        assert not (lane / "vessel-erd.mmd").exists()
+        recorded = json.loads((lane / _PROJECTION_MANIFEST_NAME).read_text(encoding="utf-8"))
+        assert recorded == {
+            "files": ["master-class-diagram.mmd", "party-erd.mmd", "vessel-maritime-erd.mmd"]
+        }
+        assert "removed 1 stale erd" in capsys.readouterr().out
+
+    def test_a_file_no_run_recorded_is_named_on_every_run_and_kept(self, hub, capsys):
+        lane = hub.parents[2] / "publish" / "architecture" / "erd"
+        lane.mkdir(parents=True)
+        (lane / "old-erd.mmd").write_text("classDiagram\n", encoding="utf-8")
+        for _ in range(2):
+            self._project(hub, "erd")
+            assert "old-erd.mmd" in capsys.readouterr().out
+        assert (lane / "old-erd.mmd").is_file()
+
+    def test_a_run_over_one_ontology_keeps_the_hub_wide_master(self, hub):
+        lane = self._project(hub, "erd")
+        master = lane / "master-class-diagram.mmd"
+        before = master.read_bytes()
+        assert b"class Vessel" in before
+        self._project(hub / "party.ttl", "erd")
+        assert master.read_bytes() == before

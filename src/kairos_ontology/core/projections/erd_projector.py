@@ -427,6 +427,7 @@ def _class_block(
     stub: bool = False,
     external: bool = False,
     node_id: Optional[str] = None,
+    carried: frozenset[str] = frozenset(),
 ) -> str:
     """Render one Mermaid ``classDiagram`` class block.
 
@@ -435,7 +436,12 @@ def _class_block(
     classes that inherit them, prefixed ``#``, so repeating them here would double every
     inherited attribute in the diagram. It is wrong for a class reached only across an
     object property: nothing inherits from it, so blanking it means its attributes
-    appear nowhere in the diagram at all (#804). The caller decides which case applies.
+    appear nowhere in the diagram at all (#804). It is equally wrong for an imported
+    *subclass* of a domain class, which has no heir in the diagram either (#862). The
+    caller decides which case applies.
+
+    *carried* holds the property IRIs a drawn superclass already lists. An imported
+    subclass leaves them out: the inheritance edge leads to them.
 
     *external* is the separate question of whether the class comes from another model,
     and drives the stereotype alone. Every imported class carries one, members or not --
@@ -454,8 +460,8 @@ def _class_block(
         lines.append("    }")
         return "\n".join(lines)
 
-    own = _datatype_properties(graph, cls)
-    seen = {str(prop) for prop in own}
+    own = [prop for prop in _datatype_properties(graph, cls) if str(prop) not in carried]
+    seen = {str(prop) for prop in own} | carried
     inherited: list[URIRef] = []
     for ancestor in _ancestors(graph, cls):
         for prop in _datatype_properties(graph, ancestor):
@@ -528,7 +534,8 @@ def generate_erd_artifacts(
         "%% An imported class is stereotyped with the model it comes from. One reached as",
         "%% a superclass is drawn as a stub with no members -- they are listed, prefixed #,",
         "%% on the classes that inherit them. One reached across a relationship lists its",
-        "%% own members, because nothing else in the diagram carries them.",
+        "%% own members, because nothing else in the diagram carries them. An imported",
+        "%% subclass lists the members its superclass here does not show.",
         "%% A member prefixed # is inherited from a superclass; an edge labelled",
         "%% (inherited) is declared on a superclass and applies to this class.",
         "%% An edge labelled a / b is one owl:inverseOf pair drawn once: read left to right",
@@ -570,8 +577,12 @@ def _render_class_diagram(working_graph: Graph, classes: list[URIRef]) -> list[s
     # hides them completely -- the mirror image of the #678 defect, one hop across an
     # edge (#804). A class that is both keeps the stub: the heir still lists its members.
     lines: list[str] = []
+    # An imported *subclass* of a local class is no ancestor: nothing here inherits from
+    # it, so it lists the members its drawn superclasses do not already show (#862).
     inheritance_stubs = {parent for parent, _ in inheritance}
-    inheritance_stubs |= {subclass for _, subclass in inheritance}
+    parents_of: dict[URIRef, set[URIRef]] = {}
+    for parent, subclass in inheritance:
+        parents_of.setdefault(subclass, set()).add(parent)
     # Ids are assigned once over every class the diagram will draw, because a collision
     # is a property of the rendered set rather than of any one class (#806).
     node_ids = _node_ids(local | external)
@@ -585,6 +596,12 @@ def _render_class_diagram(working_graph: Graph, classes: list[URIRef]) -> list[s
                 stub=cls in inheritance_stubs,
                 external=True,
                 node_id=node_ids[cls],
+                carried=frozenset(
+                    str(prop)
+                    for parent in parents_of.get(cls, ())
+                    for owner in (parent, *_ancestors(working_graph, parent))
+                    for prop in _datatype_properties(working_graph, owner)
+                ),
             )
         )
 
