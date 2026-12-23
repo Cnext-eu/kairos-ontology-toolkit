@@ -414,6 +414,24 @@ class TestNotebook:
         assert entry["id"] == "AVOID_FLOATING_POINT_DATA_TYPES"
         assert entry["fabric"] == "compile-diagnostic"
 
+    def test_a_quoted_word_in_a_rule_name_matches_either_quote(self):
+        """Seen in a live run: Semantic Link Labs writes 'Date', upstream writes "Date"."""
+        from kairos_ontology.core.projections.dbt.bpa_notebook import (
+            _normalise,
+            notebook_profile,
+            render_notebook_content,
+        )
+
+        name = _normalise("Provide format string for 'Date' columns")
+        assert name in notebook_profile()["rules"]
+        assert name == _normalise('[Formatting] Provide format string for "Date" columns')
+        # The notebook normalises what the library returns with its own copy of the function.
+        source = render_notebook_content().split("def normalise(name):")[1].split("def ")[0]
+        scope: dict = {}
+        exec("def normalise(name):" + source, scope)
+        for given in ("Provide format string for 'Date' columns", '[X] A "b"  C.'):
+            assert scope["normalise"](given) == _normalise(given)
+
     def test_the_templates_hold_no_scaffold_placeholder(self):
         """`update --refresh-workflows` will not install a missing file holding one."""
         from kairos_ontology.cli.workflow_refresh import _PLACEHOLDER

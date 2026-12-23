@@ -192,9 +192,9 @@ _LIVE_WORKFLOW_TEMPLATE_DIGESTS: dict[str, str] = {
     "dataplatform/.github/workflows/promote.yml.template":
         "708d7dd2cb855bb6fafebd5d4f487b9b0408de2ab48ac107c3c1ab546eb59673",
     "dataplatform/.github/workflows/deploy-powerbi-semantic-model.yml.template":
-        "89e82c28872ee819d2913e1a76143e370d91cc8ed3366a70419935e1a412a062",
+        "97badac8ed9984422b3f9ef31438307a8b6d597ca71653eb3809292fdebbccee",
     "dataplatform/fabric/KairosModelBpa.Notebook/notebook-content.py.template":
-        "baf5ed9412d24b097e5e05215fa9f110c9821f2320faf3d14c1d31acc743d6a2",
+        "6bb74aed19b8db492820d107e67d860c085bd1e7dc9f43849629d76a11211948",
     "dataplatform/fabric/KairosModelBpa.Notebook/.platform.template":
         "696c070e628a7d7a2435e54fe1abf384f1efb293124ad3e2b0112112cf368144",
 }

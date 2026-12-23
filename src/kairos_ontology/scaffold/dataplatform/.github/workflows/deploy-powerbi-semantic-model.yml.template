@@ -750,6 +750,9 @@ jobs:
                             " nothing to report.")
                   execution = {
                       "parameters": {
+                          # Fabric blocks `%pip install` in a run started by a job unless
+                          # this is set, and the notebook then fails at its first cell.
+                          "_inlineInstallationEnabled": {"value": True, "type": "bool"},
                           "dataset": {"value": dataset, "type": "string"},
                           "workspace": {"value": workspace_id, "type": "string"},
                           "semantic_mode": {

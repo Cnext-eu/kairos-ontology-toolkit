@@ -484,6 +484,14 @@ class TestInitDataplatform:
         assert "next(Path(" not in step
         assert '(platform.parent / "definition").rglob("*.tmdl")' in step
 
+    def test_the_bpa_step_allows_the_notebook_to_install_its_library(self, dataplatform_output):
+        """#982: a live run failed at `%pip install`, which Fabric blocks in a job run."""
+        wf = dataplatform_output / ".github" / "workflows" / "deploy-powerbi-semantic-model.yml"
+        step = wf.read_text(encoding="utf-8").split("Advisory Best Practice Analyzer run")[1]
+        assert '"_inlineInstallationEnabled": {"value": True, "type": "bool"}' in step
+        notebook = dataplatform_output / "fabric/KairosModelBpa.Notebook/notebook-content.py"
+        assert "%pip install semantic-link-labs==" in notebook.read_text(encoding="utf-8")
+
     def test_the_bpa_step_notes_an_unframed_direct_lake_model(self, dataplatform_output):
         _, workflow = self._deploy(dataplatform_output)
         step = next(

@@ -171,6 +171,22 @@ More from that run:
 - Not explained: more than 20 minutes after the Viewer role was removed, the account, listed
   on neither the workspace nor the warehouse, still read every row over the SQL endpoint.
 
+### Again on 5.40.0rc4 (2026-12-23)
+
+Built with dbt 1.12.8 and dbt-fabric 1.12.0, `personas --object-id session`:
+
+- **Lookup copies are filtered (#1200 B1).** All eight personas passed, the copy included. With
+  the grants of `be-antwerp`, a model deployed before the filter shows all 61 rows of
+  `security_lookup_dim_client`; rc4 shows 15. Both show the same 9 invoices, and query times did
+  not differ (medians of 5 fresh sessions, 115 to 130 ms). The tables are small; the cost on a
+  large lookup table was not measured.
+- **`kairos_not_padded` needs its end marker.** On the warehouse `'BE ' <> trim('BE ')` is false;
+  the test reports `' BE'`, `'BE '` and `' BE '`.
+- **The workspace identity works now.** With the connection and permissions of 2026-12-08
+  unchanged, a model bound to it refreshed, and an admin's query returned every row. So the
+  earlier failure was not a missing permission; the likely cause is a delay before the permission
+  took effect. A restricted user through this connection is still to be tested.
+
 ## The grant filter at size
 
 `grants_scale.py` runs on top of a `grants_run` deployment and measures what the filter

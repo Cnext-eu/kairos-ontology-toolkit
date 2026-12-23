@@ -3187,6 +3187,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-deploy-powerbi-semantic-model/10.template",
         # fabric-cicd pinned at 1.5.0, before the bump to 1.6.0.
         "dataplatform-deploy-powerbi-semantic-model/11.template",
+        # Pre-#982 dry run: the BPA notebook ran with its `%pip install` blocked by Fabric.
+        "dataplatform-deploy-powerbi-semantic-model/12.template",
     ),
     # DD-240: the notebook embeds the BPA profile, which moved to version 2.
     "fabric/KairosModelBpa.Notebook/notebook-content.py": (
@@ -3199,6 +3201,8 @@ _SUPERSEDED_WORKFLOW_TEMPLATES: dict[str, tuple[str, ...]] = {
         "dataplatform-bpa-notebook/4.template",
         # Semantic Link Labs pinned at 0.18.1, before the bump to 0.19.0.
         "dataplatform-bpa-notebook/5.template",
+        # Pre-#982 dry run: rule names that quote a word did not match the profile.
+        "dataplatform-bpa-notebook/6.template",
     ),
 }
 
