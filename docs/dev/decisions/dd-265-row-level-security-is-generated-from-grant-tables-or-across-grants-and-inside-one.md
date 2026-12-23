@@ -252,3 +252,20 @@ with no row in the list sees nothing.
 
 **Rejected:** a per-table term on the grant table (`grantNotApplicableTable`). It would say
 the same as declaring every dimension, through a second term and a second set of rules.
+
+## Amendment (#1200): inputs that fail silently now warn
+
+Three mistakes gave a user fewer rows than meant, without a word:
+
+- a grant value or user with a space around it. `kairos_not_padded` reports it. Both sides of
+  the comparison get an end marker, because SQL Server ignores trailing spaces;
+- a user column holding another kind of value than `identityExpression` compares.
+  `kairos_user_identity_format` checks the shape: an object id, a user principal name, or
+  either. It accepts a guest's `#EXT#` form, which Microsoft documents as possible, and cannot
+  tell an e-mail alias from a user principal name;
+- a fact with an active and an inactive relationship to one filtered dimension.
+  `security.inactive-role-unfiltered` names the inactive one, per grant table. A grant table
+  matched on the fact itself is left alone, because it names its columns there.
+
+All three warn. A bad grant shows too little, never too much, so it does not stop a deploy, and
+following one role only can be the intent.

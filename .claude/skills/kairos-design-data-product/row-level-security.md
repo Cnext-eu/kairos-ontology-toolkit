@@ -92,6 +92,10 @@ access:
   distinct object properties (`hasClient`, `hasShipper`) and `kairos-design-mapping` to bind
   them, if they do not exist yet.
 
+`security.inactive-role-unfiltered` warns when a fact relies on a relationship while it has a
+second, inactive one to the same filtered dimension: grants follow the active role only. Ask the
+user whether the other role gives access too, and if so target both role columns on the fact.
+
 **Multi-valued roles** (several consignees per job) cannot be one column. Use a list with a
 lookup: match the job's key, look the granted party up in the bridge, with a role condition:
 

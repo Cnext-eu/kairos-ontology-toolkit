@@ -47,7 +47,11 @@ Before writing anything, agree on:
   give it one, such as `-1`.
 - **The identity.** `objectId` (`USEROBJECTID()`, recommended for a portal that embeds reports
   with an effective identity, which needs the fixed-identity connection of step 5), `upn`
-  (`USERPRINCIPALNAME()`) or `upnOrObjectId` (either matches).
+  (`USERPRINCIPALNAME()`) or `upnOrObjectId` (either matches). **Guest users:** Microsoft
+  does not guarantee what `USERPRINCIPALNAME()` returns for them. It is usually their own
+  address (`ann@partner.com`), and can be the `#EXT#` form
+  (`ann_partner.com#EXT#@<tenant>.onmicrosoft.com`). Use `objectId` for guests, or let a real
+  guest open a card that shows the value; "Test as role" shows your own.
 
 Model the access-relevant relationships as distinct, role-specific columns in Gold
 (`local_client_code`, `shipper_code`). Filtering a role bridge with bidirectional security
@@ -586,6 +590,11 @@ side to the many side. When the whole product is shaped (`emit-gold`, or `compil
   `CALCULATE([Total Revenue], REMOVEFILTERS('dim_date'), TREATAS(VALUES('dim_date'[full_date]), 'fact_charge'[job_reporting_period_date]))`.
   Declare both columns as `measureColumnDependency`. They count as the relationship's
   endpoints, not as values the measure reads, so the measure stays on the fact;
+- a fact with two relationships to one filtered dimension (a job's shipper and its consignee)
+  follows the active one only, so a user does not see the jobs granted through the other role
+  alone. This is a warning, `security.inactive-role-unfiltered`, because it can be what you
+  want. If both roles give access, put each role's business key on the fact and target them
+  together: `kairos-ext:targetColumn "Job.shipper_code", "Job.consignee_code"`;
 - dimensions are public by default. List a dimension that must be secured too in
   `kairos-ext:securityProtectedTable "dim_customer"`; at least one grant table must then
   reach it. A protected dimension may not filter a table on which a dimension ORs several
@@ -660,7 +669,9 @@ the rows:
 | Test | On | Severity | Catches |
 |---|---|---|---|
 | `not_null` | user column, grant id | error | a grant with no user |
+| `kairos_user_identity_format` | user column | warn | a value that is not the kind `identityExpression` compares, such as a display name: that user sees no rows. It checks the shape only, so an e-mail alias passes |
 | `not_null`, `kairos_not_blank` | every dimension column | warn | a blank dimension: that grant gives nothing |
+| `kairos_not_padded` | user column, every text dimension | warn | a space before or after the value (`" BE"`): it may match nothing |
 | `dbt_utils.unique_combination_of_columns` | user + grant id, or the whole row without one | warn | the same grant loaded twice |
 | `relationships` to the dimension, the wildcard excluded | a dimension column | warn | a value the dimension does not have: a typo, or a deleted customer |
 

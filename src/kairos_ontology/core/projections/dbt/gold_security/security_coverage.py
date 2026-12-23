@@ -38,6 +38,9 @@ from ..gold_specs import (
 from ..policy_specs import GoldTableRole
 
 _RULE = "DD-263-security"
+#: A relationship between a secured table and a dimension the policy filters does not carry
+#: the filter, because another one between the same two tables is the active one (#1200).
+INACTIVE_ROLE_UNFILTERED = "security.inactive-role-unfiltered"
 _SECURED_ROLES = (GoldTableRole.FACT, GoldTableRole.BRIDGE)
 
 
@@ -183,7 +186,7 @@ def check_security_coverage(
     *,
     calculation_groups: tuple[GoldCalculationGroupSpec, ...] = (),
 ) -> tuple[GoldAdvisory, ...]:
-    """Raise every coverage hole together; return the warnings (none today)."""
+    """Raise every coverage hole together; return the warnings."""
     by_name = {table.name.casefold(): table for table in tables}
     names = {key: table.name for key, table in by_name.items()}
     for item in relationships:  # the calendar is related but not a product table (#1188)
@@ -243,7 +246,62 @@ def check_security_coverage(
     )
     if findings:
         raise GoldContractError.collected(findings)
-    return ()
+    return _inactive_roles(security, by_name, relationships, public)
+
+
+def _inactive_roles(
+    security: GoldSecuritySpec,
+    by_name: dict[str, GoldTableSpec],
+    relationships: tuple[GoldRelationshipSpec, ...],
+    public: set[str],
+) -> tuple[GoldAdvisory, ...]:
+    """Warn when a filter follows one of a table's roles for a dimension and not the other.
+
+    A shipment with a shipper and a consignee has two relationships to the customer
+    dimension, and only one can be active. A grant for a customer then shows the shipments
+    it is the shipper of and hides those it is the consignee of. That can be the intent,
+    so it warns (#1200). A grant table matched on the table itself names its columns
+    there, so it is left alone.
+    """
+    edges = _downstream(relationships)
+    active: dict[tuple[str, str], GoldRelationshipSpec] = {}
+    for item in relationships:
+        if item.is_active:
+            active[item.source_table.casefold(), item.target_table.casefold()] = item
+    advisories: list[GoldAdvisory] = []
+    for grant in security.grant_tables:
+        matched = {name.casefold() for name in grant.target_tables if grant.matched_on(name)}
+        filtered = _reached(matched, edges)
+        for item in relationships:
+            many, one = item.source_table.casefold(), item.target_table.casefold()
+            carrier = active.get((many, one))
+            table = by_name.get(many)
+            if (
+                item.is_active
+                or carrier is None
+                or table is None
+                or table.role not in _SECURED_ROLES
+                or many in public
+                or many in matched
+                or one not in filtered
+            ):
+                continue
+            advisories.append(
+                GoldAdvisory(
+                    INACTIVE_ROLE_UNFILTERED,
+                    f"grant table {grant.schema}.{grant.table_name} filters "
+                    f"{item.source_table!r} through {item.source_table}.{carrier.source_column} "
+                    f"-> {item.target_table} only. {item.source_table}.{item.source_column} -> "
+                    f"{item.target_table} is inactive, so a user does not see the rows "
+                    "granted through that role alone. If that role gives access too, put "
+                    f"its business key on {item.source_table!r} and name both role columns "
+                    "there in one grantTarget; if it does not, no change is needed",
+                    table.resource_uri,
+                )
+            )
+    return tuple(
+        sorted(set(advisories), key=lambda entry: (entry.resource_uri, entry.message))
+    )
 
 
 def _check_skipped_but_reached(
