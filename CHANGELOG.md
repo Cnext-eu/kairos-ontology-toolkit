@@ -5,16 +5,13 @@ All notable changes to the Kairos Ontology Toolkit are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Release status.** **5.36.0** is the latest GA release (2026-12-06). A minor release on
-> top of 5.35.0's row-level security (DD-263):
+> **Release status.** **5.40.0** is the latest GA release (2026-12-23). Its entry below has the
+> main changes and the upgrade notes. **Upgrading from an older release?** Read the upgrade
+> notes of every minor release in between as well: 5.37.0, 5.38.0 and 5.39.0 below, and the
+> notes for 5.36.0 and earlier here.
 >
-> - **The security coverage check is fixed and can no longer pass silently** (#1188). It
->   crashed when the route to an uncovered fact ran through the calendar, and `compile
->   --check` reported that crash as a note and exited 0. A product that requires security now
->   fails with `security.coverage-unchecked` when its coverage cannot be proven.
-> - **A lookup target can test several columns, ORed** (#1189), like a direct target.
-> - **The hub MCP server is opt-in (DD-264)**, and a failed Windows install rolls back
->   instead of leaving the hub pinned and broken (#1180).
+> **5.36.0** fixed the security coverage check so that it can no longer pass silently (#1188),
+> let a lookup target test several columns (#1189), and made the hub MCP server opt-in (DD-264).
 >
 > **What to expect on the first run after upgrading from 5.35.0.** A hub with security
 > enabled should re-run `compile --all --check`: facts that passed on 5.35.0 may now be
@@ -393,6 +390,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CHANGELOG.md edit in a PR that does not bump __version__.
 -->
 ## [Unreleased]
+
+## [5.40.0] — 2026-12-23
+
+General availability of the 5.40 line. Everything under `5.40.0rc1` to `5.40.0rc4` below is part
+of this release; only the notebook fix under "Fixed" landed after rc4. The main changes:
+
+- **Row-level security closes a gap (#1200).** The hidden `security_lookup_*` tables of a policy
+  with a lookup were readable in full by a user with Build permission. They are now filtered to
+  the rows the user's own grants look up. Checked on a Fabric workspace with rc4. New warnings
+  report access rules that silently hide rows, and a grant list can be declared not applicable
+  on a fact it does not reach (#1273).
+- **Fewer merge conflicts and faster builds in hubs.** Provenance files leave the tracked dbt
+  package (DD-270), and null checks run as one query per model (DD-271).
+- **A Silver schema per domain** with `kairos-ext:silverSchema` (DD-272).
+- **Fixes** for as-of columns (#1278), dynamic format strings (#1272), seeds that only a test
+  refers to (#1270), stale diagrams (#861), and the GDPR scan's advice (#1112).
+
+### Upgrade notes
+- Run `update --upgrade`, then the regeneration commands it prints, `project --target erd
+  --target ddd` included, and commit the output. The emitted Silver and Gold YAML, the class
+  diagrams and `macros/kairos_security_tests.sql` change in every hub, the tracked
+  `metadata/<domain>.provenance.json` files are removed, and the drift gate fails until the
+  result is committed.
+- **A hub whose security policy has a lookup must also release and deploy its semantic model.**
+  The lookup tables stay unfiltered in the deployed model until then.
+- A consumer that read a provenance file from the Git package finds it in the release's
+  `dbt-artifacts.zip`.
+- Hubs that use `gdprSatelliteOf` may see more warnings from `validate --gdpr`.
+
+### Fixed
+- **The advisory BPA notebook now runs after a deploy (#982).** Fabric blocks `%pip install` in
+  a notebook started by a job, so the notebook failed at its first cell and the deploy only
+  logged a warning. The deploy workflow now sets `_inlineInstallationEnabled`. Found in the first
+  live run. Get it with `kairos-ontology update --refresh-workflows`. **If you declared the deploy
+  workflow customized, add the parameter to its BPA step by hand.**
+- The notebook recognises rules whose name quotes a word, such as "Provide format string for
+  'Date' columns". It reported them as `unprofiled`.
 
 ## [5.40.0rc4] — 2026-12-23
 
