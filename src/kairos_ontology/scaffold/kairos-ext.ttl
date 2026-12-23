@@ -36,7 +36,7 @@
 
 kairos-ext:silverSchema a owl:AnnotationProperty ;
     rdfs:label "silver schema"@en ;
-    rdfs:comment "Target Delta Lake / Fabric schema name (R1). Default: silver_{domain}."@en ;
+    rdfs:comment "Warehouse schema of the domain's Silver models, on the domain's owl:Ontology (#1267, DD-272). Default: silver, shared by every domain. Letters, digits and underscores only; the model files stay under models/silver/<domain>/ whatever the schema."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
@@ -159,7 +159,7 @@ kairos-ext:conditionalOnType a owl:AnnotationProperty ;
 
 kairos-ext:goldSchema a owl:AnnotationProperty ;
     rdfs:label "gold schema"@en ;
-    rdfs:comment "Target Fabric Warehouse schema name for the gold layer (G1). Default: gold_{domain}."@en ;
+    rdfs:comment "Warehouse schema of the domain's Gold tables (G1), required with goldProductProfile. Convention: gold_<domain> with the domain's hyphens as underscores (gold_reference_data); name schemas by layer and domain, never by data product (#1267). A value that is not a plain identifier warns with gold.schema-not-portable."@en ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 

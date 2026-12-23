@@ -55,6 +55,32 @@ and not configurable. Emission is manifest-owned and atomic: `.kairos-compile-ma
 records every file the compiler owns, so a re-emit prunes what is no longer generated and
 refuses to overwrite a file it does not own.
 
+## Warehouse schemas
+
+Each generated model sets its warehouse schema in its own `config()`; `dbt_project.yml`
+declares none.
+
+- **Silver** lands in `silver` for every domain. A domain that needs its own schema, so
+  that SQL access can be granted per domain (`GRANT SELECT ON SCHEMA::silver_financial`),
+  sets it on its ontology:
+
+  ```turtle
+  <https://example.org/ontology/financial> a owl:Ontology ;
+      kairos-ext:silverSchema "silver_financial" .
+  ```
+
+  The model files stay under `models/silver/<domain>/`. The value must be a plain
+  identifier (letters, digits, underscores); `silver_data-quality` fails with
+  `silver.schema-invalid`. Changing it moves the domain's tables to the new schema on the
+  next build: grant the new schema and drop the old tables once nothing reads them.
+- **Gold** lands in the domain's `goldSchema`. Use `gold_<domain>` with underscores
+  (`gold_reference_data`); a hyphenated name warns with `gold.schema-not-portable`.
+
+Name schemas by layer and domain, never by data product or environment: a product is a
+semantic model that reads tables and creates no schema, and the environment is the
+workspace. Power BI row-level security does not protect the SQL endpoint, so per-schema
+grants are how a domain's tables are kept from users who may only read the report.
+
 ## Review what the emit reported
 
 The emit's last line names its run log, a JSON-lines file under the repository root's `.kairos/logs/` that holds
