@@ -59,11 +59,12 @@ _LOGICAL_ID = "5f1d8c2a-3b7e-4e0a-9c41-6a2b8e7d0f38"
 
 
 def _normalise(name: str) -> str:
-    """Upstream prefixes each name with ``[Category] ``; Semantic Link Labs does not."""
+    """Upstream prefixes each name with ``[Category] ``; Semantic Link Labs does not, and
+    it writes ``'Date'`` where upstream writes ``"Date"``."""
     name = name.strip()
     if name.startswith("[") and "]" in name:
         name = name.split("]", 1)[1]
-    return " ".join(name.lower().rstrip(".").split())
+    return " ".join(name.lower().replace('"', "'").rstrip(".").split())
 
 
 def notebook_profile() -> dict:
@@ -108,7 +109,7 @@ def normalise(name):
     name = name.strip()
     if name.startswith("[") and "]" in name:
         name = name.split("]", 1)[1]
-    return " ".join(name.lower().rstrip(".").split())
+    return " ".join(name.lower().replace('"', "'").rstrip(".").split())
 
 
 def excused_by_annotation():
