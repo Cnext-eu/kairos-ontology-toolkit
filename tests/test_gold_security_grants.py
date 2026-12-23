@@ -31,6 +31,7 @@ from kairos_ontology.core.projections.dbt.gold_security.security_normalize impor
 )
 from kairos_ontology.core.projections.dbt.gold_security.security_render import (
     _role_permissions,
+    lookup_filters,
     security_report,
     table_filters,
 )
@@ -41,7 +42,10 @@ from kairos_ontology.core.projections.dbt.gold_security.security_sources import 
 from kairos_ontology.core.projections.dbt.gold_specs import (
     GoldColumnSpec,
     GoldContractError,
+    GoldGrantLookupSpec,
+    GoldGrantTargetSpec,
     GoldRelationshipSpec,
+    GoldSecuritySpec,
     GoldTableSpec,
 )
 from kairos_ontology.core.projections.dbt.policy_common import PolicyNormalizationError
@@ -51,6 +55,7 @@ from kairos_ontology.core.projections.dbt.policy_specs import (
     GoldTableRole,
 )
 from tests.rls_synthetic import dax_eval, grant_oracle, oracle
+from tests.rls_synthetic.fixtures import grant_list_spec
 from tests.rls_synthetic.grant_oracle import Dimension, GrantPolicy
 
 _HEADER = """@prefix tms: <https://example.test/security/tms#> .
@@ -814,6 +819,102 @@ def test_a_list_may_look_its_values_up():
     }
 
 
+def _shared_copy(*lists) -> GoldSecuritySpec:
+    """Lists that all read ``security_lookup_link``: ``(name, key, condition, type)``."""
+    return GoldSecuritySpec(
+        resource_uri="urn:test#S",
+        identity_expression="objectId",
+        grant_tables=tuple(
+            grant_list_spec(
+                name,
+                *(
+                    GoldGrantTargetSpec(
+                        table,
+                        ("job_no",),
+                        GoldGrantLookupSpec(
+                            "link", key, "job_no", "role" if roles else "", tuple(roles)
+                        ),
+                    )
+                    for table in ("dim_job", "fact_claim")
+                ),
+                tmdl_type=kind,
+                wildcard="" if kind == "int64" else "*",
+            )
+            for name, key, roles, kind in lists
+        ),
+    )
+
+
+_LINKS = [
+    {"job_no": "J1", "party": "ACME", "staff": 0, "role": "CONSIGNEE"},
+    {"job_no": "J2", "party": "ACME", "staff": 7, "role": "SHIPPER"},
+    {"job_no": "J3", "party": "OTHER", "staff": 7, "role": "SHIPPER"},
+    {"job_no": "J4", "party": "OTHER", "staff": None, "role": "CONSIGNEE"},
+]
+
+
+@pytest.mark.parametrize(
+    ("parties", "staff", "copy", "jobs"),
+    [
+        (["ACME"], [7], ["J1", "J2", "J3"], set()),  # party reaches J1 only, staff J2 and J3
+        (["OTHER"], [0], ["J1", "J4"], set()),
+        (["ACME"], [0], ["J1"], {"J1"}),
+        (["*"], [7], ["J2", "J3"], {"J2", "J3"}),  # the wildcard opens no lookup row
+        (["*"], [], [], set()),
+        ([], [None], [], set()),  # a blank grant does not match the blank staff of J4
+    ],
+)
+def test_two_lists_sharing_a_lookup_copy_each_keep_their_rows(parties, staff, copy, jobs):
+    """#1200: the copy's filter is the OR of its readers, each with its own key,
+    condition and type. It never takes a row from a lookup, and adds none beyond them."""
+    security = _shared_copy(
+        ("Parties", "party", ("CONSIGNEE",), "string"), ("Staff", "staff", (), "int64")
+    )
+    (body,) = lookup_filters(security).values()
+    # Two targets read the copy in the same way: one term per reader, not per target.
+    assert body.count("[party] IN") == body.count("[staff] IN") == 1
+    ctx = dax_eval.Context(
+        "u@example.test",
+        "u",
+        {
+            "link": _LINKS,
+            "dim_job": [{"job_no": f"J{n}"} for n in range(1, 5)],
+            "grant_Parties": [{"user_reference": "u", "key_reference": v} for v in parties],
+            "grant_Staff": [{"user_reference": "u", "key_reference": v} for v in staff],
+        },
+        lookup_filters(security),
+    )
+    seen = dax_eval.visible(body, "security_lookup_link", ctx)
+    assert [row["job_no"] for row in seen] == copy
+    shown = dax_eval.visible(table_filters(security)["dim_job"], "dim_job", ctx)
+    assert {row["job_no"] for row in shown} == jobs
+
+
+def test_a_lookup_copy_is_filtered_in_the_role_and_listed_in_the_report():
+    security = shape(policy_ttl(dimensions=_MODE_LOOKUP, grant_id=""))
+    copy = "security_lookup_fact_consignment"
+    assert lookup_filters(security) == {
+        copy: "\n".join(
+            [
+                "VAR __allowed_1 =",
+                "    CALCULATETABLE (",
+                "        VALUES ( 'grant_StaffGrants'[mode_reference] ),",
+                "        'grant_StaffGrants'[user_reference] = USEROBJECTID (),",
+                "        TRIM ( 'grant_StaffGrants'[mode_reference] ) <> \"\"",
+                "    )",
+                "RETURN",
+                f"    '{copy}'[mode] IN __allowed_1",
+            ]
+        )
+    }
+    assert f"\ttablePermission {copy} = ```" in _role_permissions(
+        security, table_filters(security)
+    )
+    report = security_report(security)
+    assert report["filtered_lookups"] == [copy]
+    assert copy not in report["filtered_tables"]
+
+
 @pytest.mark.parametrize(
     ("modes", "jobs"),
     [
@@ -833,6 +934,7 @@ def test_a_looked_up_list_matches_the_oracle(modes, jobs):
         "u@example.test",
         "u",
         {"dim_job": rows, "fact_consignment": CONSIGNMENTS, "grant_StaffGrants": grants},
+        lookup_filters(security),
     )
     shown = dax_eval.visible(table_filters(security)["dim_job"], "dim_job", ctx)
     assert {row["job_no"] for row in shown} == jobs

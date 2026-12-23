@@ -112,17 +112,17 @@ def test_country_permissions_reach_invoices_only_through_the_snowflake(roles: st
 def test_every_product_table_is_one_the_oracle_knows(definition: Path):
     tables = {path.stem for path in (definition / "tables").glob("*.tmdl")}
     hidden = {f"grant_{name}" for name in rls_hub.GRANT_KEYS}
-    hidden.add(f"security_lookup_{rls_hub.DIM_CLIENT}")
+    hidden.add(rls_hub.LOOKUP_COPY)
     assert tables - hidden == set(rls_hub.ROW_KEYS)
 
 
-def _context(persona: generate.Persona, rows, grants) -> dax_eval.Context:
+def _context(persona: generate.Persona, rows, grants, filters) -> dax_eval.Context:
     tables = dict(rows)
     for name, key in rls_hub.GRANT_KEYS.items():
         tables[f"grant_{name}"] = [
             {"user_reference": user, key: value} for user, value in grants.get(name, [])
         ]
-    return dax_eval.Context(upn=persona.upn, object_id=persona.object_id, tables=tables)
+    return dax_eval.Context(persona.upn, persona.object_id, tables, filters)
 
 
 @pytest.mark.parametrize("persona", generate.PERSONAS, ids=lambda item: item.name)
@@ -131,7 +131,7 @@ def test_generated_filters_match_the_committed_expectation(roles: str, persona):
     rows, grants = rls_hub.product_rows(), generate.grant_rows()
     expectation = rls_hub.expected_for(persona, rows, grants)
     filters = dax_eval.table_filters(roles, rls_hub.ROLE)
-    ctx = _context(persona, rows, grants)
+    ctx = _context(persona, rows, grants, filters)
 
     own = {
         table: dax_eval.visible(filters[table], table, ctx) if table in filters else rows[table]
@@ -149,8 +149,13 @@ def test_generated_filters_match_the_committed_expectation(roles: str, persona):
             sorted([row["user_reference"], row[key]] for row in own)
             == (expectation["grants"][table])
         )
+    copy = dax_eval.visible(filters[rls_hub.LOOKUP_COPY], rls_hub.LOOKUP_COPY, ctx)
+    assert sorted(row["client_id"] for row in copy) == (
+        rls_hub.expected_lookup(persona, rows, grants)
+    )
     # Facts carry no filter of their own: they are reached through relationships only.
     assert set(filters) == {
+        rls_hub.LOOKUP_COPY,
         rls_hub.DIM_COUNTRY,
         rls_hub.DIM_CLIENT,
         *(f"grant_{n}" for n in rls_hub.GRANT_KEYS),

@@ -10,13 +10,14 @@ them unread. String comparison is case-insensitive, as in the engine.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 class UnknownShape(ValueError):
     """The generated DAX holds a construct this interpreter does not model."""
 
 
+LOOKUP_PREFIX = "security_lookup_"
 _FUNCTIONS = {"USERPRINCIPALNAME ()": "upn", "USEROBJECTID ()": "objectId"}
 _COLUMN = r"'(?P<{0}t>[^']+)'\[(?P<{0}c>[^\]]+)\]"
 _ALLOWED = re.compile(
@@ -45,6 +46,9 @@ _TERM_NUMBER_WILDCARD = re.compile(r"^(?P<w>-?\d+) IN (?P<var>__allowed_\d+)$")
 _TERM_ANY_VALUE = re.compile(r"^NOT ISEMPTY \( (?P<var>__allowed_\d+) \)$")
 _TERM_COLUMN = re.compile(r"^" + _COLUMN.format("x") + r" IN (?P<var>__(?:allowed|reached)_\d+)$")
 
+#: A lookup copy's own filter repeats the lookup's condition (#1200).
+_TERM_LITERALS = re.compile(r"^" + _COLUMN.format("x") + r" IN \{ (?P<values>[^}]*) \}$")
+
 # DD-265: the user's grants, and one row of the target table tested against each of them.
 _GRANTS = re.compile(
     r"VAR (?P<var>__grants_\d+) =\s*CALCULATETABLE \(\s*'(?P<gt>[^']+)',\s*(?P<who>.+?)\n\s*\)",
@@ -65,6 +69,20 @@ class Context:
     object_id: str
     #: model table name -> rows (grant tables as dicts, others as dicts)
     tables: dict[str, list[dict[str, str]]]
+    #: ``{table: row filter}`` of the role. A lookup copy is read through its own filter,
+    #: as if the engine applied it there too: the stricter reading of the two (#1200).
+    filters: dict[str, str] = field(default_factory=dict)
+
+
+def table_rows(table: str, ctx: Context) -> list[dict[str, str]]:
+    """A model table's rows before any filter; a lookup copy has those of its source."""
+    if table not in ctx.tables and table.startswith(LOOKUP_PREFIX):
+        return ctx.tables[table.removeprefix(LOOKUP_PREFIX)]
+    return ctx.tables[table]
+
+
+def _literals(text: str) -> set[str]:
+    return {_fold(item.strip().strip('"').replace('""', '"')) for item in text.split(",")}
 
 
 def _fold(value):
@@ -108,19 +126,17 @@ def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
         values[match.group("var")] = {_fold(key) for key in keys}
     for match in _REACHED.finditer(body):
         table = match.group("rt")
-        if not table.startswith("security_lookup_"):
+        if not table.startswith(LOOKUP_PREFIX):
             raise UnknownShape(f"lookup reads {table!r}, not a hidden security_lookup_ copy")
-        source = table.removeprefix("security_lookup_")
+        if table not in ctx.filters:
+            raise UnknownShape(f"lookup reads {table!r}, which the role does not filter")
         keys = values[match.group("source")]
         condition = None
         if match.group("values") is not None:
-            condition = {
-                _fold(item.strip().strip('"').replace('""', '"'))
-                for item in match.group("values").split(",")
-            }
+            condition = _literals(match.group("values"))
         values[match.group("var")] = {
             _fold(row[match.group("rc")])
-            for row in ctx.tables[source]
+            for row in visible(ctx.filters[table], table, ctx)
             if _fold(row[match.group("lc")]) in keys
             and (condition is None or _fold(row[match.group("cc")]) in condition)
         }
@@ -257,7 +273,7 @@ def visible(filter_body: str, table: str, ctx: Context) -> list[dict[str, str]]:
     head, expression = filter_body.split("RETURN", 1)
     variables = _variables(head, ctx)
     predicate = _compile(" ".join(expression.split()), table, variables)
-    return [row for row in ctx.tables[table] if predicate(row)]
+    return [row for row in table_rows(table, ctx) if predicate(row)]
 
 
 def _compile(text: str, table: str, variables: dict[str, set[str]]):
@@ -289,4 +305,9 @@ def _compile(text: str, table: str, variables: dict[str, set[str]]):
             raise UnknownShape(f"filter on {table!r} reads {match.group('xt')!r}")
         column, allowed = match.group("xc"), variables[match.group("var")]
         return lambda row: _fold(row[column]) in allowed
+    if (match := _TERM_LITERALS.fullmatch(text)) is not None:
+        if match.group("xt") != table:
+            raise UnknownShape(f"filter on {table!r} reads {match.group('xt')!r}")
+        column, literals = match.group("xc"), _literals(match.group("values"))
+        return lambda row: _fold(row[column]) in literals
     raise UnknownShape(f"filter term {text!r}")
