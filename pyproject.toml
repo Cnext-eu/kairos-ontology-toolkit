@@ -27,8 +27,10 @@ dependencies = [
     # Document parsing for business discovery (DD-060) and Parquet source import:
     #   pypdf   — extract text from PDF artifacts in .import/businessdiscovery/
     #   pyarrow — read Parquet source/data files (also exposed via the [parquet] extra)
-    # >=6.21.4: earlier releases carry 18 published advisories; <7 until pypdf 7 is evaluated.
-    "pypdf>=6.21.4,<7",
+    # >=7.2.0: earlier releases carry published advisories (the last, GHSA-vxwm-8m4v-3m2w, is
+    # a memory blow-up from a crafted cmap). 7.0 dropped Python 3.9 and old deprecations; the
+    # PdfReader / extract_text calls core.document_text makes are unchanged.
+    "pypdf>=7.2.0,<8",
     "pyarrow>=14.0.0",
     # JSON-Schema validation of archetype catalog files (issue #203 / DD-090).
     "jsonschema>=4.0.0",

@@ -32,7 +32,14 @@ from pathlib import Path
 PIP_AUDIT = "pip-audit@2.10.1"
 #: Advisories deliberately accepted, each with the reason. Empty: keep it that way unless a
 #: fix is genuinely unavailable, and say why next to the id.
-IGNORED: dict[str, str] = {}
+IGNORED: dict[str, str] = {
+    "CVE-2026-137940": (
+        "pillow (GHSA-rr9w-vmjp-9cg9): ImageMath integer divide/modulo of INT32_MIN by -1 "
+        "crashes. No fixed release yet. pillow reaches us only through python-pptx in the "
+        "optional documents extra, and neither it nor the toolkit calls ImageMath. Remove "
+        "this entry when pillow publishes a fix (#1280)."
+    ),
+}
 #: Not on PyPI (a GitHub-Release wheel), so pip-audit cannot look it up.
 UNAUDITABLE = ("kairos-ontology-referencemodels",)
 
