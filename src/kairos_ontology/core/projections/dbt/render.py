@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
@@ -49,7 +50,14 @@ from .quality_renderers import (
     render_dq_test,
 )
 from .sources_catalog import canonical_sources_yaml
-from .specs import CoverageSpec, ModelOutcome, SchemaKind, SilverModelKind, SourceCatalogSpec
+from .specs import (
+    CoverageSpec,
+    ModelOutcome,
+    SchemaKind,
+    SchemaModelSpec,
+    SilverModelKind,
+    SourceCatalogSpec,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -290,6 +298,19 @@ The `macros/` folder contains platform-abstraction macros:
     return artifacts
 
 
+def _silver_schema_models(
+    shaped: ShapedProject, names: Collection[str] | None = None
+) -> tuple[SchemaModelSpec, ...]:
+    """Return the Silver schema models of *shaped*, only those named in *names* if given."""
+    return tuple(
+        model
+        for document in shaped.schema_documents
+        if document.kind is SchemaKind.SILVER
+        for model in document.models
+        if names is None or model.name in names
+    )
+
+
 def render_project_config(plan: MaterializationPlan) -> dict[str, str]:
     """Render a standalone project configuration through the render authority."""
     env = _template_environment(plan.adapter.template_root)
@@ -404,7 +425,15 @@ def render_canonical_project(
         # `models/gold/<domain>` config block and `_existing_gold_domains()` already
         # scans for it, but nothing ever rendered them here, so Gold had no installable
         # packaging path and had to be hand-copied downstream (issue #665).
-        artifacts.update(render_gold_dbt_artifacts(shaped.gold_product, plan.gold))
+        artifacts.update(
+            render_gold_dbt_artifacts(
+                shaped.gold_product,
+                plan.gold,
+                # Only the Silver models this package emits: a Gold test is left out only
+                # where the same build runs the Silver test it would repeat (DD-271).
+                _silver_schema_models(shaped, canonical_names),
+            )
+        )
     artifacts.update(_render_project_config(plan, env))
     macro_root = Path(plan.adapter.template_root) / "macros"
     for name in shaped.macros.names:
@@ -530,7 +559,11 @@ def render_project(
             physical_models=(plan.silver.models if plan.silver is not None else ()),
         )
     if shaped.gold_product is not None and plan.gold is not None:
-        artifacts.update(render_gold_dbt_artifacts(shaped.gold_product, plan.gold))
+        artifacts.update(
+            render_gold_dbt_artifacts(
+                shaped.gold_product, plan.gold, _silver_schema_models(shaped)
+            )
+        )
     if plan.silver is not None and plan.silver.models:
         from ..medallion_silver_projector import generate_silver_artifacts
 

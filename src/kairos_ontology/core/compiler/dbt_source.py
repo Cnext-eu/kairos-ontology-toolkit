@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 import yaml
 
 from .. import yaml_io
-from ..dbt_contracts import SUPPORTED_ADAPTERS, canonical_adapters
+from ..dbt_contracts import SUPPORTED_ADAPTERS, canonical_adapters, combined_not_null_columns
 from ..projections.dbt.policy_normalize import _source_type
 from .adapter import ResolvedColumn, ResolvedRelation
 from .bindings import EntityBinding
@@ -542,6 +542,9 @@ def _contract_columns(
         )
     columns: list[ResolvedColumn] = []
     seen: set[str] = set()
+    # DD-271: a model-level `kairos_not_null_columns` declares its columns not null exactly
+    # as a `not_null` test on each would.
+    combined = combined_not_null_columns(model)
     for index, raw in enumerate(raw_columns):
         if not isinstance(raw, dict):
             raise _failure(
@@ -576,11 +579,16 @@ def _contract_columns(
                 f"dbt output column {name!r} tests and constraints must be lists",
                 "contractPath",
             )
-        declared_not_null = any(
-            test == "not_null" or (isinstance(test, dict) and "not_null" in test) for test in tests
-        ) or any(
-            isinstance(constraint, dict) and constraint.get("type") == "not_null"
-            for constraint in constraints
+        declared_not_null = (
+            name in combined
+            or any(
+                test == "not_null" or (isinstance(test, dict) and "not_null" in test)
+                for test in tests
+            )
+            or any(
+                isinstance(constraint, dict) and constraint.get("type") == "not_null"
+                for constraint in constraints
+            )
         )
         columns.append(
             ResolvedColumn(

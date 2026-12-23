@@ -21,6 +21,7 @@ from .mapping_renderers import (
     render_mapping_join_condition,
 )
 from .mapping_specs import MappingContractError
+from .null_tests import combine_not_null_tests
 from .silver_contract import (
     canonical_type_label,
     silver_column_marker,
@@ -642,6 +643,12 @@ def _schema_context(
     # when every column actually has a data_type, so an unbound/documentation
     # -only model doesn't silently emit an enforced-but-untyped contract.
     contract_enforced = bool(columns) and all(column.get("data_type") for column in columns)
+    data_tests = [thaw_value(test) for test in model.data_tests]
+    # DD-271: one query for every non-null column instead of one per column. Done at render
+    # time, so the spec keeps the per-column test the Gold renderer reads as a guarantee.
+    not_null_test = combine_not_null_tests(columns)
+    if not_null_test is not None:
+        data_tests.append(not_null_test)
     return {
         "name": model.name,
         "description": model.description,
@@ -655,7 +662,7 @@ def _schema_context(
         "ontology_class": model.ontology_class,
         "ontology_iri": model.ontology_iri,
         "ontology_version": model.ontology_version,
-        "data_tests": [thaw_value(test) for test in model.data_tests],
+        "data_tests": data_tests,
     }
 
 

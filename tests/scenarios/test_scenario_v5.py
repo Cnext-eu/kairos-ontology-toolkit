@@ -400,7 +400,15 @@ def test_v5_scenario_check_explain_and_deterministic_plan():
     customer_name = next(
         column for column in customer["columns"] if column["name"] == "customer_name"
     )
-    assert "not_null" in customer_name["tests"]
+    # DD-271: checked by the model's one null test, not by a test of its own.
+    assert "not_null" not in customer_name.get("tests", [])
+    null_tests = [
+        test["kairos_not_null_columns"]["arguments"]["columns"]
+        for test in customer["data_tests"]
+        if isinstance(test, dict) and "kairos_not_null_columns" in test
+    ]
+    assert len(null_tests) == 1
+    assert "customer_name" in null_tests[0]
 
 
 def test_v5_external_reference_resolves_cross_domain_parent_and_emits_ref(tmp_path):

@@ -55,93 +55,78 @@ models:
           iso_year: 2026
       config:
         severity: warn
+  - kairos_not_null_columns:
+      arguments:
+        columns:
+        - date_key
+        - full_date
+        - year_number
+        - quarter_number
+        - month_number
+        - month_name
+        - year_month
+        - month_start_date
+        - day_of_month
+        - day_of_week
+        - weekday_name
+        - week_number
+        - week_start_date
+        - iso_year
+        - day_offset
+        - fiscal_year_start_month
+        - week_pattern
+        - calendar_locale
+        - calendar_time_zone
+        - period_closure_policy
   columns:
   - name: date_key
     description: YYYYMMDD date key.
     tests:
-    - not_null
     - unique
   - name: full_date
     description: Calendar date.
     tests:
-    - not_null
     - unique
   - name: year_number
     description: Calendar year.
-    tests:
-    - not_null
   - name: quarter_number
     description: Calendar quarter, 1-4.
-    tests:
-    - not_null
   - name: month_number
     description: Calendar month, 1-12.
-    tests:
-    - not_null
   - name: month_name
     description: Full month name, in the warehouse's language (English by default).
-    tests:
-    - not_null
   - name: year_month
     description: Year and month as yyyy-MM, e.g. 2026-12.
-    tests:
-    - not_null
   - name: month_start_date
     description: First day of the month; a date-typed month for axes and month-level
       relationships.
-    tests:
-    - not_null
   - name: day_of_month
     description: Day of the month, 1-31.
-    tests:
-    - not_null
   - name: day_of_week
     description: ISO 8601 day of the week, 1 (Monday) to 7 (Sunday).
-    tests:
-    - not_null
   - name: weekday_name
     description: Full weekday name, in the warehouse's language (English by default).
-    tests:
-    - not_null
   - name: week_number
     description: ISO 8601 week of the year, 1-53.
-    tests:
-    - not_null
   - name: week_start_date
     description: Monday that starts the ISO week; sorts and groups weeks across a
       year boundary.
-    tests:
-    - not_null
   - name: iso_year
     description: 'ISO 8601 week-numbering year: the year of the week''s Thursday.
       Pairs with week_number.'
-    tests:
-    - not_null
   - name: day_offset
     description: 'Whole days from the build''s as-of date: 0 on that day, -1 the day
       before. Filter relative dates on it rather than on TODAY(), which is UTC in
       the service.'
-    tests:
-    - not_null
   - name: fiscal_year_start_month
     description: Declared fiscal year start month, from the calendar profile.
-    tests:
-    - not_null
   - name: week_pattern
     description: Declared week-numbering convention, from the calendar profile.
-    tests:
-    - not_null
   - name: calendar_locale
     description: Declared locale, from the calendar profile.
-    tests:
-    - not_null
   - name: calendar_time_zone
     description: Declared time zone, from the calendar profile.
-    tests:
-    - not_null
   - name: period_closure_policy
     description: Declared period-closure policy, from the calendar profile.
-    tests:
-    - not_null
   - name: is_holiday
     description: Whether the date is a holiday; null when no holiday source is configured.

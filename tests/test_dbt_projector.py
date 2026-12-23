@@ -10,6 +10,7 @@ import pytest
 import yaml
 from rdflib import Graph, Literal, URIRef
 
+from tests.null_test_helpers import checked_not_null
 from kairos_ontology.core.projections.dbt.builders import (
     build_silver_registry,
     outcome_from_context,
@@ -760,10 +761,10 @@ class TestGenerateDbtArtifacts:
         assert "config" not in models[0]
         cols = {c["name"]: c for c in models[0]["columns"]}
         assert "client_sk" in cols
-        assert "not_null" in cols["client_sk"]["tests"]
+        assert "client_sk" in checked_not_null(models[0])
         # SHACL not_null on client_name
         if "client_name" in cols and cols["client_name"].get("tests"):
-            assert "not_null" in cols["client_name"]["tests"]
+            assert "client_name" in checked_not_null(models[0])
             complex_tests = [
                 test for test in cols["client_name"]["tests"] if isinstance(test, dict)
             ]

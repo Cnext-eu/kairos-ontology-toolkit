@@ -8,13 +8,17 @@ models:
     table_role: fact
     source_model: invoice
     source_version: 1.0.0
+  data_tests:
+  - kairos_not_null_columns:
+      arguments:
+        columns:
+        - ageing_bucket
+        - ageing_bucket_order
   columns:
   - name: invoice_sk
     description: Physical surrogate join key; not business identity
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
-    - unique
+    tests: []
   - name: invoice_id
     description: Business key of the invoice.
     data_type: VARCHAR(30)
@@ -48,23 +52,19 @@ models:
   - name: billed_to_customer_sk
     description: Surrogate reference to external party.customer
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: ship_to_customer_sk
     description: Surrogate reference to external party.customer
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _source_identity_ref
     description: Prepared source-identity policy reference
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _loaded_at
     description: DD-108 loaded-at lineage timestamp
     data_type: DATETIME2(6)
-    tests:
-    - not_null
+    tests: []
   - name: days_past_due
     description: Days the invoice is past its due date; zero or less while it is not
       due.
@@ -74,7 +74,6 @@ models:
     description: The invoice's ageing bucket on the as-of date.
     data_type: VARCHAR(17)
     tests:
-    - not_null
     - accepted_values:
         arguments:
           values:
@@ -86,8 +85,7 @@ models:
     description: 'Sort order of ageing_bucket: the ranges'' authored order, empty
       last.'
     data_type: INT
-    tests:
-    - not_null
+    tests: []
 - name: fact_payment
   description: fact product table sourced from payment@1.0.0
   meta:
@@ -100,9 +98,7 @@ models:
   - name: payment_sk
     description: Physical surrogate join key; not business identity
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
-    - unique
+    tests: []
   - name: payment_id
     description: Business key of the payment.
     data_type: VARCHAR(30)
@@ -136,20 +132,16 @@ models:
   - name: invoice_sk
     description: Surrogate reference to Invoice
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: customer_sk
     description: Surrogate reference to external party.customer
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _source_identity_ref
     description: Prepared source-identity policy reference
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _loaded_at
     description: DD-108 loaded-at lineage timestamp
     data_type: DATETIME2(6)
-    tests:
-    - not_null
+    tests: []

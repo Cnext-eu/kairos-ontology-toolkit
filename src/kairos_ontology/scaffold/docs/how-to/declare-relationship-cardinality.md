@@ -79,7 +79,7 @@ relationships:
 | Contract ERD (`compile --emit`, `project --target contract-erd`) | OWL, because a contract declares no relationship cardinality | `\|\|` when OWL requires the property, else `\|o` | `o\|` when OWL bounds the inverse to one, else `o{` |
 | Silver domain and master ERD (`compile --emit`) | The binding, through Silver | `\|\|` when the foreign key is NOT NULL (`missingParent: error`), else `\|o` | `o\|` for `cardinality: one-to-one`, else `o{` |
 | Gold ERD and Power BI relationships (`emit-gold`) | The data product | `\|\|` when the fact's key column is NOT NULL, else `\|o` | the relationship's own cardinality |
-| dbt `not_null` test on the foreign key | The binding | `missingParent: error` | — |
+| dbt not-null check on the foreign key (the model's `kairos_not_null_columns` test) | The binding | `missingParent: error` | — |
 
 When the class diagram and the Silver ERD draw the same relationship differently, the
 binding and the ontology disagree, and `compile` has already warned about it.

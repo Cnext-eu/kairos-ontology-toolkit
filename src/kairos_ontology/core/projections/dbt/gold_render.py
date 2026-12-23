@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable, Mapping
 from datetime import date
 
 import yaml
 
+from .builders import thaw_value
 from .bpa_profile import ignore_annotation, is_bpa_rule
 from .calendar_columns import CALENDAR_COLUMNS, known_date_rows
 from .capabilities import physical_canonical_type
@@ -49,6 +51,7 @@ from .gold_tmdl import (
     _quoted,
     _tmdl_text,
 )
+from .null_tests import combine_not_null_tests, inherited, silver_guarantees
 from .policy_specs import (
     CanonicalTypeKind,
     CanonicalTypeSpec,
@@ -56,6 +59,7 @@ from .policy_specs import (
     ParameterKind,
     SilverColumnRole,
 )
+from .specs import SchemaModelSpec
 from ..shared import er_edge, mermaid_frontmatter, mermaid_provenance_comment
 
 
@@ -403,11 +407,23 @@ def _is_business_date(column: GoldColumnSpec) -> bool:
 def _schema_yaml(
     spec: DimensionalGoldSpec,
     physical: GoldPhysicalPlan,
+    silver_tests: Mapping[str, Mapping[str, tuple[object, ...]]],
 ) -> str:
     physical_by_name = {item.name: item for item in physical.tables}
     models: list[dict] = []
     for table in spec.tables:
         plan = physical_by_name[table.name]
+        # DD-271: a Gold table rebuilt on every run from its Silver model holds a subset of
+        # those rows, so a column passed through unchanged keeps what the Silver model
+        # tests. An incremental table keeps rows from earlier runs, so it keeps its tests.
+        source_tests = (
+            silver_tests.get(table.source_model, {}) if plan.materialization == "table" else {}
+        )
+        passthrough = {
+            column.name: column.source_name
+            for column in table.columns
+            if not column.expression
+        }
         dated = {column.name for column in table.columns if _is_business_date(column)}
         accepted = {
             column.name: column.accepted_values
@@ -417,9 +433,18 @@ def _schema_yaml(
         columns = []
         for column in plan.columns:
             tests: list[str | dict] = []
-            if not column.nullable:
+            guarantees = (
+                silver_guarantees(source_tests.get(passthrough[column.name], ()))
+                if column.name in passthrough
+                else frozenset()
+            )
+            if not column.nullable and not inherited(
+                "not_null", guarantees, row_filter=plan.current_filter
+            ):
                 tests.append("not_null")
-            if column.name == plan.primary_key:
+            if column.name == plan.primary_key and not inherited(
+                "unique", guarantees, row_filter=plan.current_filter
+            ):
                 tests.append("unique")
             if column.name in dated:
                 tests.append(ENGINE_RANGE_TEST)
@@ -437,23 +462,25 @@ def _schema_yaml(
                     "tests": tests,
                 }
             )
-        models.append(
-            {
-                "name": table.name,
-                "description": (
-                    f"{table.role.value} product table sourced from "
-                    f"{table.source_model}@{table.source_version}"
-                ),
-                "meta": {
-                    "gold_profile": spec.profile.value,
-                    "gold_profile_version": spec.profile_version,
-                    "table_role": table.role.value,
-                    "source_model": table.source_model,
-                    "source_version": table.source_version,
-                },
-                "columns": columns,
-            }
-        )
+        model: dict = {
+            "name": table.name,
+            "description": (
+                f"{table.role.value} product table sourced from "
+                f"{table.source_model}@{table.source_version}"
+            ),
+            "meta": {
+                "gold_profile": spec.profile.value,
+                "gold_profile_version": spec.profile_version,
+                "table_role": table.role.value,
+                "source_model": table.source_model,
+                "source_version": table.source_version,
+            },
+        }
+        not_null_test = combine_not_null_tests(columns)
+        if not_null_test is not None:
+            model["data_tests"] = [not_null_test]
+        model["columns"] = columns
+        models.append(model)
     return yaml.safe_dump(
         {"version": 2, "models": models},
         sort_keys=False,
@@ -540,8 +567,14 @@ def gold_dbt_artifact_paths(spec, physical) -> set[str]:
 def render_gold_dbt_artifacts(
     spec: DimensionalGoldSpec,
     physical: GoldPhysicalPlan,
+    silver_models: Iterable[SchemaModelSpec] = (),
 ) -> dict[str, str]:
-    """Render governed dimensional dbt models from typed Gold plans."""
+    """Render governed dimensional dbt models from typed Gold plans.
+
+    *silver_models* are the Silver schema models of the same compile. A Gold table whose
+    source model is among them does not repeat the tests that model already runs on a column
+    it passes through (DD-271); without them every Gold test is emitted.
+    """
     physical_by_name = {item.name: item for item in physical.tables}
     artifacts: dict[str, str] = {}
     for table in spec.tables:
@@ -556,6 +589,25 @@ def render_gold_dbt_artifacts(
         artifacts["models/gold/shared/dim_date.sql"] = _dbt_calendar_sql(
             spec.calendar, physical.adapter
         )
+        calendar_columns = [
+            {
+                "name": column.name,
+                "description": column.description,
+                **(
+                    {"tests": ["not_null", "unique"]}
+                    if column.is_key or column.name == "full_date"
+                    else {}
+                    if column.nullable
+                    else {"tests": ["not_null"]}
+                ),
+            }
+            for column in CALENDAR_COLUMNS
+        ]
+        # DD-271: one query for the calendar's non-null columns, not one per column.
+        calendar_not_null = combine_not_null_tests(calendar_columns)
+        for column in calendar_columns:
+            if "tests" in column and not column["tests"]:
+                del column["tests"]
         artifacts["models/gold/shared/_shared__gold_models.yml"] = yaml.safe_dump(
             {
                 "version": 2,
@@ -578,29 +630,24 @@ def render_gold_dbt_artifacts(
                                     "arguments": {"expected": known_date_rows()},
                                     "config": {"severity": "warn"},
                                 }
-                            }
+                            },
+                            *([calendar_not_null] if calendar_not_null else []),
                         ],
-                        "columns": [
-                            {
-                                "name": column.name,
-                                "description": column.description,
-                                **(
-                                    {"tests": ["not_null", "unique"]}
-                                    if column.is_key or column.name == "full_date"
-                                    else {}
-                                    if column.nullable
-                                    else {"tests": ["not_null"]}
-                                ),
-                            }
-                            for column in CALENDAR_COLUMNS
-                        ],
+                        "columns": calendar_columns,
                     }
                 ],
             },
             sort_keys=False,
             allow_unicode=True,
         )
-    artifacts[physical.dbt_schema_artifact_path] = _schema_yaml(spec, physical)
+    silver_tests = {
+        model.name: {
+            column.name: tuple(thaw_value(test) for test in column.tests)
+            for column in model.columns
+        }
+        for model in silver_models
+    }
+    artifacts[physical.dbt_schema_artifact_path] = _schema_yaml(spec, physical, silver_tests)
     artifacts[physical.exposures_artifact_path] = _exposures_yaml(spec, physical)
     return dict(sorted(artifacts.items()))
 

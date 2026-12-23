@@ -6,6 +6,8 @@ import pytest
 from pathlib import Path
 from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef, OWL
 
+from tests.null_test_helpers import checked_not_null
+
 # ---------------------------------------------------------------------------
 # extract_ontology_metadata tests
 # We import via the installed package. If the function doesn't exist in the
@@ -567,9 +569,12 @@ class TestProjector:
         tests = customer_name_col["tests"]
         assert len(tests) > 0, "Should have at least one test from SHACL"
 
-        # Check for not_null test (from sh:minCount 1)
+        # Check for not_null test (from sh:minCount 1), now in the model's one null test
+        # (DD-271)
         test_str = str(tests)
-        assert "not_null" in test_str, f"Should have not_null test from minCount, got: {tests}"
+        assert "customer_name" in checked_not_null(model), (
+            f"Should have not_null test from minCount, got: {model.get('data_tests')}"
+        )
 
         # Check for length constraints (from sh:minLength/maxLength)
         assert "length" in test_str.lower() or "expression_is_true" in test_str.lower(), (
@@ -578,13 +583,10 @@ class TestProjector:
 
         # Check customer_email column
         assert "customer_email" in columns, "Should have customer_email column"
-        customer_email_col = columns["customer_email"]
-        assert "tests" in customer_email_col, "Email column should have tests"
-
-        # Check for not_null test (from sh:minCount 1)
-        email_tests = customer_email_col["tests"]
-        email_test_str = str(email_tests)
-        assert "not_null" in email_test_str.lower(), "Email should have not_null test"
+        # Check for not_null test (from sh:minCount 1). Its only test, so after DD-271 the
+        # column itself carries none: the model's one null test covers it.
+        assert "customer_email" in checked_not_null(model), "Email should have not_null test"
+        assert not columns["customer_email"].get("tests")
 
     def test_azure_search_projection_creates_files(self, temp_dir, sample_ontology):
         """Test that Azure Search projection creates index definition files."""

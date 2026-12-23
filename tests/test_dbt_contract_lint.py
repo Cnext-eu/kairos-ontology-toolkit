@@ -816,3 +816,62 @@ def test_a_seed_model_collision_reports_the_seed_in_its_folder(tmp_path: Path) -
 
     [finding] = _findings(report, "dbt-contract.seed-model-collision")
     assert finding.path.endswith("seeds/lists/int_customer.csv")
+
+
+# ---------------------------------------------------------------------------
+# DD-271: one null test per model instead of one per column
+# ---------------------------------------------------------------------------
+
+
+def _with_column_tests(name: str, customer_name_tests: list) -> dict:
+    model = _contract(name)
+    model["columns"][1]["data_tests"] = customer_name_tests
+    return model
+
+
+def test_two_per_column_not_null_tests_are_advised_into_one(tmp_path: Path) -> None:
+    hub = tmp_path
+    _write(hub, _with_column_tests("int_merged__customer", ["not_null"]))
+    _bind(hub, "int_merged__customer")
+
+    report = run_dbt_contract_lint(hub, resolve_target_class=_resolver())
+
+    assert report.passed
+    [finding] = report.findings
+    assert finding.code == "dbt-contract.not-null-per-column"
+    assert finding.severity == "warning"
+    assert "customer_id, customer_name" in finding.message
+    assert "kairos_not_null_columns" in finding.message
+
+
+@pytest.mark.parametrize(
+    "tests",
+    [[], [{"not_null": {"config": {"severity": "warn"}}}]],
+    ids=["one-column", "configured"],
+)
+def test_one_plain_not_null_or_a_configured_one_is_not_advised(tmp_path: Path, tests) -> None:
+    """A configured not_null cannot move: one query cannot apply a config per column."""
+    hub = tmp_path
+    _write(hub, _with_column_tests("int_merged__customer", tests))
+    _bind(hub, "int_merged__customer")
+
+    report = run_dbt_contract_lint(hub, resolve_target_class=_resolver())
+
+    assert "dbt-contract.not-null-per-column" not in _codes(report)
+
+
+def test_the_combined_test_parses_as_not_null_and_is_not_advised(tmp_path: Path) -> None:
+    hub = tmp_path
+    model = _contract("int_merged__customer")
+    del model["columns"][0]["data_tests"]
+    model["data_tests"] = [
+        {"kairos_not_null_columns": {"arguments": {"columns": ["customer_id", "customer_name"]}}}
+    ]
+    _write(hub, model)
+    _bind(hub, "int_merged__customer")
+
+    report = run_dbt_contract_lint(hub, resolve_target_class=_resolver())
+    scan = scan_dbt_contracts(hub / "integration" / "transforms" / "dbt", hub)
+
+    assert report.findings == ()
+    assert [column.not_null for column in scan.models[0].columns] == [True, True]
