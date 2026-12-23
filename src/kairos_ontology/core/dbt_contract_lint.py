@@ -35,6 +35,7 @@ import yaml
 
 from .adapters import FABRIC_WAREHOUSE
 from .dbt_contracts import (
+    NOT_NULL_COLUMNS_TEST,
     DbtContractError,
     DbtContractModel,
     canonical_adapters,
@@ -853,6 +854,37 @@ def _shown_codes(rows: list[tuple[int, str]]) -> str:
     return shown + (f" and {len(rows) - 5} more" if len(rows) > 5 else "")
 
 
+def _per_column_not_null_findings(scan, hub_root: Path) -> list[DbtContractFinding]:
+    """Advise one model-level null test where a model runs one query per column (DD-271).
+
+    Advice, not a rule: a `not_null` per column checks the same thing, only at the cost of
+    one warehouse query each, which on a wide table is most of a dbt build's test time. The
+    compiler reads `kairos_not_null_columns` as declaring its columns not null, so moving
+    them changes nothing in Silver.
+    """
+    findings: list[DbtContractFinding] = []
+    for model in scan.models:
+        names = [column.name for column in model.columns if column.plain_not_null_test]
+        if len(names) < 2:
+            continue
+        findings.append(
+            DbtContractFinding(
+                code="dbt-contract.not-null-per-column",
+                severity=SEVERITY_WARNING,
+                message=(
+                    f"contracted model {model.name!r} has {len(names)} not_null column tests, "
+                    "and dbt runs one warehouse query for each. List those columns in one "
+                    f"model-level test instead: data_tests: [{{{NOT_NULL_COLUMNS_TEST}: "
+                    f"{{arguments: {{columns: [{', '.join(names)}]}}}}}}], and remove the "
+                    "column tests. It checks the same columns in one query."
+                ),
+                path=_relative(model.properties_path, hub_root),
+                model=model.name,
+            )
+        )
+    return findings
+
+
 def run_dbt_contract_lint(
     hub_root: Path,
     *,
@@ -1051,6 +1083,7 @@ def run_dbt_contract_lint(
                 )
             )
 
+    findings.extend(_per_column_not_null_findings(scan, hub_root))
     # --- adapter dialect rules over the authored SQL (DD-215) ------------------------------
     findings.extend(_dialect_findings(scan, hub_root))
     # --- the stg_ / int_<source>__ / int_merged__ layering rule (#949) ----------------------

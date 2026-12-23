@@ -29,6 +29,35 @@ _IDENTIFIER_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _MACRO_RE = re.compile(r"^(?!kairos_)[a-z][a-z0-9_]*__[a-z][a-z0-9_]*$")
 
 
+#: The generic test that checks every listed column of a model for nulls in one query
+#: (DD-271). The toolkit emits it, and a hand-authored model may declare it too.
+NOT_NULL_COLUMNS_TEST = "kairos_not_null_columns"
+
+
+def combined_not_null_columns(model: Mapping[str, Any]) -> frozenset[str]:
+    """Return the columns *model*'s model-level ``kairos_not_null_columns`` tests list.
+
+    A dbt properties entry. The columns may sit under ``arguments`` (dbt 1.10+) or at the
+    test's top level. Anything malformed lists nothing: this only adds a not-null fact, it
+    never takes one away, so the strict column checks elsewhere stay the gate.
+    """
+    tests = model.get("data_tests", model.get("tests", []))
+    found: set[str] = set()
+    if not isinstance(tests, list):
+        return frozenset()
+    for test in tests:
+        if not isinstance(test, dict) or NOT_NULL_COLUMNS_TEST not in test:
+            continue
+        body = test[NOT_NULL_COLUMNS_TEST]
+        if not isinstance(body, dict):
+            continue
+        arguments = body.get("arguments", body)
+        columns = arguments.get("columns") if isinstance(arguments, dict) else None
+        if isinstance(columns, list):
+            found.update(column for column in columns if isinstance(column, str))
+    return frozenset(found)
+
+
 def canonical_adapters(values: Iterable[str]) -> tuple[str, ...] | None:
     """Resolve authored adapter ids, or ``None`` when any of them is unsupported.
 
@@ -58,6 +87,9 @@ class DbtContractColumn:
     description: str | None = None
     not_null: bool = False
     tests: tuple[str, ...] = ()
+    #: The column has a ``not_null`` test of its own with no config, one a model-level
+    #: ``kairos_not_null_columns`` test could take over (DD-271).
+    plain_not_null_test: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,6 +159,7 @@ def _parse_columns(model: dict[str, Any], path: Path, name: str) -> tuple[DbtCon
         raise _error(path, f"model {name!r} must declare a non-empty columns list")
     columns: list[DbtContractColumn] = []
     seen: set[str] = set()
+    combined = combined_not_null_columns(model)
     for index, raw in enumerate(raw_columns):
         context = f"model {name!r} columns[{index}]"
         if not isinstance(raw, dict):
@@ -141,11 +174,16 @@ def _parse_columns(model: dict[str, Any], path: Path, name: str) -> tuple[DbtCon
         constraints = raw.get("constraints", [])
         if not isinstance(tests, list) or not isinstance(constraints, list):
             raise _error(path, f"{context} tests and constraints must be lists")
-        not_null = any(
-            test == "not_null" or isinstance(test, dict) and "not_null" in test for test in tests
-        ) or any(
-            isinstance(constraint, dict) and constraint.get("type") == "not_null"
-            for constraint in constraints
+        not_null = (
+            column_name in combined
+            or any(
+                test == "not_null" or isinstance(test, dict) and "not_null" in test
+                for test in tests
+            )
+            or any(
+                isinstance(constraint, dict) and constraint.get("type") == "not_null"
+                for constraint in constraints
+            )
         )
         normalized_tests = tuple(
             sorted(
@@ -158,7 +196,14 @@ def _parse_columns(model: dict[str, Any], path: Path, name: str) -> tuple[DbtCon
         if description is not None and not isinstance(description, str):
             raise _error(path, f"{context}.description must be a string")
         columns.append(
-            DbtContractColumn(column_name, data_type, description, not_null, normalized_tests)
+            DbtContractColumn(
+                column_name,
+                data_type,
+                description,
+                not_null,
+                normalized_tests,
+                plain_not_null_test="not_null" in tests,
+            )
         )
     return tuple(columns)
 

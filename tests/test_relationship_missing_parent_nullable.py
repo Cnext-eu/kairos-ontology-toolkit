@@ -24,6 +24,7 @@ from pathlib import Path
 import yaml
 
 from kairos_ontology.core.compiler import CompileMode, compile_domain
+from tests.null_test_helpers import checked_not_null
 
 from .test_relationship_fk_collision import _hub_with_colliding_relationship
 
@@ -49,7 +50,7 @@ def test_missing_parent_null_renders_nullable_fk_ddl_and_schema(tmp_path: Path) 
     column = next(c for c in customer["columns"] if c["name"] == "secondary_country_country_sk")
     assert column["meta"]["silver_role"] == "foreign-key"
     assert column["meta"]["nullable"] == "true"
-    assert "not_null" not in column.get("tests", ())
+    assert "secondary_country_country_sk" not in checked_not_null(customer)
 
 
 def test_missing_parent_error_still_renders_not_null_fk_ddl_and_schema(tmp_path: Path) -> None:
@@ -71,4 +72,4 @@ def test_missing_parent_error_still_renders_not_null_fk_ddl_and_schema(tmp_path:
     column = next(c for c in customer["columns"] if c["name"] == "country_country_sk")
     assert column["meta"]["silver_role"] == "foreign-key"
     assert column["meta"]["nullable"] == "false"
-    assert "not_null" in column.get("tests", ())
+    assert "country_country_sk" in checked_not_null(customer)

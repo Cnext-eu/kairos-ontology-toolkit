@@ -12,9 +12,7 @@ models:
   - name: country_sk
     description: Physical surrogate join key; not business identity
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
-    - unique
+    tests: []
   - name: code
     description: ISO code of the country.
     data_type: VARCHAR(2)
@@ -26,13 +24,11 @@ models:
   - name: _source_identity_ref
     description: Prepared source-identity policy reference
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _loaded_at
     description: DD-108 loaded-at lineage timestamp
     data_type: DATETIME2(6)
-    tests:
-    - not_null
+    tests: []
 - name: dim_customer
   description: dimension product table sourced from customer@1.0.0
   meta:
@@ -45,9 +41,7 @@ models:
   - name: customer_sk
     description: Physical surrogate join key; not business identity
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
-    - unique
+    tests: []
   - name: customer_id
     description: Business key of the customer.
     data_type: VARCHAR(30)
@@ -72,20 +66,16 @@ models:
   - name: country_country_sk
     description: Surrogate reference to Country
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: head_office_country_country_sk
     description: Surrogate reference to Country
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _source_identity_ref
     description: Prepared source-identity policy reference
     data_type: VARCHAR(8000)
-    tests:
-    - not_null
+    tests: []
   - name: _loaded_at
     description: DD-108 loaded-at lineage timestamp
     data_type: DATETIME2(6)
-    tests:
-    - not_null
+    tests: []

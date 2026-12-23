@@ -20,6 +20,7 @@ from kairos_ontology import __version__
 
 from .. import yaml_io
 from ..adapters import UnsupportedAdapterError, resolve_adapter
+from ..dbt_contracts import NOT_NULL_COLUMNS_TEST
 from ..hub_config import HubConfigError, load_hub_config
 from ..ontology_loader import SemanticProfile, load_ontology
 from ..ontology_ops import PropertyInfo, list_classes
@@ -2778,7 +2779,8 @@ def _explain_quality(
     ``reconcile-rowcount`` and ``referential`` checks emit a focused singular dbt test file;
     the returned ``emitted_test`` is set only when that file is actually in the plan's artifact
     set (``emitted_paths``). ``not-null`` and ``unique`` become generic dbt schema tests carried
-    in the model's ``schema.yml`` rather than standalone files.
+    in the model's ``schema.yml`` rather than standalone files; ``not-null`` columns share the
+    model's one ``kairos_not_null_columns`` test (DD-271).
     """
     model_name = _quality_model_name(context, binding.target_class)
     checks: list[ExplainQualityCheck] = []
@@ -2794,8 +2796,11 @@ def _explain_quality(
             candidate = f"tests/{binding.domain}/{model_name}__referential{suffix}.sql"
             referential_index += 1
             emitted = candidate if candidate in emitted_paths else ""
-        elif check.kind in {"not-null", "unique"}:
-            emitted = check.kind.replace("-", "_")
+        elif check.kind == "not-null":
+            # DD-271: the model's one null test carries it, not a test per column.
+            emitted = NOT_NULL_COLUMNS_TEST
+        elif check.kind == "unique":
+            emitted = "unique"
         if emitted and emitted.endswith(".sql"):
             emitted_tests.append(emitted)
         checks.append(

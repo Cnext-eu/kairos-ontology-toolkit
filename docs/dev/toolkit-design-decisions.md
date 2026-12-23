@@ -333,5 +333,6 @@ during cleanup.
 | [DD-268](decisions/dd-268-the-calendar-holds-what-is-true-everywhere-and-local-time-holidays-and-today-are-declared.md) | The calendar holds what is true everywhere, and local time, holidays and today are declared | Proposed | 2026-12-12 |
 | [DD-269](decisions/dd-269-a-domain-computes-days-and-buckets-against-the-as-of-date-in-gold.md) | A domain computes days and buckets against the as-of date in Gold | Accepted | 2026-12-14 |
 | [DD-270](decisions/dd-270-the-silver-provenance-sidecar-is-written-into-the-release-archive-not-the-tracked-tree.md) | The Silver provenance sidecar is written into the release archive, not the tracked tree | Accepted | 2026-12-23 |
+| [DD-271](decisions/dd-271-the-generated-package-checks-each-guarantee-once-and-nulls-in-one-query-per-model.md) | The generated package checks each guarantee once, and nulls in one query per model | Accepted | 2026-12-23 |
 
 ---

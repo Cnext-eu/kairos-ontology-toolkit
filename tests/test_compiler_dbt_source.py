@@ -661,3 +661,28 @@ def test_extract_refs_strips_comments_and_ignores_the_package_form() -> None:
     )
 
     assert extract_refs(text) == {"real"}
+
+
+def _with_combined_not_null(arguments: dict) -> dict:
+    model = _model()
+    del model["columns"][1]["data_tests"]
+    model["data_tests"] = [{"kairos_not_null_columns": arguments}]
+    return model
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [{"arguments": {"columns": ["customer_name"]}}, {"columns": ["customer_name"]}],
+    ids=["dbt-1.10-arguments", "top-level"],
+)
+def test_combined_not_null_test_declares_its_columns_not_null(tmp_path: Path, arguments) -> None:
+    """DD-271: the one-query null test counts exactly as a `not_null` on each column."""
+    relation = _resolve(tmp_path, _with_combined_not_null(arguments))
+
+    assert not relation.columns[1].nullable
+
+
+def test_a_column_outside_the_combined_test_stays_nullable(tmp_path: Path) -> None:
+    relation = _resolve(tmp_path, _with_combined_not_null({"arguments": {"columns": []}}))
+
+    assert relation.columns[1].nullable

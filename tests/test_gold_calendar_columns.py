@@ -549,7 +549,9 @@ class TestKnownDates:
             / "_shared__gold_models.yml"
         )
         schema = yaml.safe_load(path.read_text(encoding="utf-8"))
-        (test,) = schema["models"][0]["data_tests"]
+        # The calendar's not-null columns are checked by a second test, in one query (DD-271).
+        test, not_null = schema["models"][0]["data_tests"]
+        assert set(not_null) == {"kairos_not_null_columns"}
         assert test == {
             "kairos_calendar_known_dates": {
                 "arguments": {"expected": known_date_rows()},
