@@ -329,7 +329,10 @@ sec:ConsigneeList a kairos-ext:GrantTable ;
 ```
 
 The lookup reads a hidden copy of the bridge (`security_lookup_<table>`, same Delta table, no
-relationships), so the security it computes never filters the lookup itself. The same shape
+relationships), so the security it computes never filters the lookup itself. The copy has a
+row filter of its own: a user sees only the rows their own granted values look up, so
+querying it directly shows nothing more. A user who holds the wildcard sees none of its rows
+and still every row of the target, because the wildcard needs no lookup. The same shape
 covers a one-hop link, such as customer → account manager.
 
 A lookup can match several columns of one table: a row is visible when **any** of them holds a
@@ -556,14 +559,15 @@ the grant table; you do not choose it.
   The comparisons are strict (`==`) and guarded by a not-blank test. With `=`, a blank equals
   zero and the empty string, so a grant for branch `0` would show rows with no branch.
 
-- a filter on each grant table to the user's own rows. The tables are hidden, but hidden is
-  not secured: a user with Build permission, or any XMLA client, can query a hidden table.
+- a filter on each grant table to the user's own rows, and on each lookup copy to the rows
+  the user's values look up. The tables are hidden, but hidden is not secured: a user with
+  Build permission, or any XMLA client, can query a hidden table.
 
 Each grant table becomes a hidden Direct Lake table `grant_<name>` with no relationships,
 carrying the user column and the dimension columns. A grant change is live: nothing is built
 in dbt. The product report (`<product>-gold-product.json`) carries a `security` block for
 review: the role, the policy file, the grant tables with their dimensions, wildcards and
-filter form (`list` or `grants`), the filtered tables, the public tables, and under `coverage`
+filter form (`list` or `grants`), the filtered tables and lookup copies, the public tables, and under `coverage`
 the path each grant table's filter takes to every fact and bridge.
 
 ### Coverage: every fact must be reached

@@ -101,7 +101,7 @@ def emitted(tmp_path_factory) -> dict[tuple[str, str], str]:
     }
 
 
-def _context(persona, rows, grants) -> dax_eval.Context:
+def _context(persona, rows, grants, filters=None) -> dax_eval.Context:
     tables: dict[str, list[dict[str, str]]] = {_TABLE: rows}
     for name, key in (
         ("CountryPermissions", "country_reference"),
@@ -110,7 +110,7 @@ def _context(persona, rows, grants) -> dax_eval.Context:
         tables[f"grant_{name}"] = [
             {"user_reference": user, key: value} for user, value in grants.get(name, [])
         ]
-    return dax_eval.Context(upn=persona.upn, object_id=persona.object_id, tables=tables)
+    return dax_eval.Context(persona.upn, persona.object_id, tables, filters or {})
 
 
 def _policy(shape: str, identity: str, rows) -> oracle.Policy:
@@ -132,8 +132,12 @@ def _ids(rows) -> set[str]:
 
 
 def _shown(roles: str, persona, rows, grants) -> set[str]:
-    body = dax_eval.table_filters(roles, "ClientReader")[_TABLE]
-    return _ids(dax_eval.visible(body, _TABLE, _context(persona, rows, grants)))
+    return _ids(_visible(roles, _TABLE, persona, rows, grants))
+
+
+def _visible(roles: str, table: str, persona, rows, grants) -> list[dict[str, str]]:
+    filters = dax_eval.table_filters(roles, "ClientReader")
+    return dax_eval.visible(filters[table], table, _context(persona, rows, grants, filters))
 
 
 def _expected(shape, identity, persona, rows, grants) -> set[str]:
@@ -267,6 +271,49 @@ def test_and_never_shows_more_than_either_table_alone(seed):
         assert combined <= _ids(
             oracle.visible(policy, _TABLE, rows, grants, "r@example.test", "oid-r")
         )
+
+
+_COPY = f"security_lookup_{_TABLE}"
+
+
+@pytest.mark.parametrize("persona", generate.PERSONAS, ids=lambda item: item.name)
+def test_a_lookup_copy_shows_only_the_rows_the_lookup_reads(emitted, persona):
+    """#1200: hidden is not secured. A Build user who queries the copy gets the rows of
+    their own granted cities that meet the lookup's condition, and nothing else; the
+    wildcard is not a value of the key column, so it opens nothing here."""
+    rows, grants = generate.clients(), generate.grant_rows()
+    shown = _ids(_visible(emitted[("or-columns-and-lookup", "objectId")], _COPY, persona, rows, grants))
+    cities = {
+        value.casefold()
+        for user, value in grants.get("CityPermissions", [])
+        if user.casefold() == persona.object_id.casefold() and value.strip()
+    }
+    assert shown == {
+        row["client_id"]
+        for row in rows
+        if row["city"].casefold() in cities and row["client_type"].casefold() in ("corporate", "sme")
+    }
+
+
+def test_the_lookup_copy_is_neither_open_nor_always_empty(emitted):
+    """Guard the test above against a vacuous pass."""
+    rows, grants = generate.clients(), generate.grant_rows()
+    roles = emitted[("or-columns-and-lookup", "objectId")]
+    counts = {
+        persona.name: len(_visible(roles, _COPY, persona, rows, grants))
+        for persona in generate.PERSONAS
+    }
+    assert counts["nobody"] == 0
+    assert counts["global"] == 0  # the wildcard: every client, no lookup row
+    assert 0 < counts["be-antwerp"] < len(rows)
+
+
+def test_a_lookup_copy_without_a_filter_is_refused(emitted):
+    roles = emitted[("or-columns-and-lookup", "objectId")]
+    broken = roles.replace(f"tablePermission {_COPY} ", "tablePermission other ")
+    assert broken != roles
+    with pytest.raises(dax_eval.UnknownShape, match="does not filter"):
+        _shown(broken, generate.PERSONAS[0], generate.clients(), generate.grant_rows())
 
 
 def test_a_lookup_over_several_columns_reaches_through_each(emitted):

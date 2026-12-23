@@ -111,7 +111,8 @@ sec:ConsigneeList a kairos-ext:GrantTable ;
 ```
 
 The lookup reads a hidden copy (`security_lookup_<table>`, same Delta table, no relationships),
-so it is never filtered by the security it computes. The same shape covers a one-hop link:
+so it is never filtered by the security it computes. The copy shows a user only the rows their
+own granted values look up; it is not a way around the filters. The same shape covers a one-hop link:
 customer → account manager in a link table. A lookup can match several columns of the target
 table: list them all in `targetColumn`, and a row is visible when any of them holds a returned
 value. Every column must have the return column's type.

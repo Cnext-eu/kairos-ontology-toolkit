@@ -215,3 +215,19 @@ The how-to (step 5) and the dataplatform's `CICD.md` state this as a requirement
 does not yet declare or deploy the connection; that, and which identity it should be (a
 workspace identity could not read the warehouse in the run), is open in #1200. The figures are
 in `tests/rls_synthetic/fabric/README.md`.
+
+## Amendment (#1200): lookup copies are filtered too
+
+The role filtered each grant table because hidden is not secured, but not the
+`security_lookup_*` copies: a user with Build permission could read the key, return and
+condition columns of every row, usually of a bridge that is itself secured.
+
+Each copy now has a row filter: its key is one of the user's usable granted values and the
+lookup's condition holds, ORed over every list that reads the copy. These are exactly the rows
+the lookups read, so no filter on a Gold table changes, whether or not the engine applies the
+copy's filter while it evaluates another table's.
+
+The issue proposed to show the whole copy to a user who holds the wildcard. Rejected: the
+wildcard passes the target's test before any lookup, so those rows are never needed, and with
+several grant tables such a user can still be restricted by another one. The product report
+lists the copies under `filtered_lookups`.

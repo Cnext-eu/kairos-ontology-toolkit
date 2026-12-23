@@ -61,6 +61,9 @@ POLICY_TARGETS = (
     ),
 )
 
+#: The hidden copy the city list looks its clients up in.
+LOOKUP_COPY = f"security_lookup_{DIM_CLIENT}"
+
 #: The relationships the oracle assumes; ``test_gold_security_rls_hub`` checks the emitted
 #: model. CountryPermissions reaches invoices only along the snowflake
 #: dim_country -> dim_client -> fact_invoice.
@@ -124,6 +127,26 @@ def expected_for(
             for name in sorted(GRANT_KEYS)
         },
     }
+
+
+def expected_lookup(
+    persona: generate.Persona,
+    rows: dict[str, list[dict[str, str]]],
+    grants: dict[str, list[tuple[str, str]]],
+) -> list[str]:
+    """The client ids *persona* sees in :data:`LOOKUP_COPY` when querying it directly:
+    those the city lookup reads for them, none for the wildcard (#1200)."""
+    identities = {persona.upn.casefold(), persona.object_id.casefold()}
+    cities = {
+        value.casefold()
+        for user, value in grants.get("CityPermissions", [])
+        if user.casefold() in identities and value.strip()
+    }
+    return sorted(
+        row["client_id"]
+        for row in rows[DIM_CLIENT]
+        if row["city"].casefold() in cities and row["client_type"] in ("CORPORATE", "SME")
+    )
 
 
 def expected(seed: int = 1178) -> dict[str, dict[str, object]]:

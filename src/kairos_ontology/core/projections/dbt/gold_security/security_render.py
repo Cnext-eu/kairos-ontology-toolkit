@@ -4,8 +4,9 @@
 
 The role carries, for each filtered Gold table, one filter that ANDs a test per grant
 table (DD-263, DD-265), plus a filter on each grant table that keeps only the user's own
-rows -- hidden is not secured, and a user with Build access could otherwise read
-everyone's grants.
+rows, and one on each lookup copy that keeps only the rows the user's lookups read (#1200)
+-- hidden is not secured, and a user with Build access could otherwise read everyone's
+grants and the whole lookup table.
 
 A grant table has one row per grant and one column per dimension; a row of the target is
 visible when any of the user's grants matches it on every dimension. Two filter forms:
@@ -75,6 +76,22 @@ def _usable(grant: GoldGrantTableSpec, dimension: GoldGrantDimensionSpec) -> str
     return f"NOT ISBLANK ( {value} )"
 
 
+def _allowed_lines(
+    security: GoldSecuritySpec, grant: GoldGrantTableSpec, number: int
+) -> tuple[list[str], str]:
+    """The ``VAR`` holding the user's usable values of a one-dimension grant table."""
+    (dimension,) = grant.dimensions
+    allowed = f"__allowed_{number}"
+    return [
+        f"VAR {allowed} =",
+        "    CALCULATETABLE (",
+        f"        VALUES ( {_dax_column(grant.model_name, dimension.column)} ),",
+        f"        {_identity_filter(security, grant)},",
+        f"        {_usable(grant, dimension)}",
+        "    )",
+    ], allowed
+
+
 def _list_lines(
     security: GoldSecuritySpec,
     grant: GoldGrantTableSpec,
@@ -89,15 +106,7 @@ def _list_lines(
     list does not apply to (#1273), the test is only that the user holds a usable value.
     """
     (dimension,) = grant.dimensions
-    allowed = f"__allowed_{number}"
-    variables = [
-        f"VAR {allowed} =",
-        "    CALCULATETABLE (",
-        f"        VALUES ( {_dax_column(grant.model_name, dimension.column)} ),",
-        f"        {_identity_filter(security, grant)},",
-        f"        {_usable(grant, dimension)}",
-        "    )",
-    ]
+    variables, allowed = _allowed_lines(security, grant, number)
     if target is None:
         return variables, f"NOT ISEMPTY ( {allowed} )"
     tests = [f"{_wildcard_literal(dimension)} IN {allowed}"] if dimension.wildcard else []
@@ -111,10 +120,7 @@ def _list_lines(
         reached = f"__reached_{number}"
         arguments = [f"        VALUES ( {_dax_column(copy, lookup.return_column)} )"]
         if lookup.condition_column:
-            values = ", ".join(_dax_string(value) for value in lookup.condition_values)
-            arguments.append(
-                f"        {_dax_column(copy, lookup.condition_column)} IN {{ {values} }}"
-            )
+            arguments.append(f"        {_lookup_condition(copy, lookup)}")
         arguments.append(f"        TREATAS ( {allowed}, {_dax_column(copy, lookup.key_column)} )")
         variables.extend(
             [
@@ -132,11 +138,18 @@ def _list_lines(
     return variables, "( " + "\n        || ".join(tests) + " )"
 
 
-def _lookups(security: GoldSecuritySpec) -> list[GoldGrantLookupSpec]:
-    """Every lookup a filter reads."""
+def _lookup_condition(copy: str, lookup: GoldGrantLookupSpec) -> str:
+    values = ", ".join(_dax_string(value) for value in lookup.condition_values)
+    return f"{_dax_column(copy, lookup.condition_column)} IN {{ {values} }}"
+
+
+def _lookups(
+    security: GoldSecuritySpec, only: GoldGrantTableSpec | None = None
+) -> list[GoldGrantLookupSpec]:
+    """Every lookup a filter reads, or those of the grant table *only*."""
     return [
         target.lookup
-        for grant in security.grant_tables
+        for grant in ((only,) if only is not None else security.grant_tables)
         for item in grant.dimensions
         for target in item.targets
         if target.lookup is not None
@@ -227,6 +240,38 @@ def table_filters(security: GoldSecuritySpec) -> dict[str, str]:
     return filters
 
 
+def lookup_filters(security: GoldSecuritySpec) -> dict[str, str]:
+    """The DAX filter per lookup copy: only the rows the user's own lookups read (#1200).
+
+    A row shows when, for some lookup on the copy, its key is one of the user's values
+    and it meets the lookup's condition. Those are exactly the rows :func:`_list_lines`
+    reads, so no target filter changes. The wildcard adds no rows on purpose: it passes
+    the target's own test without the lookup, so a user who holds it needs none.
+    """
+    readers: dict[str, list[tuple[GoldGrantTableSpec, list[GoldGrantLookupSpec]]]] = {}
+    for grant in security.grant_tables:
+        own: dict[str, list[GoldGrantLookupSpec]] = {}
+        for lookup in _lookups(security, grant):
+            own.setdefault(lookup_model_name(lookup.table_name), []).append(lookup)
+        for copy, lookups in own.items():
+            readers.setdefault(copy, []).append((grant, lookups))
+    filters: dict[str, str] = {}
+    for copy, grants in sorted(readers.items()):
+        variables: list[str] = []
+        terms: list[str] = []
+        for number, (grant, lookups) in enumerate(grants, start=1):
+            lines, allowed = _allowed_lines(security, grant, number)
+            variables.extend(lines)
+            for lookup in lookups:
+                term = f"{_dax_column(copy, lookup.key_column)} IN {allowed}"
+                if lookup.condition_column:
+                    term = f"( {term} && {_lookup_condition(copy, lookup)} )"
+                if term not in terms:  # two targets may read the same rows
+                    terms.append(term)
+        filters[copy] = "\n".join([*variables, "RETURN", "    " + "\n        || ".join(terms)])
+    return filters
+
+
 def _fenced(header: str, expression: str) -> list[str]:
     """``<header> = <DAX>``, fenced like a multi-line measure (DD-238)."""
     body = [f"\t\t\t{line}" if line.strip() else "" for line in expression.split("\n")]
@@ -234,8 +279,8 @@ def _fenced(header: str, expression: str) -> list[str]:
 
 
 def _role_permissions(security: GoldSecuritySpec, filters: dict[str, str]) -> list[str]:
-    """One ``tablePermission`` per filtered table and per grant table."""
-    row_filters = dict(filters)
+    """One ``tablePermission`` per filtered table, per lookup copy and per grant table."""
+    row_filters = {**filters, **lookup_filters(security)}
     for grant in security.grant_tables:
         row_filters[grant.model_name] = _identity_filter(security, grant)
     lines: list[str] = []
@@ -437,6 +482,8 @@ def security_report(security: GoldSecuritySpec) -> dict:
             for grant in security.grant_tables
         ],
         "filtered_tables": sorted(filters),
+        # Hidden copies the lookups read, each filtered to the user's own rows (#1200).
+        "filtered_lookups": sorted(lookup_filters(security)),
         "public_tables": [
             {"table": name, "reason": reason} for name, reason in security.public_tables
         ],

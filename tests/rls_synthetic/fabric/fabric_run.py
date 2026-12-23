@@ -501,6 +501,12 @@ _QUERIES = {
 }
 
 
+#: Queried directly, as a Build user could: hidden is not secured (#1200).
+_LOOKUP_QUERY = (
+    f'EVALUATE SELECTCOLUMNS({rls_hub.LOOKUP_COPY}, "k", {rls_hub.LOOKUP_COPY}[client_id])'
+)
+
+
 def _granted(session: Xmla) -> dict[str, list[list[str]]]:
     out = {}
     for name, key in rls_hub.GRANT_KEYS.items():
@@ -563,6 +569,8 @@ def personas(config: Config, only: str = "", oid: str = "real") -> int:
             expected = rls_hub.expected_for(me, rows, grants)
             if expected["tables"] != committed[persona.name]["tables"]:
                 raise RuntimeError(f"{persona.name}: the identity swap changed visibility")
+            lookup = rls_hub.expected_lookup(me, rows, grants)
+            expected["tables"] = {**expected["tables"], rls_hub.LOOKUP_COPY: lookup}
             session = Xmla(config, rls_hub.ROLE)
             try:
                 actual = {
@@ -572,6 +580,9 @@ def personas(config: Config, only: str = "", oid: str = "real") -> int:
                     },
                     "grants": _granted(session),
                 }
+                actual["tables"][rls_hub.LOOKUP_COPY] = sorted(
+                    (row["[k]"] or "") for row in session.run(_LOOKUP_QUERY)
+                )
                 who = session.run('EVALUATE ROW("upn", USERPRINCIPALNAME(), "oid", USEROBJECTID())')
             finally:
                 session.close()
