@@ -437,6 +437,16 @@ def _binding_source_evidence(
     return evidence
 
 
+#: What an author can do about a PII warning. Only controls that change what is emitted:
+#: the scan used to recommend ``gdprSatelliteOf``, which nothing reads (#1112).
+_PII_ADVICE = """\
+  Once bound, these properties reach Silver, and Gold unless you keep them out. For each:
+    - leave it unbound, if no one needs it;
+    - keep it out of Gold and Power BI with kairos-ext:goldExcludeColumn (it stays in Silver);
+    - limit which rows a user sees with a policy in model/security/ (rows, not columns).
+  The scan does not read these settings: a property you have dealt with is still listed."""
+
+
 def validate_gdpr(
     ontology_content: str,
     extension_content: Optional[str] = None,
@@ -444,12 +454,16 @@ def validate_gdpr(
     source_evidence: Optional[dict[str, list[tuple[str, str, str]]]] = None,
     loaded: Any = None,
 ) -> dict:
-    """Scan an ontology for PII-like properties that lack GDPR satellite protection.
+    """Scan an ontology for PII-like properties, so an author can decide on each.
 
     For each ``owl:DatatypeProperty``, checks whether the property local name or
-    ``rdfs:label`` contains any PII keyword.  Then verifies whether the property's
-    ``rdfs:domain`` class (or a parent class) is protected by
-    ``kairos-ext:gdprSatelliteOf``.
+    ``rdfs:label`` contains any PII keyword.
+
+    Only a class that is itself declared a satellite (the subject of
+    ``kairos-ext:gdprSatelliteOf``) is skipped: its author has already set the PII apart.
+    Its *parent* is judged like any other class (#1112): the term is retired and no
+    projection reads it, so PII declared on or inherited by the parent still reaches the
+    parent's Silver and Gold tables whatever satellite exists beside it.
 
     A name-keyword match is suppressed (issue #325) when:
       * the property's declared ``rdfs:range`` is ``xsd:boolean`` -- no PII keyword
@@ -460,8 +474,8 @@ def validate_gdpr(
 
     Independently of name-based matching, *source_evidence* (see
     `_binding_source_evidence`) adds warnings for classes whose EntityBinding source
-    columns carry a PII keyword, even when the canonical property name does not -- still
-    subject to the same ``gdprSatelliteOf`` protection check as name-based hits.
+    columns carry a PII keyword, even when the canonical property name does not. A
+    satellite class is skipped there too.
 
     Args:
         ontology_content: Turtle-formatted domain ontology.
@@ -497,12 +511,6 @@ def validate_gdpr(
     for subj in graph.subjects(KAIROS_EXT.gdprSatelliteOf, None):
         protected_classes.add(str(subj))
 
-    # Also collect the parent classes that HAVE a GDPR satellite
-    # (i.e. the parent is indirectly protected — its PII is in the satellite)
-    parents_with_satellite: set[str] = set()
-    for subj, obj in graph.subject_objects(KAIROS_EXT.gdprSatelliteOf):
-        parents_with_satellite.add(str(obj))
-
     warnings: list[dict] = []
 
     for prop, cls_uri, origin, inherited_from in _gdpr_candidates(graph, loaded):
@@ -535,9 +543,6 @@ def validate_gdpr(
         # Skip if this class IS a GDPR satellite (it's already protected)
         if cls_uri in protected_classes:
             continue
-        # Skip if this class HAS a GDPR satellite (PII should be there)
-        if cls_uri in parents_with_satellite:
-            continue
         # Unprotected PII
         cls_local = cls_uri.rsplit("#", 1)[-1] if "#" in cls_uri else cls_uri.rsplit("/", 1)[-1]
         warning = {
@@ -564,7 +569,7 @@ def validate_gdpr(
             cls_uri = class_uri_by_local.get(cls_local)
             if cls_uri is None:
                 continue  # the binding targets a class this ontology file doesn't declare
-            if cls_uri in protected_classes or cls_uri in parents_with_satellite:
+            if cls_uri in protected_classes:
                 continue
             if cls_local in flagged_classes:
                 continue  # already unprotected via a name-based hit; avoid duplicate noise
@@ -633,9 +638,9 @@ def run_gdpr_validation(
 ) -> int:
     """Run GDPR PII scan across all domain ontologies.
 
-    Prints warnings for classes with PII-like properties that lack
-    ``kairos-ext:gdprSatelliteOf`` annotations, including classes whose EntityBinding
-    source columns carry PII evidence the canonical property name does not (issue #325).
+    Prints a warning per PII-like property, including classes whose EntityBinding source
+    columns carry PII evidence the canonical property name does not (issue #325), and names
+    the controls that do protect data (#1112).
 
     Args:
         ontologies_path: Directory to scan for domain ontology files.
@@ -692,7 +697,7 @@ def run_gdpr_validation(
                     print(
                         f"     {w['class']} \u2014 bound source column "
                         f"'{w['source']}' matches PII keyword '{w['keyword']}' "
-                        "without gdprSatelliteOf (canonical property name does not)"
+                        "(the canonical property name does not)"
                     )
                 else:
                     origin = (
@@ -702,13 +707,13 @@ def run_gdpr_validation(
                     )
                     print(
                         f"     {w['class']}.{w['property']}{origin} \u2014 "
-                        f"PII keyword '{w['keyword']}' without gdprSatelliteOf"
+                        f"PII keyword '{w['keyword']}'"
                     )
 
     print(f"\n  Scanned {total_domains} domains")
     if total_warnings:
         print(f"  \u26a0\ufe0f  {total_warnings} unprotected PII warning(s)")
-        print("  Consider adding kairos-ext:gdprSatelliteOf annotations.")
+        print(_PII_ADVICE)
     else:
         print("  \u2705 No unprotected PII detected")
 

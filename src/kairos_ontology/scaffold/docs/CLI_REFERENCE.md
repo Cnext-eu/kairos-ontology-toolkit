@@ -2023,7 +2023,7 @@ kairos-ontology validate [OPTIONS]
 | `--syntax` |  | Validate syntax and naming; also verifies managed import completeness whenever reference models are present (DD-155). |
 | `--shacl` |  | Validate SHACL only |
 | `--consistency` |  | Validate consistency only |
-| `--gdpr` |  | Scan for PII properties without GDPR satellite protection |
+| `--gdpr` |  | Scan for properties that look like personal data (PII) |
 | `--ddd` |  | Validate DDD design overlays (*-ddd-ext.ttl) via the dedicated DDD path |
 | `--degraded` |  | Explicitly allow incomplete ontology imports for semantic validation; results are marked import_complete=false. |
 | `--report-format`, `--format` | `json` | Validation report format(s) to write. Additive: the default preserves the pre-existing JSON-only report contract at <repo>/ontology-hub-publish/validation-report.json unchanged. Pass 'none' to run validation without writing any report file at all. |

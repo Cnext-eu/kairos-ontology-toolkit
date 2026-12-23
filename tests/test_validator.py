@@ -1868,9 +1868,8 @@ class TestGdprDatatypeAndBindingEvidence:
         assert any(w["class"] == "StaffMember" for w in result["warnings"])
         assert all(w.get("evidence") == "source-binding" for w in result["warnings"])
 
-    def test_source_evidence_respects_gdpr_satellite_protection(self):
-        """A class already protected by gdprSatelliteOf must not gain a new warning
-        just because binding-sourced evidence exists."""
+    def test_source_evidence_on_a_satellites_parent_is_reported(self):
+        """#1112: the parent's bound columns stay on the parent, whatever satellite it has."""
         extension = """\
 @prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
 @prefix party: <http://example.org/ont/party#> .
@@ -1882,8 +1881,21 @@ party:StaffMemberPII
         result = validate_gdpr(
             _ONTOLOGY_STAFF_MEMBER, extension, source_evidence=source_evidence
         )
+        assert [w["source"] for w in result["warnings"]] == ["hr.StaffMember.PassportNumber"]
+
+    def test_source_evidence_on_the_satellite_itself_stays_quiet(self):
+        extension = """\
+@prefix kairos-ext: <https://kairos.cnext.eu/ext#> .
+@prefix party: <http://example.org/ont/party#> .
+
+party:StaffMember
+    kairos-ext:gdprSatelliteOf party:Party .
+"""
+        source_evidence = {"StaffMember": [("hr.StaffMember", "PassportNumber", "passport")]}
+        result = validate_gdpr(
+            _ONTOLOGY_STAFF_MEMBER, extension, source_evidence=source_evidence
+        )
         assert result["passed"] is True
-        assert result["warnings"] == []
 
     def test_source_evidence_ignored_for_unbound_class(self):
         """Evidence keyed by a class local name absent from the ontology is a no-op,
@@ -1979,7 +1991,7 @@ class TestGdprValidation:
     """Test GDPR PII scanning."""
 
     def test_unprotected_pii_detected(self):
-        """PII properties without gdprSatelliteOf should be flagged."""
+        """PII properties should be flagged."""
         result = validate_gdpr(_ONTOLOGY_WITH_UNPROTECTED_PII)
         assert result["passed"] is False
         assert len(result["warnings"]) >= 3
@@ -1995,10 +2007,21 @@ class TestGdprValidation:
         assert len(result["warnings"]) == 0
 
     def test_gdpr_satellite_protects_class(self):
-        """PII in a class WITH gdprSatelliteOf should NOT be flagged."""
+        """PII on the satellite class itself is not flagged."""
         result = validate_gdpr(_ONTOLOGY_PARENT_WITH_SATELLITE)
         assert result["passed"] is True
         assert len(result["warnings"]) == 0
+
+    def test_a_satellite_does_not_silence_its_parent(self):
+        """#1112: one satellite used to silence every PII property still on the parent."""
+        ontology = _ONTOLOGY_PARENT_WITH_SATELLITE + """
+ex:contactEmail a owl:DatatypeProperty ;
+    rdfs:domain ex:Party ;
+    rdfs:range xsd:string ;
+    rdfs:label "Contact Email" .
+"""
+        (warning,) = validate_gdpr(ontology)["warnings"]
+        assert (warning["class"], warning["property"]) == ("Party", "contactEmail")
 
     def test_extension_provides_protection(self):
         """PII should be suppressed when extension adds gdprSatelliteOf."""
@@ -2033,6 +2056,10 @@ class TestGdprValidation:
         assert result > 0
         assert "GDPR PII Scan" in captured.out
         assert "unprotected PII" in captured.out
+        # Only controls that change what is emitted are recommended (#1112).
+        assert "goldExcludeColumn" in captured.out
+        assert "model/security/" in captured.out
+        assert "gdprSatelliteOf" not in captured.out
 
     def test_run_gdpr_validation_clean(self, temp_dir, capsys):
         """Integration test: no warnings for clean ontology."""

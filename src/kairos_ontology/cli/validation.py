@@ -442,7 +442,7 @@ def validate_dbt_contracts_cmd(output_format):
 @click.option("--shacl", is_flag=True, help="Validate SHACL only")
 @click.option("--consistency", is_flag=True, help="Validate consistency only")
 @click.option(
-    "--gdpr", is_flag=True, help="Scan for PII properties without GDPR satellite protection"
+    "--gdpr", is_flag=True, help="Scan for properties that look like personal data (PII)"
 )
 @click.option(
     "--ddd",
