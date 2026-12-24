@@ -12,7 +12,10 @@ access depends on, the limits, and the list of decisions still open.
 
 ## 1. Granularity: the data product
 
-Row-level security (RLS) works per data product, which is one semantic model.
+Row-level security (RLS) works per data product. A data product is one semantic model:
+the product is what you author in the hub, the model is what the toolkit emits for it, and
+a product's policy becomes one role in that model. "Per data product" and "per semantic
+model" mean the same thing here.
 
 | Level | Possible | How |
 |---|---|---|
@@ -144,13 +147,21 @@ carries a code for its product, and each policy declares the code it reads
 
 - **Name the column for what it holds**, for example `data_product_code`. Keep it apart from
   the dimension columns, which hold values matched against the data.
-- **The code is a fixed label you choose**, one per data product. It is not the semantic
-  model's display name, so renaming the model changes nothing.
+- **Use the product's name as its code.** The name the product has in `kairos.yaml`
+  (`securesProduct "sales-360"`) is also the code the application writes
+  (`grantConditionValue "sales-360"`). There is then one identifier per data product and no
+  separate list of codes to keep. It is not the semantic model's display name, so renaming
+  the model in the workspace changes nothing.
+- **The code is still written in the policy**, not taken from the product's name. If you
+  rename the product, the policy keeps reading the old code until the application's rows
+  are changed; taken from the name, the rename would close the product for every user.
+- **A second code is the exception**: a code for rows written for every product, which
+  several policies name beside their own.
 - **The code names the data product, never a report.** If rows named reports, a product
   would have to accept all of its reports' codes, and a user's grants from every report
   would add up to the widest scope.
 - **The hub is the source of truth.** The policy declares the code; the application writes
-  the same code. Keep the agreed list of codes in one place.
+  the same code.
 - **Order of rollout:** the application adds the column and fills it on every existing row
   first. Then the policy declares its code. The other way round closes the product for
   every user.

@@ -145,7 +145,8 @@ value. Every column must have the return column's type.
   it is for, declare that column once on the `GrantTable`
   (`kairos-ext:grantConditionColumn "data_product_code"`) and the value on each product's
   policy (`kairos-ext:grantConditionValue "sales-360"`). The policies share the `GrantTable`
-  resource. The value is always written, never taken from the product's name. Several values
+  resource. By convention the value is the product's name (the `securesProduct` value), so
+  a product has one identifier; it is still written out, never taken from the name. Several values
   are allowed, for a product that also reads rows written for every product; there is no
   wildcard in the column. A policy that links such a table without a value fails
   (`security.invalid-grant-condition`). A grant table of the policy without the column is

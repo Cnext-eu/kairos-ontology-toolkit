@@ -54,6 +54,9 @@ target row is the one DD-265 generates.
 
 **4. The value is always written.** It does not default to the product's name. With a
 default, renaming a product would close it for every user without any change to the policy.
+The convention is to write the product's name as the value, so a data product has one
+identifier and no separate list of codes exists. A data product is one semantic model, so
+this is also "one code per semantic model"; the code is not the model's display name.
 
 **5. Column and value go together.** A policy that links a grant table with a condition
 column and declares no value fails with `security.invalid-grant-condition`. It is never read

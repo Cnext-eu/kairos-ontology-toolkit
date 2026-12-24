@@ -540,6 +540,9 @@ policies link. The value is a fact about the product, so each policy writes its 
 
 - **Only the product's rows are read.** A row with another value, or a blank, grants
   nothing in this product. The comparison ignores case, like every other grant value.
+- **Use the product's name as the value.** `securesProduct "sales-360"` and
+  `grantConditionValue "sales-360"`: one identifier per data product, and no separate list
+  of codes to keep.
 - **The value is always written.** It is not taken from the product's name: renaming the
   product would then close it for every user. A policy that links a grant table with a
   condition column and declares no value fails with `security.invalid-grant-condition`, and
