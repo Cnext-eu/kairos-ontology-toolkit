@@ -210,6 +210,16 @@ viewer *switches* comes from the hub. Pick the shape by what the selection must 
   not a filter between the minimum and maximum selected date, which is wrong for a
   selection with gaps. Every column an item's DAX reads is a
   `calculationItemColumnDependency`.
+- Time Intelligence compares correctly only with one complete period in context. Ask whether a
+  page opens without a year selected, filters a range of years, or shows the current year. If
+  so, copy the **Year in View** group from `docs/toolkit/how-to/handle-dates-and-time.md`
+  section 6 instead of writing `TODAY()` or `MAX(year_number)` measures. It leaves out rows
+  dated after the as-of date, so forward-looking visuals keep the plain measure.
+- A measure that must hold a comparison (conditional formatting) applies the item and declares
+  `kairos-ext:measureCalculationGroupDependency "<calculationGroupId>"`, or
+  `"time-intelligence"`, besides the measure it reads (DD-273). Give a percentage its own
+  percentage format. Such a measure shows wrong numbers on a page with a date-basis slicer; put
+  the item on the visual there.
 - Name parameters and groups for the product, not for one report: every report on the product
   sees them (`semantic-model.parameter-belongs-to-the-product`).
 

@@ -193,6 +193,206 @@ gaps, such as all Mondays. The group also has `PQ`, the previous quarter. Year-t
 quarter-to-date follow the calendar year; a fiscal year that starts in another month is
 reported (`calendar.fiscal-year-not-applied`), and fiscal periods are yours to author.
 
+### Time Intelligence needs a period in context
+
+The items shift the dates in context, so the result is only a comparison when those dates are
+one complete period. On these pages it is not:
+
+| On the page | What the report shows |
+|---|---|
+| No year selected | The value and `PY` cover almost the same dates, so `YoY Δ` is close to 0 |
+| A page filter such as `year_number > 2021` | The two ranges differ only at their ends, so `YoY %` can have the wrong sign |
+| The current year selected, or a relative date filter "this year" | The year so far is compared with all of last year |
+
+For those pages, add the group below to the product. Do not write the comparison out per
+measure with `TODAY()` or `MAX(year_number)`: the copies drift, and they repeat these errors.
+
+### The Year in View group
+
+- **The year in view** is the highest year in context that is not after the as-of year. With
+  no year selected, that is the as-of year.
+- **The period** is the dates in context within that year, up to the as-of date.
+- **The prior period** is exactly that period, one year back. A month, quarter, week or day
+  selection carries through.
+
+Copy it into `model/products/<product>.ttl` and link it with
+`kairos-ext:calculationGroup sales:YearInView` on the product's resource. It needs only the
+product's calendar and an active date role; change nothing but the prefix.
+
+<!-- year-in-view-group: compiled by tests/test_year_in_view_guide.py -->
+```turtle
+sales:YearInView a kairos-ext:CalculationGroup ;
+  kairos-ext:calculationGroupId "year-in-view" ;
+  kairos-ext:calculationGroupDisplayName "Year in View" ;
+  kairos-ext:calculationGroupPrecedence 20 ;     # above a date-basis group
+  kairos-ext:calculationItem sales:YearInViewSelected, sales:YearInViewPrevious,
+    sales:YearInViewTwoAgo, sales:YearInViewChange, sales:YearInViewChangePct .
+
+sales:YearInViewSelected a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "Selected Year" ;
+  kairos-ext:calculationItemOrdinal 0 ;
+  kairos-ext:calculationItemExpression """
+  VAR _asof =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), REMOVEFILTERS ( 'dim_date' ), 'dim_date'[day_offset] = 0 )
+  VAR _year =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), KEEPFILTERS ( 'dim_date'[year_number] <= _asof ) )
+  RETURN
+      CALCULATE (
+          SELECTEDMEASURE (),
+          KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+          KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+      )
+  """ ;
+  kairos-ext:calculationItemColumnDependency
+    "dim_date.year_number", "dim_date.day_offset", "dim_date.full_date" .
+
+sales:YearInViewPrevious a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "Previous Year" ;
+  kairos-ext:calculationItemOrdinal 1 ;
+  kairos-ext:calculationItemExpression """
+  VAR _asof =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), REMOVEFILTERS ( 'dim_date' ), 'dim_date'[day_offset] = 0 )
+  VAR _year =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), KEEPFILTERS ( 'dim_date'[year_number] <= _asof ) )
+  RETURN
+      CALCULATE (
+          SELECTEDMEASURE (),
+          CALCULATETABLE (
+              DATEADD ( 'dim_date'[full_date], -1, YEAR ),
+              KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+              KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+          )
+      )
+  """ ;
+  kairos-ext:calculationItemColumnDependency
+    "dim_date.year_number", "dim_date.day_offset", "dim_date.full_date" .
+
+sales:YearInViewTwoAgo a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "Two Years Ago" ;
+  kairos-ext:calculationItemOrdinal 2 ;
+  kairos-ext:calculationItemExpression """
+  VAR _asof =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), REMOVEFILTERS ( 'dim_date' ), 'dim_date'[day_offset] = 0 )
+  VAR _year =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), KEEPFILTERS ( 'dim_date'[year_number] <= _asof ) )
+  RETURN
+      CALCULATE (
+          SELECTEDMEASURE (),
+          CALCULATETABLE (
+              DATEADD ( 'dim_date'[full_date], -2, YEAR ),
+              KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+              KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+          )
+      )
+  """ ;
+  kairos-ext:calculationItemColumnDependency
+    "dim_date.year_number", "dim_date.day_offset", "dim_date.full_date" .
+
+sales:YearInViewChange a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "YoY Δ" ;
+  kairos-ext:calculationItemOrdinal 3 ;
+  kairos-ext:calculationItemExpression """
+  VAR _asof =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), REMOVEFILTERS ( 'dim_date' ), 'dim_date'[day_offset] = 0 )
+  VAR _year =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), KEEPFILTERS ( 'dim_date'[year_number] <= _asof ) )
+  VAR _current =
+      CALCULATE (
+          SELECTEDMEASURE (),
+          KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+          KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+      )
+  VAR _prior =
+      CALCULATE (
+          SELECTEDMEASURE (),
+          CALCULATETABLE (
+              DATEADD ( 'dim_date'[full_date], -1, YEAR ),
+              KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+              KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+          )
+      )
+  RETURN
+      IF ( NOT ISBLANK ( _current ) || NOT ISBLANK ( _prior ), _current - _prior )
+  """ ;
+  kairos-ext:calculationItemColumnDependency
+    "dim_date.year_number", "dim_date.day_offset", "dim_date.full_date" .
+
+sales:YearInViewChangePct a kairos-ext:CalculationItem ;
+  kairos-ext:calculationItemName "YoY %" ;
+  kairos-ext:calculationItemOrdinal 4 ;
+  kairos-ext:calculationItemExpression """
+  VAR _asof =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), REMOVEFILTERS ( 'dim_date' ), 'dim_date'[day_offset] = 0 )
+  VAR _year =
+      CALCULATE ( MAX ( 'dim_date'[year_number] ), KEEPFILTERS ( 'dim_date'[year_number] <= _asof ) )
+  VAR _current =
+      CALCULATE (
+          SELECTEDMEASURE (),
+          KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+          KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+      )
+  VAR _prior =
+      CALCULATE (
+          SELECTEDMEASURE (),
+          CALCULATETABLE (
+              DATEADD ( 'dim_date'[full_date], -1, YEAR ),
+              KEEPFILTERS ( 'dim_date'[year_number] = _year ),
+              KEEPFILTERS ( 'dim_date'[day_offset] <= 0 )
+          )
+      )
+  RETURN
+      DIVIDE ( _current - _prior, ABS ( _prior ) )
+  """ ;
+  kairos-ext:calculationItemFormatString '"0.0%"' ;
+  kairos-ext:calculationItemColumnDependency
+    "dim_date.year_number", "dim_date.day_offset", "dim_date.full_date" .
+```
+
+Before you use it:
+
+- **Rows dated after the as-of date are left out**, such as planned departures. Use the plain
+  measure for a forward-looking visual.
+- **Do not combine it with Time Intelligence** on one visual: the two shifts add up.
+- **Give it a higher precedence than a date-basis group**, so that group reads the shifted
+  period.
+- **Only future years selected** gives an empty result.
+- **Put the items on the columns of a matrix, or use a measure that applies an item** (below).
+  A visual-level filter on the group is copied into every bookmark.
+
+These items were checked on Fabric against values computed outside DAX
+([DD-273](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main/docs/dev/decisions/dd-273-a-measure-applies-a-calculation-item-by-declaring-its-group.md)).
+Databricks was not part of that check.
+
+### A measure that applies an item
+
+Conditional formatting, and any visual that accepts only measures, needs the comparison as a
+measure. Declare the group and apply its item, so the rule stays in the group:
+
+<!-- year-in-view-measure: compiled by tests/test_year_in_view_guide.py -->
+```turtle
+sales:AmountYoYPct a kairos-ext:Measure ;
+  kairos-ext:measureId "sales.amount-yoy-pct" ;
+  kairos-ext:measureDisplayName "Amount YoY %" ;
+  kairos-ext:measureDefinition "Change of Total Amount in the year in view against the same period a year earlier." ;
+  kairos-ext:measureExpression "CALCULATE([Total Amount], 'Year in View'[Year in View] = \"YoY %\")" ;
+  kairos-ext:measureDependency sales:TotalAmount ;
+  kairos-ext:measureCalculationGroupDependency "year-in-view" ;
+  kairos-ext:measureLifecycleState "provisional" ;
+  kairos-ext:measureDataType "decimal" ;
+  kairos-ext:measureFormatString "0.0%" ;
+  kairos-ext:measureFolder "Finance" .
+```
+
+- The value is a `calculationGroupId` of the product, or `time-intelligence` for the generated
+  group, whose column is `'Time Intelligence'[Time Calculation]`.
+- An item name the group does not have fails the compile (`measure.unknown-calculation-item`).
+  Power BI would show the plain measure, without an error.
+- The measure keeps its own format, so one that applies a percentage item declares a
+  percentage format.
+- **Keep it off pages with a date-basis slicer.** Power BI applies the slicer to this measure
+  first, which removes the calendar filter the item needs, and the numbers are wrong. On those
+  pages put the item itself on the visual.
+
 ## 7. Upgrading a hub
 
 - **Incremental Gold facts need one full refresh** to receive the new key columns:
