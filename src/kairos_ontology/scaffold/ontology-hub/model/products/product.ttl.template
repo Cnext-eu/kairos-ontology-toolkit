@@ -151,7 +151,7 @@
 # domain:DateBasis a kairos-ext:CalculationGroup ;   # how every measure is evaluated
 #     kairos-ext:calculationGroupId "date_basis" ;
 #     kairos-ext:calculationGroupDisplayName "Date Basis" ;
-#     kairos-ext:calculationGroupPrecedence 20 ;     # unique; Time Intelligence holds 0
+#     kairos-ext:calculationGroupPrecedence 20 ;     # unique; Time Intelligence is put above all
 #     kairos-ext:calculationItem domain:DateBasisEvent .
 #
 # domain:DateBasisEvent a kairos-ext:CalculationItem ;
@@ -159,3 +159,12 @@
 #     kairos-ext:calculationItemOrdinal 0 ;
 #     kairos-ext:calculationItemExpression "CALCULATE(SELECTEDMEASURE(), USERELATIONSHIP(fact_my_event[event_date], dim_date[full_date]))" ;
 #     kairos-ext:calculationItemColumnDependency "fact_my_event.event_date", "dim_date.full_date" .
+#
+# A measure may apply an item of a group it declares (DD-273), beside the measure it reads:
+#     kairos-ext:measureExpression "CALCULATE([Total Amount], 'Time Intelligence'[Time Calculation] = \"PY\")" ;
+#     kairos-ext:measureDependency domain:TotalAmount ;
+#     kairos-ext:measureCalculationGroupDependency "time-intelligence" .   # or a calculationGroupId
+# Not for a page with a date-basis slicer: put the item on the visual there.
+#
+# Year-on-year on a page with no year selected, a range of years or the current year needs the
+# "Year in View" group: copy it from docs/toolkit/how-to/handle-dates-and-time.md, section 6.
