@@ -47,6 +47,12 @@ and the renderer. The emitted group does not change.
   cannot drift from the rule.
 - The measure keeps its own format string, so one that applies a percentage item declares a
   percentage format.
+- **An applying measure does not follow a second group that replaces the calendar filter,** such
+  as a date-basis slicer. The engine applies the slicer's item to the applying measure first,
+  which removes the calendar filter, and only then runs the item inside. Precedence does not
+  help: it orders items applied to the same measure reference. The item on a visual does combine
+  with such a slicer. A measure that needs both names both items in its `CALCULATE`, and stays
+  off pages where the slicer is set.
 - A product without the term emits the same bytes.
 
 ### Rejected
@@ -58,7 +64,16 @@ and the renderer. The emitted group does not change.
 - **Reusing `measureParameterDependency`.** A parameter is a value the measure reads and can be
   its home; a group is neither.
 
-### To verify
+### Verified on Fabric (2026-12-24)
 
-- On Fabric: that a measure applying an item returns the same number as the item on a visual,
-  and what a filter on an item name that does not exist returns.
+A Direct Lake model on synthetic invoices, compared with values computed in Python, for 20
+selections and axes at four as-of dates:
+
+- A measure applying an item of an authored group returned the same number as the item on a
+  visual in all 5,860 comparisons without a second group. Time Intelligence's `PY` was checked
+  on one year and agreed.
+- A filter on an item name that does not exist returned the plain measure without an error,
+  which is why decision 2 refuses it.
+- With a date-basis item active, the item on a visual was right in all 5,860 comparisons and the
+  applying measure was mostly wrong. Skipping it with `ISSELECTEDMEASURE` made it ignore the
+  slicer, and passing the slicer's choice on inside the measure did not work either.
