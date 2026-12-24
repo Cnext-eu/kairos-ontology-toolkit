@@ -371,6 +371,7 @@ def _shape_grant_table(
         grant_id_column=grant.grant_id_column,
         target_tables=tables,
         dimensions=tuple(dimensions),
+        condition_column=grant.condition_column,
     )
 
 
@@ -495,4 +496,5 @@ def shape_security(
         wildcard=source.wildcard,
         protected_tables=protected,
         public_tables=public,
+        condition_values=source.condition_values,
     )

@@ -8,6 +8,11 @@ rows, and one on each lookup copy that keeps only the rows the user's lookups re
 -- hidden is not secured, and a user with Build access could otherwise read everyone's
 grants and the whole lookup table.
 
+A grant table with a condition column is read only where that column holds one of the
+policy's values (DD-274), wherever the user's rows are read: in both filter forms, in a
+lookup copy's filter and in the grant table's own. The rows then name the data product
+they are for, and one warehouse table serves several products.
+
 A grant table has one row per grant and one column per dimension; a row of the target is
 visible when any of the user's grants matches it on every dimension. Two filter forms:
 
@@ -61,6 +66,23 @@ def _identity_filter(security: GoldSecuritySpec, grant: GoldGrantTableSpec) -> s
     )
 
 
+def _condition(security: GoldSecuritySpec, grant: GoldGrantTableSpec) -> str:
+    """``<condition column> IN { <the policy's values> }``, or empty without a column.
+
+    A blank or any other value is not in the set, so such a row grants nothing (DD-274).
+    """
+    if not grant.condition_column:
+        return ""
+    values = ", ".join(_dax_string(value) for value in security.condition_values)
+    return f"{_dax_column(grant.model_name, grant.condition_column)} IN {{ {values} }}"
+
+
+def _own_rows(security: GoldSecuritySpec, grant: GoldGrantTableSpec) -> list[str]:
+    """The ``CALCULATETABLE`` filters that keep the user's rows for this product."""
+    condition = _condition(security, grant)
+    return [_identity_filter(security, grant), *([condition] if condition else [])]
+
+
 def _wildcard_literal(dimension: GoldGrantDimensionSpec) -> str:
     """The dimension's wildcard as a DAX literal: a string, or an integer."""
     if dimension.tmdl_type == "string":
@@ -86,7 +108,7 @@ def _allowed_lines(
         f"VAR {allowed} =",
         "    CALCULATETABLE (",
         f"        VALUES ( {_dax_column(grant.model_name, dimension.column)} ),",
-        f"        {_identity_filter(security, grant)},",
+        *(f"        {line}," for line in _own_rows(security, grant)),
         f"        {_usable(grant, dimension)}",
         "    )",
     ], allowed
@@ -196,7 +218,7 @@ def _grant_lines(
         f"VAR {grants} =",
         "    CALCULATETABLE (",
         f"        {_quoted_table(grant.model_name)},",
-        f"        {_identity_filter(security, grant)}",
+        ",\n".join(f"        {line}" for line in _own_rows(security, grant)),
         "    )",
     ]
     tests = [_dimension_test(grant, dimension, table_name) for dimension in grant.dimensions]
@@ -282,7 +304,11 @@ def _role_permissions(security: GoldSecuritySpec, filters: dict[str, str]) -> li
     """One ``tablePermission`` per filtered table, per lookup copy and per grant table."""
     row_filters = {**filters, **lookup_filters(security)}
     for grant in security.grant_tables:
-        row_filters[grant.model_name] = _identity_filter(security, grant)
+        identity, condition = _identity_filter(security, grant), _condition(security, grant)
+        # Only the user's rows for this product: the others are not this model's to show.
+        row_filters[grant.model_name] = (
+            f"( {identity} ) && {condition}" if condition else identity
+        )
     lines: list[str] = []
     for name, expression in row_filters.items():
         if "\n" in expression:
@@ -349,9 +375,9 @@ def security_tables(
 ) -> dict[str, str]:
     """Return ``{model table name: TMDL}`` for every hidden security table.
 
-    A grant table carries only the user and the dimension columns: the grant id and any
-    audit column stay in the warehouse. Lookup copies carry only the columns a lookup
-    reads.
+    A grant table carries only the user, the condition and the dimension columns: the
+    grant id and any audit column stay in the warehouse. Lookup copies carry only the
+    columns a lookup reads.
     """
     security = spec.security
     if security is None or not security.grant_tables:
@@ -363,6 +389,7 @@ def security_tables(
             "grant",
             [
                 (grant.user_column, "string"),
+                *([(grant.condition_column, "string")] if grant.condition_column else []),
                 *((item.column, item.tmdl_type) for item in grant.dimensions),
             ],
             grant.table_name,
@@ -444,6 +471,11 @@ def security_report(security: GoldSecuritySpec) -> dict:
         "role": security.role,
         "source": security.source_path,
         "identity_expression": security.identity_expression,
+        **(
+            {"grant_condition_values": list(security.condition_values)}
+            if security.condition_values
+            else {}
+        ),
         "grant_tables": [
             {
                 "model_table": grant.model_name,
@@ -451,6 +483,13 @@ def security_report(security: GoldSecuritySpec) -> dict:
                 "table": grant.table_name,
                 "user_column": grant.user_column,
                 "grant_id_column": grant.grant_id_column or None,
+                # Present only when the policy reads rows by data product (DD-274); null
+                # marks a grant table read whole (security.grant-table-unscoped).
+                **(
+                    {"condition_column": grant.condition_column or None}
+                    if security.condition_values
+                    else {}
+                ),
                 "target_tables": list(grant.target_tables),
                 # "list": read once, tested with IN. "grants": each grant against each row.
                 "filter": "list" if len(grant.dimensions) == 1 else "grants",

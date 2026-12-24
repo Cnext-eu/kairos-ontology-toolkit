@@ -68,6 +68,8 @@ _SECURITY_PREDICATES = (
     EXT.grantColumn,
     EXT.grantColumnType,
     EXT.grantNotApplicable,
+    EXT.grantConditionColumn,
+    EXT.grantConditionValue,
     *RETIRED_LINKS,
     *RETIRED_TERMS,
     *RETIRED_ENTITLEMENT_TERMS,
@@ -171,6 +173,7 @@ def _grant_tables(graph: Graph, policy: URIRef) -> tuple[GrantTableFact, ...]:
                 user_column=_required(graph, node, EXT.grantUserColumn),
                 grant_id_column=_required(graph, node, EXT.grantIdColumn),
                 dimensions=tuple(sorted(dimensions, key=lambda item: item.sort_key)),
+                condition_column=_required(graph, node, EXT.grantConditionColumn),
             )
         )
     return tuple(sorted(facts, key=lambda item: item.sort_key))
@@ -204,6 +207,7 @@ def bind_security(graph: Graph, sources: dict[str, str] | None = None) -> tuple[
             source_path=(sources or {}).get(str(resource), ""),
             identity_expression=_values(graph, resource, EXT.identityExpression),
             grant_tables=_grant_tables(graph, resource),
+            condition_values=_values(graph, resource, EXT.grantConditionValue),
             wildcard=_values(graph, resource, EXT.grantWildcard),
             protected_tables=_values(graph, resource, EXT.securityProtectedTable),
             public_tables=_values(graph, resource, EXT.securityPublicTable),

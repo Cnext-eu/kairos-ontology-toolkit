@@ -1013,6 +1013,9 @@ class GrantTableFact:
     user_column: AuthoredValuesFact
     grant_id_column: AuthoredValuesFact
     dimensions: tuple[GrantDimensionFact, ...]
+    #: ``kairos-ext:grantConditionColumn``: the column naming the data product a grant
+    #: row is for (DD-274).
+    condition_column: AuthoredValuesFact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1034,6 +1037,9 @@ class SecurityFact:
     wildcard: AuthoredValuesFact | None = None
     #: ``kairos-ext:grantTable``: tables with one row per grant (DD-265).
     grant_tables: tuple[GrantTableFact, ...] = ()
+    #: ``kairos-ext:grantConditionValue``: the values of a grant table's condition
+    #: column whose rows this product reads (DD-274).
+    condition_values: AuthoredValuesFact | None = None
     protected_tables: AuthoredValuesFact | None = None
     public_tables: AuthoredValuesFact | None = None
     #: Local names of the retired DD-113 placeholder terms authored on the policy
@@ -1353,6 +1359,9 @@ class GrantTableSpec:
     user_column: str
     grant_id_column: str
     dimensions: tuple[GrantDimensionSpec, ...]
+    #: The column naming the data product a row is for, or empty: the policy then reads
+    #: every row of the user (DD-274).
+    condition_column: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1373,6 +1382,9 @@ class SecurityPolicySpec:
     protected_tables: tuple[str, ...] = ()
     #: ``securityPublicTable`` as ``(table, reason)``: facts exempt from coverage.
     public_tables: tuple[tuple[str, str], ...] = ()
+    #: ``grantConditionValue``: of a grant table with a condition column, only the rows
+    #: holding one of these are read (DD-274). Empty when no grant table has one.
+    condition_values: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

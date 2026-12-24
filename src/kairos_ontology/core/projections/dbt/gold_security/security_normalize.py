@@ -279,6 +279,21 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
                 not_applicable=not_applicable,
             )
         )
+    condition = ""
+    if _values(fact.condition_column):
+        condition = _identifier(
+            _one(fact.condition_column, "grantConditionColumn", uri, code),
+            "condition column",
+            uri,
+            code,
+        )
+        if condition.casefold() in taken:
+            raise _fail(
+                code,
+                f"grant table {schema}.{name} uses column {condition!r} twice; the "
+                "condition column is neither the user column, the grant id nor a dimension",
+                uri,
+            )
     return GrantTableSpec(
         resource_uri=uri,
         schema=schema,
@@ -286,7 +301,43 @@ def _normalize_grant_table(fact: GrantTableFact, policy_wildcard: str) -> GrantT
         user_column=user,
         grant_id_column=grant_id,
         dimensions=tuple(sorted(dimensions, key=lambda item: item.column.casefold())),
+        condition_column=condition,
     )
+
+
+def _condition_values(fact: SecurityFact, grants: tuple[GrantTableSpec, ...]) -> tuple[str, ...]:
+    """The policy's ``grantConditionValue``, checked against its grant tables (DD-274).
+
+    The column is a fact about the table and the value one about the product, so a
+    shared grant table keeps one declaration. A column without a value is refused and
+    never read whole: the product would take every other product's grants.
+    """
+    # The comparison ignores case, so two spellings of a value are one value.
+    spellings = {item.casefold(): item for item in sorted(_values(fact.condition_values))}
+    values = tuple(spellings[key] for key in sorted(spellings))
+    scoped = [f"{item.schema}.{item.table_name}" for item in grants if item.condition_column]
+    if scoped and not values:
+        raise _fail(
+            "security.invalid-grant-condition",
+            (
+                f"grant table {', '.join(scoped)} has a grantConditionColumn, but the policy "
+                "declares no grantConditionValue, so it cannot tell which rows are for this "
+                'data product. Add kairos-ext:grantConditionValue "<value>" to the policy'
+            ),
+            fact.resource_uri,
+        )
+    if values and not scoped:
+        raise _fail(
+            "security.invalid-grant-condition",
+            (
+                f"the policy declares grantConditionValue {list(values)!r}, but none of its "
+                "grant tables has a grantConditionColumn to compare it with. Declare the "
+                "column on each grant table whose rows name their data product, or remove "
+                "the value"
+            ),
+            fact.resource_uri,
+        )
+    return values
 
 
 def _dimension_targets(
@@ -532,6 +583,7 @@ def normalize_security(fact: SecurityFact) -> SecurityPolicySpec:
         wildcard=wildcard,
         protected_tables=tuple(sorted(set(_values(fact.protected_tables)))),
         public_tables=_public_tables(fact),
+        condition_values=_condition_values(fact, grants),
     )
 
 

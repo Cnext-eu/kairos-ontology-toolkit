@@ -23,6 +23,7 @@ the [decision log](https://github.com/Cnext-eu/kairos-ontology-toolkit/blob/main
 | Get timestamps, calendar roles and time zones right from source to report | [Handle dates and time](handle-dates-and-time.md) |
 | Pick between USERELATIONSHIP, TREATAS, CROSSFILTER and a role-playing table, and spot the anti-patterns | [Choose a relationship pattern](choose-a-relationship-pattern.md) |
 | Move measures and other model assets out of the domain extensions (DD-266) | [Migrate semantic-model assets to data products](migrate-semantic-model-assets-to-products.md) |
+| Decide personas, grant-table form and limits before writing a security policy | [Design the row-level security of a data product](design-row-level-security.md) |
 | Show each user only their own rows | [Secure a data product with row-level security](secure-a-data-product.md) |
 | Use the output downstream | [Consume from a dataplatform](consume-from-a-dataplatform.md) |
 | Move to a newer toolkit | [Upgrade the toolkit](upgrade-the-toolkit.md) |

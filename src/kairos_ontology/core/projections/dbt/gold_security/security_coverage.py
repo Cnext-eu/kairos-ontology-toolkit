@@ -41,6 +41,9 @@ _RULE = "DD-263-security"
 #: A relationship between a secured table and a dimension the policy filters does not carry
 #: the filter, because another one between the same two tables is the active one (#1200).
 INACTIVE_ROLE_UNFILTERED = "security.inactive-role-unfiltered"
+#: The policy reads its grant tables by data product, and this one has no condition
+#: column, so every row of the user is read, whatever product it was written for (DD-274).
+GRANT_TABLE_UNSCOPED = "security.grant-table-unscoped"
 _SECURED_ROLES = (GoldTableRole.FACT, GoldTableRole.BRIDGE)
 
 
@@ -246,7 +249,32 @@ def check_security_coverage(
     )
     if findings:
         raise GoldContractError.collected(findings)
-    return _inactive_roles(security, by_name, relationships, public)
+    return _unscoped(security) + _inactive_roles(security, by_name, relationships, public)
+
+
+def _unscoped(security: GoldSecuritySpec) -> tuple[GoldAdvisory, ...]:
+    """Warn for each grant table read whole by a policy that reads others by product.
+
+    A table every product shares on purpose, such as a list of countries, has no
+    condition column, so this warns. A column forgotten on one table would otherwise
+    widen that table to every product's grants without a word (DD-274).
+    """
+    if not security.condition_values:
+        return ()
+    return tuple(
+        GoldAdvisory(
+            GRANT_TABLE_UNSCOPED,
+            f"grant table {grant.schema}.{grant.table_name} has no grantConditionColumn, "
+            f"while the policy reads its other grant tables by data product "
+            f"({', '.join(security.condition_values)}). Every row of the user is read "
+            "from it, whichever product the row was written for. If its rows name their "
+            "product, declare the column; if the table is the same for every product, no "
+            "change is needed",
+            security.resource_uri,
+        )
+        for grant in sorted(security.grant_tables, key=lambda item: item.table_name)
+        if not grant.condition_column
+    )
 
 
 def _inactive_roles(

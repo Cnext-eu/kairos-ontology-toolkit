@@ -20,10 +20,13 @@ class UnknownShape(ValueError):
 LOOKUP_PREFIX = "security_lookup_"
 _FUNCTIONS = {"USERPRINCIPALNAME ()": "upn", "USEROBJECTID ()": "objectId"}
 _COLUMN = r"'(?P<{0}t>[^']+)'\[(?P<{0}c>[^\]]+)\]"
+#: DD-274: only the rows whose condition column holds one of the policy's values.
+_CONDITION = r"(?:,\s*" + _COLUMN.format("p") + r" IN \{ (?P<product>[^}]*) \})?"
 _ALLOWED = re.compile(
     r"VAR (?P<var>__allowed_\d+) =\s*CALCULATETABLE \(\s*VALUES \( "
     + _COLUMN.format("k")
     + r" \),\s*(?P<who>.+?)"
+    + _CONDITION
     # DD-265: a one-dimension grant table also drops the user's blank values.
     + r"(?:,\s*(?P<usable>TRIM \( '[^']+'\[[^\]]+\] \) <> \"\"|NOT ISBLANK \( '[^']+'\[[^\]]+\] \)))?"
     + r"\n\s*\)",
@@ -51,7 +54,9 @@ _TERM_LITERALS = re.compile(r"^" + _COLUMN.format("x") + r" IN \{ (?P<values>[^}
 
 # DD-265: the user's grants, and one row of the target table tested against each of them.
 _GRANTS = re.compile(
-    r"VAR (?P<var>__grants_\d+) =\s*CALCULATETABLE \(\s*'(?P<gt>[^']+)',\s*(?P<who>.+?)\n\s*\)",
+    r"VAR (?P<var>__grants_\d+) =\s*CALCULATETABLE \(\s*'(?P<gt>[^']+)',\s*(?P<who>.+?)"
+    + _CONDITION
+    + r"\n\s*\)",
     re.DOTALL,
 )
 _TERM_GRANTS = re.compile(r"^NOT ISEMPTY \( FILTER \( (?P<var>__grants_\d+), (?P<body>.*) \) \)$")
@@ -107,11 +112,22 @@ def _identity_rows(who: str, ctx: Context, grant_table: str) -> list[dict[str, s
     ]
 
 
+def _own_rows(match: re.Match, ctx: Context, grant_table: str) -> list[dict[str, str]]:
+    """The user's rows of *grant_table*, and of those the ones for this product (DD-274)."""
+    rows = _identity_rows(match.group("who"), ctx, grant_table)
+    if match.group("product") is None:
+        return rows
+    if match.group("pt") != grant_table:
+        raise UnknownShape(f"condition on {match.group('pt')!r}, not on {grant_table!r}")
+    column, accepted = match.group("pc"), _literals(match.group("product"))
+    return [row for row in rows if _fold(row[column]) in accepted]
+
+
 def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
     values: dict[str, set[str]] = {}
     for match in _ALLOWED.finditer(body):
         grant_table = match.group("kt")
-        rows = _identity_rows(match.group("who"), ctx, grant_table)
+        rows = _own_rows(match, ctx, grant_table)
         keys = [row[match.group("kc")] for row in rows]
         usable = match.group("usable")
         if usable is not None:
@@ -142,7 +158,7 @@ def _variables(body: str, ctx: Context) -> dict[str, set[str]]:
         }
     for match in _GRANTS.finditer(body):
         table = match.group("gt")
-        values[match.group("var")] = (table, _identity_rows(match.group("who"), ctx, table))
+        values[match.group("var")] = (table, _own_rows(match, ctx, table))
     return values
 
 
@@ -268,8 +284,16 @@ def table_filters(roles_tmdl: str, role: str) -> dict[str, str]:
 def visible(filter_body: str, table: str, ctx: Context) -> list[dict[str, str]]:
     """Evaluate one fenced or single-line row filter over *table*'s rows."""
     if "RETURN" not in filter_body:
-        # The grant table self-filter: the user's own rows.
-        return _identity_rows(filter_body.strip(), ctx, table)
+        # The grant table self-filter: the user's own rows, for this product (DD-274).
+        identity, *condition = _split_top(filter_body.strip(), "&&")
+        rows = _identity_rows(_strip_parens(identity), ctx, table)
+        for term in condition:
+            match = _TERM_LITERALS.fullmatch(term)
+            if match is None or match.group("xt") != table:
+                raise UnknownShape(f"grant table filter term {term!r}")
+            column, accepted = match.group("xc"), _literals(match.group("values"))
+            rows = [row for row in rows if _fold(row[column]) in accepted]
+        return rows
     head, expression = filter_body.split("RETURN", 1)
     variables = _variables(head, ctx)
     predicate = _compile(" ".join(expression.split()), table, variables)

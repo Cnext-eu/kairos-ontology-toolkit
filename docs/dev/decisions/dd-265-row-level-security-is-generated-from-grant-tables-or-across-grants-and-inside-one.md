@@ -156,7 +156,10 @@ deploy, would punish every user for one row that grants nothing.
 - **Per-report scope is not part of this.** Grant models often carry a report name on each
   grant. Load the grants of one scope into a grant table: loading every report's grants makes
   a user who is open on one report open everywhere. In the hub that raised this, scope affects
-  more users than the problem above, and needs its own decision.
+  more users than the problem above, and needs its own decision. Scope per **data product**
+  was decided later, in
+  [DD-274](dd-274-a-grant-table-is-read-per-data-product-by-a-condition-column.md); scope
+  per report is still not generated.
 - **Rejected:** keeping entitlement tables beside grant tables: two concepts for one thing,
   and combinations are lost again as soon as one dimension stays a separate list by habit.
   Folding the grant form into `EntitlementTable` with a mode switch (a grant id turns targets

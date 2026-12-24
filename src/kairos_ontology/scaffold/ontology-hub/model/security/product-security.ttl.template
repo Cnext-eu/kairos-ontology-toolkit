@@ -31,6 +31,8 @@
 #     kairos-ext:identityExpression "objectId" ;        # upn | objectId | upnOrObjectId
 #     kairos-ext:rolePolicy "Reader" ;                  # optional; one role, default Reader
 #     kairos-ext:grantWildcard "*" ;                    # optional; text dimensions, default "*"
+#     # Optional: read only the grant rows written for this product (see CountryList below).
+#     kairos-ext:grantConditionValue "sales" ;
 #     # AND between grant tables: a row must pass every one.
 #     kairos-ext:grantTable sec:StaffGrants , sec:CountryList ;
 #     # A fact no access rule is about is exempt from coverage, with the owner's reason:
@@ -56,11 +58,14 @@
 #           kairos-ext:targetColumn "MyJob.client_code" , "MyJob.controlling_customer_code" ] .
 #
 # # One dimension: a list of values per user. Grant tables are resources: another product's
-# # policy can link the same one.
+# # policy can link the same one. When each row names the data product it is for, declare
+# # that column here and the value on each policy (grantConditionValue): a product then
+# # reads its own rows only. Scope per data product, not per report.
 # sec:CountryList a kairos-ext:GrantTable ;
 #     kairos-ext:grantSchema "permissions" ;
 #     kairos-ext:grantTableName "CountryPermissions" ;
 #     kairos-ext:grantUserColumn "user_reference" ;
+#     kairos-ext:grantConditionColumn "data_product_code" ;   # optional
 #     kairos-ext:grantDimension
 #         [ kairos-ext:grantColumn "country_id" ;
 #           kairos-ext:grantColumnType "integer" ;      # optional; string | integer
