@@ -216,3 +216,85 @@ nearest half second. The cost does not grow with the number of grants.
 
 `scale` leaves its rows in the warehouse (client ids `S<n>`, invoice ids `SI<n>`, country
 codes `K<n>`); running it again replaces them.
+
+## Two data products over one grant table (DD-274, #1305)
+
+`product_grants_run.py` deploys the hub twice, as two semantic models, both reading one
+warehouse table, `permissions.ProductGrants`. Each row names the data product it is for in
+`data_product_code`. The policy of each run declares its codes
+(`tests/rls_synthetic/product_grants_hub.py`):
+
+| Run | `grantConditionValue` |
+|---|---|
+| `sales` | `sales`, `all-products` |
+| `finance` | `finance` |
+
+Every persona holds rows for both products, so each run checks that the other product's rows
+have no effect. The grant table has the three dimensions of the grant run (country, city,
+client type) plus the condition column.
+
+Same setup and variables as above. Give each run its own `RLS_E2E_WORKDIR` and
+`RLS_E2E_MODEL_NAME` (for example `rls-e2e-sales-360` and `rls-e2e-finance`); the two runs
+share the warehouse and its `ProductGrants` table, so run their `personas` phases one after
+the other, never at the same time.
+
+```bash
+# the sales model
+export RLS_E2E_WORKDIR=<dir>/product-sales RLS_E2E_MODEL_NAME=rls-e2e-sales-360
+python -m tests.rls_synthetic.fabric.product_grants_run prepare --run sales
+python -m tests.rls_synthetic.fabric.product_grants_run load
+python -m tests.rls_synthetic.fabric.product_grants_run build
+python -m tests.rls_synthetic.fabric.product_grants_run deploy
+python -m tests.rls_synthetic.fabric.product_grants_run personas --run sales --object-id session
+
+# the finance model, over the same table
+export RLS_E2E_WORKDIR=<dir>/product-finance RLS_E2E_MODEL_NAME=rls-e2e-finance
+python -m tests.rls_synthetic.fabric.product_grants_run prepare --run finance
+python -m tests.rls_synthetic.fabric.product_grants_run build
+python -m tests.rls_synthetic.fabric.product_grants_run deploy
+python -m tests.rls_synthetic.fabric.product_grants_run personas --run finance --object-id session
+```
+
+Prefix each command with `uv run --with pyodbc --with requests`, as above. `load` is needed
+once: it fills Bronze and `ProductGrants`. Run `build` in both: Gold is the same, but each
+run's dbt source carries its own `where` on the code.
+
+| Phase | Does, beyond the grant run |
+|---|---|
+| `prepare` | writes the run's policy, and sets `directLakeBehavior: directLakeOnly` in `model.tmdl`, so a query that would fall back to DirectQuery fails instead of passing slowly. Fails when the grant table is not emitted as a Direct Lake partition |
+| `personas` | first checks over XMLA (`INFO.PARTITIONS`, `INFO.TABLES`) that every partition, the hidden grant table included, has the mode of `dim_client`. Then per persona: rewrite `ProductGrants`, refresh until the model holds it, query the Gold tables and the hidden grant table in `Reader`, compare with the oracle, which is given only the rows written for the run |
+
+Expected per persona (countries are public in this hub, so all 8 show; the hub has 61 clients
+and 92 invoices):
+
+| Persona | Holds | sales: countries, clients, invoices | finance: countries, clients, invoices | Own grant rows shown (sales / finance) |
+|---|---|---|---|---|
+| `both-products` | BE for sales, NL for finance | 8, 16, 20 | 8, 8, 13 | 1 / 1 |
+| `finance-only` | everything, for finance | 8, 0, 0 | 8, 61, 92 | 0 / 1 |
+| `sales-only` | DE, for sales | 8, 9, 16 | 8, 0, 0 | 1 / 0 |
+| `shared-code` | FR, for `all-products` | 8, 5, 3 | 8, 0, 0 | 1 / 0 |
+| `code-case` | `SALES` BE Antwerp, `Finance` DE | 8, 4, 5 | 8, 9, 16 | 1 / 1 |
+| `bad-code` | everything, under a blank, null, padded or unknown code | 8, 0, 0 | 8, 0, 0 | 0 / 0 |
+| `nobody` | nothing | 8, 0, 0 | 8, 0, 0 | 0 / 0 |
+
+`tests/test_rls_product_grants_kit.py` checks these expectations in CI against the DAX the
+toolkit generates, so a failure on Fabric is the engine, not the kit.
+
+Expected `build` warnings, on top of the grant run's: `not_null`, `kairos_not_blank` and
+`kairos_not_padded` on `data_product_code` (the `bad-code` rows). `kairos_condition_value_present`
+must **not** warn in either run: both products have rows. To see it warn, change a run's code in
+its `model/security/sales.ttl`, re-emit and build.
+
+What the run settles for DD-274:
+
+- a row written for another product has no effect on a model (`finance-only` and
+  `sales-only` see nothing in the other run; `both-products` sees a different scope in each);
+- a policy can read several codes (`shared-code`), compared ignoring case (`code-case`), and a
+  blank, null, padded or unknown code grants nothing (`bad-code`);
+- the hidden grant table shows a user only their own rows for this product, which is what a
+  user with Build permission can query;
+- the grant table is read in Direct Lake, with fallback turned off.
+
+As in the other runs, the maintainer impersonates the role; a restricted user's access path is
+the separate check in "A restricted user". Record the outcome in DD-274 under "Verification
+owed", and close #1305 when both runs pass.
