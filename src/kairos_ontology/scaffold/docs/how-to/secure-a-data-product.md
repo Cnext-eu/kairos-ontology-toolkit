@@ -500,7 +500,7 @@ together. A user's access often differs per product: every company in `sales-360
 company in `finance`. Each grant row then names the product it is for, in a column of its
 own:
 
-| user_reference | model_reference | company_reference |
+| user_reference | data_product_code | company_reference |
 |---|---|---|
 | anna | sales-360 | * |
 | anna | finance | BE |
@@ -525,7 +525,7 @@ sec:CompanyList a kairos-ext:GrantTable ;
     kairos-ext:grantSchema "permissions" ;
     kairos-ext:grantTableName "CompanyPermissions" ;
     kairos-ext:grantUserColumn "user_reference" ;
-    kairos-ext:grantConditionColumn "model_reference" ;
+    kairos-ext:grantConditionColumn "data_product_code" ;
     kairos-ext:grantDimension
       [ kairos-ext:grantColumn "company_reference" ;
         kairos-ext:targetColumn "Job.company_code" ] .
@@ -632,7 +632,7 @@ the grant table; you do not choose it.
   zero and the empty string, so a grant for branch `0` would show rows with no branch.
 
 - **A grant table read by data product** adds one line wherever the user's rows are read, in
-  either form: `'grant_CompanyPermissions'[model_reference] IN { "sales-360" }`.
+  either form: `'grant_CompanyPermissions'[data_product_code] IN { "sales-360" }`.
 
 - a filter on each grant table to the user's own rows (for this product, when the table has
   a condition column), and on each lookup copy to the rows the user's values look up. The tables are hidden, but hidden is not secured: a user with

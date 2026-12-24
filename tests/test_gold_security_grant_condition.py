@@ -63,7 +63,7 @@ from tests.test_gold_security_grants import (
     shape,
 )
 
-_COLUMN = 'kairos-ext:grantConditionColumn "model_reference" ;'
+_COLUMN = 'kairos-ext:grantConditionColumn "data_product_code" ;'
 _VALUE = '    kairos-ext:grantConditionValue "sales-360" ;\n'
 _ACCEPTED = {"sales-360"}
 
@@ -81,7 +81,8 @@ def _for_product(grants: list[dict], accepted=frozenset(_ACCEPTED)) -> list[dict
     return [
         row
         for row in grants
-        if isinstance(row["model_reference"], str) and row["model_reference"].casefold() in accepted
+        if isinstance(row["data_product_code"], str)
+        and row["data_product_code"].casefold() in accepted
     ]
 
 
@@ -109,11 +110,11 @@ def _expected(grants, user: str, policy: GrantPolicy = POLICY, jobs=JOBS, **look
 def test_the_column_is_read_from_the_table_and_the_values_from_the_policy():
     value = '    kairos-ext:grantConditionValue "sales-360", "all-products", "SALES-360" ;\n'
     policy = normalize(scoped_ttl(value=value))
-    assert policy.grant_tables[0].condition_column == "model_reference"
+    assert policy.grant_tables[0].condition_column == "data_product_code"
     # Compared ignoring case, so two spellings are one value.
     assert [item.casefold() for item in policy.condition_values] == ["all-products", "sales-360"]
     security = shape(scoped_ttl(value=value))
-    assert security.grant_tables[0].condition_column == "model_reference"
+    assert security.grant_tables[0].condition_column == "data_product_code"
     assert security.condition_values == policy.condition_values
 
 
@@ -175,7 +176,7 @@ def test_the_condition_terms_in_a_domain_file_are_refused_as_security():
 def _grant(user, product, **values) -> dict:
     row = {
         "user_reference": user,
-        "model_reference": product,
+        "data_product_code": product,
         "company_reference": "*",
         "branch_reference": -1,
         "party_reference": "*",
@@ -228,7 +229,7 @@ def test_the_grants_form_reads_only_the_products_rows():
                 "    CALCULATETABLE (",
                 "        'grant_StaffGrants',",
                 "        'grant_StaffGrants'[user_reference] = USEROBJECTID (),",
-                "        'grant_StaffGrants'[model_reference] IN { \"sales-360\" }",
+                "        'grant_StaffGrants'[data_product_code] IN { \"sales-360\" }",
                 "    )",
                 "RETURN",
             ]
@@ -249,7 +250,7 @@ def test_the_list_form_reads_only_the_products_rows():
             "    CALCULATETABLE (",
             "        VALUES ( 'grant_StaffGrants'[company_reference] ),",
             "        'grant_StaffGrants'[user_reference] = USEROBJECTID (),",
-            '        \'grant_StaffGrants\'[model_reference] IN { "all-products", "sales-360" },',
+            '        \'grant_StaffGrants\'[data_product_code] IN { "all-products", "sales-360" },',
             "        TRIM ( 'grant_StaffGrants'[company_reference] ) <> \"\"",
             "    )",
             "RETURN",
@@ -261,9 +262,13 @@ def test_the_list_form_reads_only_the_products_rows():
         "objectId", "user_reference", (Dimension("company_reference", ("company_code",)),)
     )
     rows = [
-        {"user_reference": "u", "model_reference": "all-products", "company_reference": "ACME BE"},
-        {"user_reference": "u", "model_reference": "sales-360", "company_reference": "ACME FR"},
-        {"user_reference": "u", "model_reference": "finance", "company_reference": "*"},
+        {
+            "user_reference": "u",
+            "data_product_code": "all-products",
+            "company_reference": "ACME BE",
+        },
+        {"user_reference": "u", "data_product_code": "sales-360", "company_reference": "ACME FR"},
+        {"user_reference": "u", "data_product_code": "finance", "company_reference": "*"},
     ]
     accepted = frozenset({"sales-360", "all-products"})
     shown = _visible(security, rows, "u")
@@ -276,12 +281,12 @@ def test_the_list_form_reads_only_the_products_rows():
 
 def test_a_looked_up_list_and_its_lookup_copy_read_only_the_products_rows():
     security = shape(scoped_ttl(dimensions=_MODE_LOOKUP, grant_id=""))
-    condition = "'grant_StaffGrants'[model_reference] IN { \"sales-360\" }"
+    condition = "'grant_StaffGrants'[data_product_code] IN { \"sales-360\" }"
     copy = lookup_filters(security)["security_lookup_fact_consignment"]
     assert condition in table_filters(security)["dim_job"] and condition in copy
     rows = [
-        {"user_reference": "u", "model_reference": "sales-360", "mode_reference": "RAIL"},
-        {"user_reference": "u", "model_reference": "finance", "mode_reference": "SEA"},
+        {"user_reference": "u", "data_product_code": "sales-360", "mode_reference": "RAIL"},
+        {"user_reference": "u", "data_product_code": "finance", "mode_reference": "SEA"},
     ]
     shown = _visible(security, rows, "u", fact_consignment=CONSIGNMENTS)
     assert shown == {"J1", "J3"}  # not J5: the SEA grant is for finance
@@ -328,7 +333,7 @@ def test_a_row_of_another_product_never_changes_what_a_user_sees(seed):
 def test_the_harness_catches_a_filter_that_lost_the_condition():
     security = shape(scoped_ttl())
     body = table_filters(security)["dim_job"].replace(
-        ",\n        'grant_StaffGrants'[model_reference] IN { \"sales-360\" }", ""
+        ",\n        'grant_StaffGrants'[data_product_code] IN { \"sales-360\" }", ""
     )
     assert body != table_filters(security)["dim_job"]
     ctx = dax_eval.Context("bob@example.test", "bob", {"dim_job": JOBS, "grant_StaffGrants": _ROWS})
@@ -353,7 +358,7 @@ def test_the_harness_catches_a_filter_that_lost_the_condition():
 def test_a_user_sees_only_their_own_rows_for_this_product(identity, own):
     """Hidden is not secured: with Build access a user would read their other products' rows."""
     security = shape(scoped_ttl(identity=identity))
-    expected = f"{own} && 'grant_StaffGrants'[model_reference] IN {{ \"sales-360\" }}"
+    expected = f"{own} && 'grant_StaffGrants'[data_product_code] IN {{ \"sales-360\" }}"
     permissions = _role_permissions(security, table_filters(security))
     assert f"\ttablePermission grant_StaffGrants = {expected}" in permissions
     ctx = dax_eval.Context("anna@example.test", "anna", {"grant_StaffGrants": _ROWS})
@@ -375,13 +380,13 @@ def _with_company_list(condition: str = "") -> str:
 def test_a_grant_table_without_the_column_is_read_whole_and_warned_about():
     security = shape(_with_company_list())
     body = table_filters(security)["dim_job"]
-    assert body.count("[model_reference] IN") == 1  # StaffGrants only
+    assert body.count("[data_product_code] IN") == 1  # StaffGrants only
     (advisory,) = check_security_coverage(security, TABLES, RELATIONSHIPS, ())
     assert advisory.code == "security.grant-table-unscoped"
     assert "permissions.CompanyPermissions has no grantConditionColumn" in advisory.message
     report = {item["table"]: item for item in security_report(security)["grant_tables"]}
     assert report["CompanyPermissions"]["condition_column"] is None
-    assert report["StaffGrants"]["condition_column"] == "model_reference"
+    assert report["StaffGrants"]["condition_column"] == "data_product_code"
     assert security_report(security)["grant_condition_values"] == ["sales-360"]
 
 
@@ -391,7 +396,7 @@ def test_every_grant_table_scoped_warns_about_nothing():
     body = table_filters(security)["dim_job"]
     # Each table is compared on its own column, with the policy's one set of values.
     assert "'grant_CompanyPermissions'[product_code] IN { \"sales-360\" }" in body
-    assert "'grant_StaffGrants'[model_reference] IN { \"sales-360\" }" in body
+    assert "'grant_StaffGrants'[data_product_code] IN { \"sales-360\" }" in body
 
 
 # --- one grant table, two products ------------------------------------------------------
@@ -412,7 +417,7 @@ tms:FinanceSecurity a kairos-ext:SecurityPolicy ;
     kairos-ext:grantTable tms:CompanyPermissions .
 """ + _COMPANY_PERMISSIONS.replace(
     "    kairos-ext:grantDimension [",
-    '    kairos-ext:grantConditionColumn "model_reference" ;\n    kairos-ext:grantDimension [',
+    '    kairos-ext:grantConditionColumn "data_product_code" ;\n    kairos-ext:grantDimension [',
 )
 
 
@@ -427,8 +432,8 @@ def test_two_products_share_one_grant_table_and_each_reads_its_own_rows():
     products = _products(_TWO_PRODUCTS)
     assert products.findings == ()
     rows = [
-        {"user_reference": "u", "model_reference": "sales-360", "company_reference": "ACME BE"},
-        {"user_reference": "u", "model_reference": "finance", "company_reference": "ACME US"},
+        {"user_reference": "u", "data_product_code": "sales-360", "company_reference": "ACME BE"},
+        {"user_reference": "u", "data_product_code": "finance", "company_reference": "ACME US"},
     ]
     shown = {}
     for product, policy in products.policies.items():
@@ -463,12 +468,12 @@ def test_the_generated_tests_judge_this_products_rows_only():
     value = '    kairos-ext:grantConditionValue "Sales-360", "it\'s" ;\n'
     table = _source_table(shape(scoped_ttl(value=value)))
     # Lowered on both sides: the model ignores case and a Fabric warehouse does not.
-    where = "lower(model_reference) in ('it''s', 'sales-360')"
+    where = "lower(data_product_code) in ('it''s', 'sales-360')"
     columns = {column["name"]: column["tests"] for column in table["columns"]}
     assert list(columns) == [
         "user_reference",
         "grant_id",
-        "model_reference",
+        "data_product_code",
         "branch_reference",
         "company_reference",
         "party_reference",
@@ -494,7 +499,7 @@ def test_the_generated_tests_judge_this_products_rows_only():
 
 def test_the_condition_column_is_tested_on_every_row():
     table = _source_table(shape(scoped_ttl()))
-    (column,) = [item for item in table["columns"] if item["name"] == "model_reference"]
+    (column,) = [item for item in table["columns"] if item["name"] == "data_product_code"]
     warn = {"config": {"severity": "warn"}}
     assert column["tests"] == [
         {"not_null": warn},
@@ -513,7 +518,7 @@ _HUB_POLICY = grants_hub.POLICY_TTL.replace(
 ).replace(
     '    kairos-ext:grantIdColumn "grant_id" ;',
     '    kairos-ext:grantIdColumn "grant_id" ;\n'
-    '    kairos-ext:grantConditionColumn "model_reference" ;',
+    '    kairos-ext:grantConditionColumn "data_product_code" ;',
 )
 
 
@@ -531,17 +536,17 @@ def test_the_hub_emits_the_condition_in_the_model_the_role_and_the_source(tmp_pa
     root = publish_root(hub)
     definition = root / "powerbi" / "sales" / "Sales.SemanticModel" / "definition"
     table = (definition / "tables" / f"{grants_hub.MODEL_TABLE}.tmdl").read_text("utf-8")
-    assert "\tcolumn model_reference\n\t\tdataType: string\n\t\tisHidden\n" in table
+    assert "\tcolumn data_product_code\n\t\tdataType: string\n\t\tisHidden\n" in table
     roles = (definition / "roles" / "security.tmdl").read_text(encoding="utf-8")
     filters = dax_eval.table_filters(roles, grants_hub.ROLE)
-    condition = f"'{grants_hub.MODEL_TABLE}'[model_reference] IN {{ \"sales\" }}"
+    condition = f"'{grants_hub.MODEL_TABLE}'[data_product_code] IN {{ \"sales\" }}"
     assert condition in filters[rls_hub.DIM_CLIENT]
     assert filters[grants_hub.MODEL_TABLE].endswith(f"&& {condition}")
     dbt = root / "medallion" / "dbt"
     source = (dbt / "models/gold/security/_sales_grants__sources.yml").read_text("utf-8")
-    assert "where: lower(model_reference) in ('sales')" in source
+    assert "where: lower(data_product_code) in ('sales')" in source
     macros = (dbt / "macros" / "kairos_security_tests.sql").read_text(encoding="utf-8")
     assert "macro test_kairos_condition_value_present(" in macros
     report = json.loads((root / "powerbi/sales/sales-gold-product.json").read_text("utf-8"))
     assert report["security"]["grant_condition_values"] == ["sales"]
-    assert report["security"]["grant_tables"][0]["condition_column"] == "model_reference"
+    assert report["security"]["grant_tables"][0]["condition_column"] == "data_product_code"

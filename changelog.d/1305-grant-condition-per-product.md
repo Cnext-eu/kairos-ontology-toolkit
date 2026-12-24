@@ -1,7 +1,7 @@
 ### Added
 - **One set of grant tables can serve several data products (#1305, DD-274).** When each
   grant row names the data product it is for, declare that column on the grant table with
-  `kairos-ext:grantConditionColumn "model_reference"` and the value on each product's policy
+  `kairos-ext:grantConditionColumn "data_product_code"` and the value on each product's policy
   with `kairos-ext:grantConditionValue "sales-360"`. The product then reads only its own
   rows: a grant written for another product, or a row with a blank, grants nothing. Before,
   two products that linked the same table each read the other's grants. Several values are

@@ -140,7 +140,7 @@ value. Every column must have the return column's type.
   (`grantColumnType "integer"` for numeric ones). A surrogate target is refused.
 - **One set of tables for several data products** (DD-274): when each row names the product
   it is for, declare that column once on the `GrantTable`
-  (`kairos-ext:grantConditionColumn "model_reference"`) and the value on each product's
+  (`kairos-ext:grantConditionColumn "data_product_code"`) and the value on each product's
   policy (`kairos-ext:grantConditionValue "sales-360"`). The policies share the `GrantTable`
   resource. The value is always written, never taken from the product's name. Several values
   are allowed, for a product that also reads rows written for every product; there is no

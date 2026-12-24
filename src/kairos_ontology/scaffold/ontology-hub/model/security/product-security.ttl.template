@@ -65,7 +65,7 @@
 #     kairos-ext:grantSchema "permissions" ;
 #     kairos-ext:grantTableName "CountryPermissions" ;
 #     kairos-ext:grantUserColumn "user_reference" ;
-#     kairos-ext:grantConditionColumn "model_reference" ;   # optional
+#     kairos-ext:grantConditionColumn "data_product_code" ;   # optional
 #     kairos-ext:grantDimension
 #         [ kairos-ext:grantColumn "country_id" ;
 #           kairos-ext:grantColumnType "integer" ;      # optional; string | integer
