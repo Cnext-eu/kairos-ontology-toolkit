@@ -13,6 +13,10 @@ property of a domain's Gold tables. Two products reading the same Gold tables ca
 differently. Security is optional; a hub that authors none emits exactly what it emitted
 before.
 
+The decisions that come before a policy (personas, one list per dimension or a grant table,
+what to ask of the access application, what cannot be offered) are in
+[Design the row-level security of a data product](design-row-level-security.md).
+
 ## Why the hub, not the workspace
 
 The dataplatform deploys the semantic model with fabric-cicd, which replaces the whole model

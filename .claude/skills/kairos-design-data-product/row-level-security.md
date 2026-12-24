@@ -1,7 +1,10 @@
 # Row-level security patterns (DD-263, DD-265)
 
 Reference for the "Row-level security" section of `SKILL.md`. The operator guide with the
-full authoring examples is `docs/toolkit/how-to/secure-a-data-product.md`.
+full authoring examples is `docs/toolkit/how-to/secure-a-data-product.md`. The design that
+comes first (granularity, personas, which form, requirements on the access application,
+limits, moving from a legacy model) is `docs/toolkit/how-to/design-row-level-security.md`:
+walk the user through it before authoring a policy for a product with real users.
 
 ## The semantics the toolkit generates
 

@@ -14,3 +14,11 @@
   scope per data product, not per report: scope per report is still not generated. A policy
   that does not use the terms gets identical output. See "One set of grant tables for
   several data products" in `secure-a-data-product.md`.
+
+### Documentation
+- **A guide to designing row-level security before writing a policy (#1305).**
+  `design-row-level-security.md` covers what comes first: the level security works at (the
+  data product, never a report), describing access as personas, choosing between one list
+  per dimension and a grant table, what to ask of the access application, what cannot be
+  offered, fact rows the filter does not reach, moving from a legacy security model, and
+  what no generated test checks.
