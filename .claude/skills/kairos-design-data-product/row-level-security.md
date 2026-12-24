@@ -18,6 +18,7 @@ A **grant table** has one row per grant and one column per dimension.
 | One role per product | Power BI unions a user's roles, so a second role would need every filter too and could never differ. Several groups go into the one role. |
 | Grant tables are hidden **and** filtered | The role filters each grant table to the user's own rows. Hidden is not secured: Build permission or XMLA can query a hidden table. |
 | Filters travel down chains; orphans follow the blank row | A list on `dim_country` reaches a fact through `dim_client`. A fact row with no parent hangs off the blank row, which survives only a filter keeping every real row: a user seeing every row sees orphans, a restricted user never does. |
+| Rows can name their data product | `grantConditionColumn` on the grant table, `grantConditionValue` on the policy (DD-274): only the rows holding one of the policy's values are read. One set of portal tables then serves several products. A row with another value, or a blank, grants nothing. |
 | Live | A grant change works at the next model refresh of the table; nothing is built in dbt. |
 
 ## One grant table or several: what goes together
@@ -137,9 +138,21 @@ value. Every column must have the return column's type.
   `kairos_case_collision` warning in `dbt build` lists the values it happens to.
 - Values are **business keys** matching the Gold column's values and type
   (`grantColumnType "integer"` for numeric ones). A surrogate target is refused.
-- If grants carry a report or scope name, one scope goes into a grant table: every report's
-  grants together make a user who is open on one report open on all. Scope per report is not
-  generated; record the need.
+- **One set of tables for several data products** (DD-274): when each row names the product
+  it is for, declare that column once on the `GrantTable`
+  (`kairos-ext:grantConditionColumn "model_reference"`) and the value on each product's
+  policy (`kairos-ext:grantConditionValue "sales-360"`). The policies share the `GrantTable`
+  resource. The value is always written, never taken from the product's name. Several values
+  are allowed, for a product that also reads rows written for every product; there is no
+  wildcard in the column. A policy that links such a table without a value fails
+  (`security.invalid-grant-condition`). A grant table of the policy without the column is
+  read whole and warned about (`security.grant-table-unscoped`): ask whether it is the same
+  for every product, or the column was forgotten. Never propose a warehouse view per
+  product: Direct Lake over a view falls back to DirectQuery.
+- This is scope **per data product** (one semantic model), not per report. If grants carry a
+  report name, one report's grants go into a grant table: every report's grants together
+  make a user who is open on one report open on all. Scope per report is not generated;
+  record the need.
 
 ## Public facts
 
@@ -167,7 +180,9 @@ does hold customer data: add a relationship or a `grantTarget` instead.
    them, never a workspace role), or a portal embedding with an effective identity? (Decides
    `identityExpression`. Either way the model needs a fixed-identity connection: under single
    sign-on a filtered user needs read access to the warehouse and then reads every row there.)
-10. Do grants carry a report or scope name? (One scope per grant table; per-report scope is
-    not generated, record the need.)
+10. Does one application write the grants of several data products into the same tables,
+    and which column names the product? (`grantConditionColumn` and `grantConditionValue`.)
+    Do grants carry a report name? (One report per grant table; per-report scope is not
+    generated, record the need.)
 11. Which facts hold nothing any access rule is about? (Candidates for `securityPublicTable`,
     with the owner's reason.)

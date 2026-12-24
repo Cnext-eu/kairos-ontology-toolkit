@@ -371,6 +371,8 @@ class GoldSecuritySpec:
     #: path)``, the path being the model tables from a target to the table, or
     #: ``("public",)`` for a ``securityPublicTable``.
     coverage: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    #: The values of a grant table's condition column this product reads (DD-274).
+    condition_values: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,6 +445,9 @@ class GoldGrantTableSpec:
     grant_id_column: str
     target_tables: tuple[str, ...]
     dimensions: tuple[GoldGrantDimensionSpec, ...]
+    #: The column naming the data product a row is for (DD-274), or empty: every row of
+    #: the user is read.
+    condition_column: str = ""
 
     def matched_on(self, table_name: str) -> bool:
         """False on a table every dimension declares ``grantNotApplicable`` (#1273)."""

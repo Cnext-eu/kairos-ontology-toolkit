@@ -238,6 +238,8 @@ within the origin countries her `CountryPermissions` rows list.
   `security.unknown-product`.
 - **Grant tables are shared.** A `GrantTable` is a resource: another product's policy can
   link `sec:CountryList` too, and each product resolves the columns against its own tables.
+  Every product then reads the same rows, unless the rows name their product (see "One set
+  of grant tables for several data products").
 - **One role.** The policy generates one role, named by the optional `kairos-ext:rolePolicy`
   (default `Reader`). Power BI unions a user's roles, so a second role would have to carry
   every filter too and could never differ; assign several groups to the one role instead.
@@ -491,11 +493,77 @@ value** in it:
 A grant table with several dimensions may do the same when every one of its dimensions
 declares the table: there a grant is usable when none of its values is blank.
 
-### Grants with a report or scope name
+### One set of grant tables for several data products
 
-If grants carry a **report or scope name**, load one scope's grants into a grant table.
-Every report's grants together give a user who is open on one report everything on all.
-Per-report scope is not generated.
+An access portal usually writes one permission table per dimension, for every data product
+together. A user's access often differs per product: every company in `sales-360`, one
+company in `finance`. Each grant row then names the product it is for, in a column of its
+own:
+
+| user_reference | model_reference | company_reference |
+|---|---|---|
+| anna | sales-360 | * |
+| anna | finance | BE |
+
+Without more, both products read both rows, and Anna sees every company in `finance` too.
+Declare the column on the grant table, and the value on each product's policy:
+
+```turtle
+sec:Sales360Security a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "sales-360" ;
+    kairos-ext:identityExpression "objectId" ;
+    kairos-ext:grantConditionValue "sales-360" ;
+    kairos-ext:grantTable sec:CompanyList , sec:BranchList .
+
+sec:FinanceSecurity a kairos-ext:SecurityPolicy ;
+    kairos-ext:securesProduct "finance" ;
+    kairos-ext:identityExpression "objectId" ;
+    kairos-ext:grantConditionValue "finance" ;
+    kairos-ext:grantTable sec:CompanyList .
+
+sec:CompanyList a kairos-ext:GrantTable ;
+    kairos-ext:grantSchema "permissions" ;
+    kairos-ext:grantTableName "CompanyPermissions" ;
+    kairos-ext:grantUserColumn "user_reference" ;
+    kairos-ext:grantConditionColumn "model_reference" ;
+    kairos-ext:grantDimension
+      [ kairos-ext:grantColumn "company_reference" ;
+        kairos-ext:targetColumn "Job.company_code" ] .
+```
+
+The column is a fact about the table, so it is written once, on the `GrantTable` both
+policies link. The value is a fact about the product, so each policy writes its own.
+
+- **Only the product's rows are read.** A row with another value, or a blank, grants
+  nothing in this product. The comparison ignores case, like every other grant value.
+- **The value is always written.** It is not taken from the product's name: renaming the
+  product would then close it for every user. A policy that links a grant table with a
+  condition column and declares no value fails with `security.invalid-grant-condition`, and
+  so does a value on a policy none of whose grant tables has the column.
+- **Several values are allowed.** `kairos-ext:grantConditionValue "sales-360", "all-products"`
+  reads the rows of either. That is how a product accepts grants written for every product.
+  There is no wildcard in the condition column: a row applies in the products whose policies
+  name its value, and in no other.
+- **One value for all of a policy's grant tables.** Each table names its own column; they
+  may differ.
+- **A grant table without the column is read whole**, as before. When the policy declares a
+  value, such a table gets the warning `security.grant-table-unscoped`, and the product
+  report shows its `condition_column` as `null`. Leave it when the table is the same for
+  every product, such as a list of countries; add the column when it was forgotten.
+- **Works in every form**: a list, a list with a lookup, a grant table with several
+  dimensions, and the filter on the hidden grant table itself, so a user with Build
+  permission does not read their rows for other products.
+
+**When to use it instead of separate tables.** Use it when one application writes the grants
+of several products into the same tables. Use separate tables, or separate schemas, when the
+products' grants are loaded apart anyway: nothing has to name its product then. Do not put a
+warehouse view over the table per product: a Direct Lake table over a view falls back to
+DirectQuery, or fails when fallback is off.
+
+**Per data product, not per report.** A data product is one semantic model, and a user has
+one scope inside it, whichever report they open. If grants carry a **report name**, load one
+report's grants into a grant table: every report's grants together give a user who is open
+on one report everything on all. Scope per report is not generated.
 
 ### Secure by design: turn on the requirement
 
@@ -563,12 +631,15 @@ the grant table; you do not choose it.
   The comparisons are strict (`==`) and guarded by a not-blank test. With `=`, a blank equals
   zero and the empty string, so a grant for branch `0` would show rows with no branch.
 
-- a filter on each grant table to the user's own rows, and on each lookup copy to the rows
-  the user's values look up. The tables are hidden, but hidden is not secured: a user with
+- **A grant table read by data product** adds one line wherever the user's rows are read, in
+  either form: `'grant_CompanyPermissions'[model_reference] IN { "sales-360" }`.
+
+- a filter on each grant table to the user's own rows (for this product, when the table has
+  a condition column), and on each lookup copy to the rows the user's values look up. The tables are hidden, but hidden is not secured: a user with
   Build permission, or any XMLA client, can query a hidden table.
 
 Each grant table becomes a hidden Direct Lake table `grant_<name>` with no relationships,
-carrying the user column and the dimension columns. A grant change is live: nothing is built
+carrying the user column, the condition column when it has one, and the dimension columns. A grant change is live: nothing is built
 in dbt. The product report (`<product>-gold-product.json`) carries a `security` block for
 review: the role, the policy file, the grant tables with their dimensions, wildcards and
 filter form (`list` or `grants`), the filtered tables and lookup copies, the public tables, and under `coverage`
@@ -645,8 +716,8 @@ the model's Direct Lake expression points at), or behind a shortcut there, under
 declared. The schema name must be **the same in every environment**: deploy parameterisation
 rewrites the OneLake URL, not the schema.
 
-Keep each table to the user column, an optional grant id, the dimension columns and nothing
-else. Write the wildcard for "any value", never an empty value. Power BI compares text
+Keep each table to the user column, an optional grant id, an optional condition column (the
+data product a row is for), the dimension columns and nothing else. Write the wildcard for "any value", never an empty value. Power BI compares text
 **case-insensitively**: a grant for `be` also shows `BE` rows, and two business keys that
 differ only by case are one key to the filter. The source carries a warn-level
 `kairos_case_collision` test for every column a filter compares (a target column, or a
@@ -674,6 +745,12 @@ the rows:
 | `kairos_not_padded` | user column, every text dimension | warn | a space before or after the value (`" BE"`): it may match nothing |
 | `dbt_utils.unique_combination_of_columns` | user + grant id, or the whole row without one | warn | the same grant loaded twice |
 | `relationships` to the dimension, the wildcard excluded | a dimension column | warn | a value the dimension does not have: a typo, or a deleted customer |
+| `not_null`, `kairos_not_blank`, `kairos_not_padded` | the condition column | warn | a row that names no data product: it grants nothing in any |
+| `kairos_condition_value_present` | the condition column | warn | no row at all holds a value the policy reads: usually the value is misspelled in the policy, and no user sees a row |
+
+On a grant table with a condition column, every test above the last two is run on this
+product's rows only (a `where` on the condition column, compared ignoring case as the model
+does). Another product's blank or unknown value is that product's to report.
 
 A blank dimension only warns: it is a loader mistake, but the filter ignores that grant, so
 one bad row does not stop the build and the deploy with it. The `relationships` test is
@@ -749,6 +826,8 @@ The common ones:
 | `security.grant-table-missing` | a policy needs at least one `grantTable`; with none, record a waiver instead |
 | `security.invalid-grant-table`, `security.grant-dimension-missing` | a grant table needs `grantSchema`, `grantTableName`, `grantUserColumn` and at least one `grantDimension`; a dimension needs its own `grantColumn`, used once |
 | `security.duplicate-grant-table` | declare a warehouse table once; link the one `GrantTable` where it is needed |
+| `security.invalid-grant-condition` | `grantConditionColumn` on a grant table and `grantConditionValue` on the policy go together: add the value to every policy that links the table, or remove a value no grant table has a column for |
+| `security.grant-table-unscoped` (warning) | the policy reads its grant tables by data product and this one has no `grantConditionColumn`: declare it, or leave it when the table is the same for every product |
 | `security.grant-wildcard-missing` | give the integer dimension an integer `grantWildcard` such as `"-1"` |
 | `security.grant-dimension-table-mismatch` | make every dimension a column of the same Gold table, or of each table the grant table filters; bring a value held elsewhere onto it, or, when the table has no such value, declare `grantNotApplicable` on that dimension (see "A dimension a table does not have") |
 | `security.invalid-grant-not-applicable` | write `"<table>: <reason>"`, name each table once, name a table the grant table's other dimensions target (or declare it on every dimension), do not also target it from that dimension, and drop a declaration on a table a relationship already carries the grant table to |

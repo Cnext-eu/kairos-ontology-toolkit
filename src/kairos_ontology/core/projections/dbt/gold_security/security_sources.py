@@ -53,6 +53,73 @@ def product_of(file_name: str) -> str | None:
 
 
 _WARN = {"config": {"severity": "warn"}}
+#: Reads Gold, not the grant table, so the product's rows are not what it judges.
+_UNSCOPED_TESTS = frozenset({"kairos_case_collision"})
+
+
+def _sql_string(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _product_rows(security: GoldSecuritySpec, grant: GoldGrantTableSpec) -> str:
+    """The ``where`` that keeps this product's rows of a grant table, or empty (DD-274).
+
+    The semantic model compares text ignoring case and a Fabric warehouse does not by
+    default, so both sides are lowered: the tests then judge the rows the filter reads.
+    """
+    if not grant.condition_column:
+        return ""
+    values = ", ".join(_sql_string(value.lower()) for value in security.condition_values)
+    return f"lower({grant.condition_column}) in ({values})"
+
+
+def _for_product(tests: list, where: str) -> list:
+    """*tests* judged on this product's rows only; unchanged without a condition."""
+    if not where:
+        return tests
+    scoped: list = []
+    for test in tests:
+        ((name, body),) = ({test: {}} if isinstance(test, str) else test).items()
+        if name in _UNSCOPED_TESTS:
+            scoped.append(test)
+            continue
+        config = dict(body.get("config", {}))
+        own = config.get("where")
+        config["where"] = f"{where} and {own}" if own else where
+        scoped.append({name: {**body, "config": config}})
+    return scoped
+
+
+def _condition_column(security: GoldSecuritySpec, grant: GoldGrantTableSpec) -> list[dict]:
+    """The condition column's own tests, on every row of the table (DD-274).
+
+    A row whose condition is blank or padded applies in no product, which warns like a
+    blank dimension. No row at all for this product's values is most often a value
+    misspelled in the policy, and closes the product for every user.
+    """
+    if not grant.condition_column:
+        return []
+    return [
+        {
+            "name": grant.condition_column,
+            "description": (
+                "The data product a grant row is for. This product reads the rows holding "
+                f"{', '.join(repr(value) for value in security.condition_values)}; a row "
+                "with another value, or a blank, grants nothing here."
+            ),
+            "tests": [
+                {"not_null": dict(_WARN)},
+                {"kairos_not_blank": dict(_WARN)},
+                {"kairos_not_padded": dict(_WARN)},
+                {
+                    "kairos_condition_value_present": {
+                        "arguments": {"values": list(security.condition_values)},
+                        **_WARN,
+                    }
+                },
+            ],
+        }
+    ]
 
 
 def _dimension_tests(
@@ -141,6 +208,7 @@ def _grant_source(
     roles: dict[str, GoldTableRole],
     seen: set[tuple[str, str]],
 ) -> dict:
+    where = _product_rows(security, grant)
     return {
         "name": grant.table_name,
         "description": (
@@ -158,48 +226,52 @@ def _grant_source(
                 "name": grant.user_column,
                 "description": "The user identity the role compares with "
                 f"{security.identity_expression or 'the identity expression'}.",
-                "tests": _user_tests(security),
+                "tests": _for_product(_user_tests(security), where),
             },
             *(
                 [
                     {
                         "name": grant.grant_id_column,
                         "description": "Identifies the grant among the user's grants.",
-                        "tests": ["not_null"],
+                        "tests": _for_product(["not_null"], where),
                     }
                 ]
                 if grant.grant_id_column
                 else []
             ),
+            *_condition_column(security, grant),
             *(
                 {
                     "name": dimension.column,
                     "description": (
                         f"Dimension of the grant; {dimension.wildcard!r} means any value."
                     ),
-                    "tests": _dimension_tests(dimension, roles, seen),
+                    "tests": _for_product(_dimension_tests(dimension, roles, seen), where),
                 }
                 for dimension in grant.dimensions
             ),
         ],
-        "tests": [
-            {
-                "dbt_utils.unique_combination_of_columns": {
-                    # Without a grant id, the same grant loaded twice is a duplicate row.
-                    "arguments": {
-                        "combination_of_columns": [
-                            grant.user_column,
-                            *(
-                                [grant.grant_id_column]
-                                if grant.grant_id_column
-                                else [item.column for item in grant.dimensions]
-                            ),
-                        ]
-                    },
-                    "config": {"severity": "warn"},
+        "tests": _for_product(
+            [
+                {
+                    "dbt_utils.unique_combination_of_columns": {
+                        # Without a grant id, the same grant loaded twice is a duplicate row.
+                        "arguments": {
+                            "combination_of_columns": [
+                                grant.user_column,
+                                *(
+                                    [grant.grant_id_column]
+                                    if grant.grant_id_column
+                                    else [item.column for item in grant.dimensions]
+                                ),
+                            ]
+                        },
+                        "config": {"severity": "warn"},
+                    }
                 }
-            }
-        ],
+            ],
+            where,
+        ),
     }
 
 

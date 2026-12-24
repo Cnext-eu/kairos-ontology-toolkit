@@ -1361,6 +1361,18 @@ kairos-ext:grantNotApplicable a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:GrantDimension ;
     rdfs:range xsd:string .
 
+kairos-ext:grantConditionColumn a owl:AnnotationProperty ;
+    rdfs:label "grant condition column"@en ;
+    rdfs:comment "Optional text column of a grant table naming the data product a grant row is for (DD-274). A policy that links the table reads only the rows holding one of its grantConditionValue values, so one warehouse table serves several data products; a row with another value, or a blank, grants nothing. A policy that links the table must declare a value (security.invalid-grant-condition). Not a dimension: it is matched with no Gold column. Scope per data product (one semantic model), not per report."@en ;
+    rdfs:domain kairos-ext:GrantTable ;
+    rdfs:range xsd:string .
+
+kairos-ext:grantConditionValue a owl:AnnotationProperty ;
+    rdfs:label "grant condition value"@en ;
+    rdfs:comment "A value of a grant table's grantConditionColumn whose rows this policy's data product reads (DD-274); may repeat (ORed), compared ignoring case. Always written: it does not default to the product's name. Applies to every grant table of the policy that has a condition column; one without is read whole and warned about (security.grant-table-unscoped)."@en ;
+    rdfs:domain kairos-ext:SecurityPolicy ;
+    rdfs:range xsd:string .
+
 # Reusable data-quality policy
 
 kairos-ext:dataQualityRule a owl:AnnotationProperty ;

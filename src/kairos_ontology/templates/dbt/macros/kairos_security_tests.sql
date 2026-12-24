@@ -61,3 +61,23 @@ where {{ adapter.quote(column_name) }} is not null
     {%- else %} {{ object_id }} or {{ upn }}
     {%- endif %} )
 {% endmacro %}
+
+{#-
+  DD-274: a grant table read by data product. One row when no row of the table holds any of
+  the values the product's policy reads, compared ignoring case as the semantic model does.
+  That is most often a value misspelled in the policy, or a table not loaded for this
+  product yet: either way no user sees a row.
+-#}
+{% macro test_kairos_condition_value_present(model, column_name, values) %}
+select counted.matching_rows
+from (
+    select count(*) as matching_rows
+    from {{ model }}
+    where lower({{ adapter.quote(column_name) }}) in (
+        {%- for value in values %}
+        '{{ value | lower | replace("'", "''") }}'{{ "," if not loop.last }}
+        {%- endfor %}
+    )
+) as counted
+where counted.matching_rows = 0
+{% endmacro %}

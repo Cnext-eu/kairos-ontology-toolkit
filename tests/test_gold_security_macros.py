@@ -24,7 +24,7 @@ _UPN = "ann@example.test"
 _GUEST = "ann_partner.test#EXT#@example.onmicrosoft.com"
 
 
-def _reported(macro: str, values: list[str | None], **arguments: str) -> list[str]:
+def _reported(macro: str, rows: list[str | None], **arguments) -> list:
     adapter = SimpleNamespace(quote=lambda name: f'"{name}"')
     environment = jinja2.Environment(extensions=["jinja2.ext.do"])
     module = environment.from_string(
@@ -34,7 +34,7 @@ def _reported(macro: str, values: list[str | None], **arguments: str) -> list[st
     with sqlite3.connect(":memory:") as db:
         db.create_function("concat", 2, lambda left, right: (left or "") + (right or ""))
         db.execute('create table grants ("value" text)')
-        db.executemany("insert into grants values (?)", [(value,) for value in values])
+        db.executemany("insert into grants values (?)", [(value,) for value in rows])
         return [row[0] for row in db.execute(sql)]
 
 
@@ -56,6 +56,21 @@ def test_a_user_value_of_the_wrong_kind_is_reported(identity, accepted):
     values = [_OBJECT_ID, _OBJECT_ID.upper(), _UPN, _GUEST, *wrong]
     reported = _reported("kairos_user_identity_format", [*values, None], identity=identity)
     assert reported == [value for value in values if value not in accepted]
+
+
+@pytest.mark.parametrize(
+    ("rows", "reported"),
+    [
+        (["finance", "Sales-360"], []),  # compared ignoring case, as the model does
+        (["finance", "it's"], []),
+        (["finance", "sales", "", None], [0]),
+        ([], [0]),
+    ],
+)
+def test_a_product_none_of_whose_values_is_in_the_table_is_reported(rows, reported):
+    """DD-274: a value misspelled in the policy leaves the product without a single grant."""
+    values = ["SALES-360", "It's"]
+    assert _reported("kairos_condition_value_present", rows, values=values) == reported
 
 
 def test_a_padded_user_is_reported_once_by_the_padding_test_only():
