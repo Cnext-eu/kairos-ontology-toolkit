@@ -861,6 +861,12 @@ kairos-ext:measureParameterDependency a owl:AnnotationProperty ;
     rdfs:domain kairos-ext:Measure ;
     rdfs:range xsd:string .
 
+kairos-ext:measureCalculationGroupDependency a owl:AnnotationProperty ;
+    rdfs:label "measure calculation group dependency"@en ;
+    rdfs:comment "The calculationGroupId of a CalculationGroup this product authors, or time-intelligence for the built-in group; may repeat (DD-273, issue #1303). Declaring it is what lets the measure's DAX apply an item, e.g. CALCULATE([Volume], 'Date Basis'[Date Basis] = \"By departure\"); the built-in group's column is 'Time Intelligence'[Time Calculation]. An item named as a literal must exist. It never decides the measure's home table, so the measure also declares the measure or column it reads. The measure keeps its own format string."@en ;
+    rdfs:domain kairos-ext:Measure ;
+    rdfs:range xsd:string .
+
 kairos-ext:measureFormatStringExpression a owl:AnnotationProperty ;
     rdfs:label "measure format string expression"@en ;
     rdfs:comment "Optional DAX expression returning the measure's format string at query time -- a dynamic format string, emitted as TMDL formatStringDefinition (issue #1113). Use it when a selector switches between measures of different units. measureFormatString stays required as the documented fallback, but is not emitted beside it: Fabric refuses a measure that carries both formatString and formatStringDefinition (issue #1272)."@en ;

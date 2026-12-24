@@ -2694,6 +2694,12 @@ def _normalize_measures(facts: tuple[MeasureFact, ...]) -> tuple[MeasureSpec, ..
                     )
                     or ""
                 ),
+                calculation_group_dependencies=_many(
+                    fact.calculation_group_dependencies,
+                    "measure calculation group dependencies",
+                    "DD-273-measure-calculation-group",
+                    required=False,
+                ),
             )
         )
     return tuple(result)
