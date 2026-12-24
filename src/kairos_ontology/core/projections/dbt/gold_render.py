@@ -59,6 +59,11 @@ from .policy_specs import (
     ParameterKind,
     SilverColumnRole,
 )
+from .time_intelligence import (
+    TIME_INTELLIGENCE_COLUMN,
+    TIME_INTELLIGENCE_ITEMS,
+    TIME_INTELLIGENCE_TABLE,
+)
 from .specs import SchemaModelSpec
 from ..shared import er_edge, mermaid_frontmatter, mermaid_provenance_comment
 
@@ -134,9 +139,6 @@ _BASE_THEME = {
 #: this used to emit could never validate (#623).
 _REPORT_DEFINITION_VERSION = "2.0.0"
 
-#: The calculation-group table's name. Quoted wherever it is referenced, because TMDL
-#: requires single quotes around a name containing a space.
-_TIME_INTELLIGENCE_TABLE = "Time Intelligence"
 
 # fabric-cicd reads exactly this file from the root of the ``repository_directory``
 # it is pointed at (``fabric_cicd.constants.PARAMETER_FILE_NAME``), so the artifact
@@ -947,7 +949,7 @@ def _model_tmdl(spec: DimensionalGoldSpec, physical: GoldPhysicalPlan) -> str:
             # discover `calculationGroups/time-intelligence.tmdl`, exactly as #619 found
             # for the ordinary tables.
             *(
-                ("ref table dim_date", f"ref table '{_TIME_INTELLIGENCE_TABLE}'")
+                ("ref table dim_date", f"ref table '{TIME_INTELLIGENCE_TABLE}'")
                 if has_calendar
                 else ()
             ),
@@ -1456,60 +1458,6 @@ def _perspectives_tmdl(spec: DimensionalGoldSpec) -> str:
     return "\n".join(lines)
 
 
-#: The time-intelligence calculation items, in the order a report author reads them. The
-#: ordinal is emitted explicitly and drives `sortByColumn: Ordinal`, so the group sorts
-#: chronologically instead of alphabetically (which would read Current, MTD, QTD, YTD).
-#
-#: #1098: every number needs a comparison, and a confirmed insight names one (`prior
-#: month`). The comparison items apply to every measure, so a hub does not author N near-
-#: identical "X PM" measures -- which it could not anyway: a measure naming
-#: `dim_date[full_date]` in DATEADD counts the calendar as a second home table. The two
-#: percentage items carry their own format string; the others keep the measure's.
-_PRIOR_MONTH = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, MONTH))"
-_PRIOR_YEAR = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, YEAR))"
-_PRIOR_QUARTER = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -1, QUARTER))"
-_TWO_YEARS_AGO = "CALCULATE(SELECTEDMEASURE(), DATEADD('dim_date'[full_date], -2, YEAR))"
-_TIME_INTELLIGENCE_ITEMS: tuple[tuple[str, str, str], ...] = (
-    ("Current", "SELECTEDMEASURE()", ""),
-    ("YTD", "CALCULATE(SELECTEDMEASURE(), DATESYTD('dim_date'[full_date]))", ""),
-    ("QTD", "CALCULATE(SELECTEDMEASURE(), DATESQTD('dim_date'[full_date]))", ""),
-    ("MTD", "CALCULATE(SELECTEDMEASURE(), DATESMTD('dim_date'[full_date]))", ""),
-    ("PM", _PRIOR_MONTH, ""),
-    ("PY", _PRIOR_YEAR, ""),
-    (
-        "MoM %",
-        f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_MONTH} "
-        "RETURN DIVIDE(_current - _prior, ABS(_prior))",
-        "0.0%",
-    ),
-    (
-        "YoY %",
-        f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_YEAR} "
-        "RETURN DIVIDE(_current - _prior, ABS(_prior))",
-        "0.0%",
-    ),
-    # #1110: appended, so the ordinals of the items above never change. Legacy reports
-    # show a three-year trend ("two years ago"), a quarter-on-quarter change and the
-    # absolute year-on-year difference ("KG Difference YoY"); a hub cannot author those
-    # per measure for the same home-table reason as the items above (#1172).
-    ("PY-2", _TWO_YEARS_AGO, ""),
-    (
-        "QoQ %",
-        f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_QUARTER} "
-        "RETURN DIVIDE(_current - _prior, ABS(_prior))",
-        "0.0%",
-    ),
-    (
-        "YoY Δ",
-        f"VAR _current = SELECTEDMEASURE() VAR _prior = {_PRIOR_YEAR} "
-        "RETURN IF(NOT ISBLANK(_current) || NOT ISBLANK(_prior), _current - _prior)",
-        "",
-    ),
-    # #1176, DD-268 §5: appended, so no ordinal above moves.
-    ("PQ", _PRIOR_QUARTER, ""),
-)
-
-
 def time_intelligence_precedence(calculation_groups) -> int:
     """The precedence of the generated Time Intelligence group (#1175, DD-268 §5).
 
@@ -1549,7 +1497,7 @@ def _time_intelligence_tmdl(calendar: GoldCalendarSpec, precedence: int = 0) -> 
     Intelligence' is 0, while calculation group table only supports 1 or 2 data columns."
     """
     lines = [
-        f"table '{_TIME_INTELLIGENCE_TABLE}'",
+        f"table '{TIME_INTELLIGENCE_TABLE}'",
         f"\tlineageTag: {_guid('time-intelligence')}",
         '\tannotation Kairos_CalendarProfile = "approved"',
         "",
@@ -1557,7 +1505,7 @@ def _time_intelligence_tmdl(calendar: GoldCalendarSpec, precedence: int = 0) -> 
     ]
     if precedence:
         lines.append(f"\t\tprecedence: {precedence}")
-    for ordinal, (name, expression, format_string) in enumerate(_TIME_INTELLIGENCE_ITEMS):
+    for ordinal, (name, expression, format_string) in enumerate(TIME_INTELLIGENCE_ITEMS):
         lines.append(f"\t\tcalculationItem {_tmdl_name(name)} = {expression}")
         lines.append(f"\t\t\tordinal: {ordinal}")
         # An expression property runs until the next line at its own depth or shallower,
@@ -1567,7 +1515,7 @@ def _time_intelligence_tmdl(calendar: GoldCalendarSpec, precedence: int = 0) -> 
         lines.append("")
     lines.extend(
         [
-            "\tcolumn 'Time Calculation'",
+            f"\tcolumn '{TIME_INTELLIGENCE_COLUMN}'",
             "\t\tdataType: string",
             f"\t\tlineageTag: {_guid('time-intelligence.name')}",
             "\t\tsourceColumn: Name",
@@ -1582,7 +1530,7 @@ def _time_intelligence_tmdl(calendar: GoldCalendarSpec, precedence: int = 0) -> 
             "\t\tsourceColumn: Ordinal",
             "\t\tsummarizeBy: sum",
             "",
-            f"\tpartition '{_TIME_INTELLIGENCE_TABLE}' = calculationGroup",
+            f"\tpartition '{TIME_INTELLIGENCE_TABLE}' = calculationGroup",
             "\t\tmode: import",
             "",
         ]
@@ -2115,6 +2063,15 @@ def gold_product_report(
                 **(
                     {"parameter_dependencies": list(measure.parameter_dependencies)}
                     if measure.parameter_dependencies
+                    else {}
+                ),
+                **(
+                    {
+                        "calculation_group_dependencies": list(
+                            measure.calculation_group_dependencies
+                        )
+                    }
+                    if measure.calculation_group_dependencies
                     else {}
                 ),
                 **(

@@ -523,6 +523,174 @@ class TestShaping:
         assert error.code == "gold.parameter-item-unresolved"
 
 
+_APPLYING = """
+party:CustomersDoubled a kairos-ext:Measure ;
+  kairos-ext:measureId "customers_doubled" ;
+  kairos-ext:measureDisplayName "Customers Doubled" ;
+  kairos-ext:measureDefinition "The customer count, doubled by the Scale group." ;
+  kairos-ext:measureExpression "{expression}" ;
+  kairos-ext:measureDependency party:CustomerCount ;
+{dependency}  kairos-ext:measureLifecycleState "provisional" ;
+  kairos-ext:measureDataType "int64" ;
+  kairos-ext:measureFormatString "#,0" ;
+  kairos-ext:measureFolder "Party" .
+"""
+
+_CALENDAR = """
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+party:PartyCalendar a kairos-ext:CalendarProfile ;
+  kairos-ext:calendarStartDate "2020-01-01"^^xsd:date ;
+  kairos-ext:calendarEndDate "2030-12-31"^^xsd:date ;
+  kairos-ext:fiscalYearStartMonth 1 ;
+  kairos-ext:weekPattern "iso-8601-monday" ;
+  kairos-ext:calendarLocale "en-BE" ;
+  kairos-ext:holidaySource "none-approved" ;
+  kairos-ext:calendarTimeZone "Europe/Brussels" ;
+  kairos-ext:periodClosurePolicy "finance-approved-period-status" ;
+  kairos-ext:calendarApprovalStatus "approved" .
+"""
+
+_SCALE_LINKS = (
+    "  kairos-ext:measure party:CustomersDoubled ;\n  kairos-ext:calculationGroup party:Scale ;\n"
+)
+
+
+def _applying(expression: str, *groups: str) -> str:
+    """A measure over [Customers] with *expression*, depending on the named *groups*."""
+    dependency = "".join(
+        f'  kairos-ext:measureCalculationGroupDependency "{group}" ;\n' for group in groups
+    )
+    return _APPLYING.format(expression=expression.replace('"', '\\"'), dependency=dependency)
+
+
+class TestMeasureAppliesACalculationItem:
+    """#1303, DD-273: the rule lives once in the group, and a measure applies its item."""
+
+    _APPLY = "CALCULATE([Customers], 'Scale'[Scale] = \"Doubled\")"
+
+    def _artifacts(self, tmp_path, expression: str, *groups: str) -> dict[str, str]:
+        plan = _plan(
+            tmp_path,
+            links=_SCALE_LINKS,
+            body=_SCALE.format(precedence=20) + _applying(expression, *groups),
+        )
+        assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
+        return generate_gold_from_compile_plan(plan)
+
+    def test_the_measure_is_emitted_on_the_table_of_what_it_measures(self, tmp_path):
+        """The group never decides the home table: [Customers] lives on dim_customer."""
+        artifacts = self._artifacts(tmp_path, self._APPLY, "scale")
+        assert f"\tmeasure 'Customers Doubled' = {self._APPLY}" in _table(
+            artifacts, "dim_customer"
+        )
+        report = _report(artifacts)
+        measure = next(item for item in report["measures"] if item["id"] == "customers_doubled")
+        assert measure["home_table"] == "dim_customer"
+        assert measure["calculation_group_dependencies"] == ["scale"]
+        other = next(item for item in report["measures"] if item["id"] == "customer_count")
+        assert "calculation_group_dependencies" not in other
+
+    @pytest.mark.parametrize(
+        "expression",
+        [
+            "CALCULATE([Customers], Scale[Scale] = \"doubled\")",
+            "CALCULATE([Customers], 'Scale'[Scale] IN { \"Doubled\" })",
+            "CALCULATE([Customers], TREATAS({ \"Doubled\" }, 'Scale'[Scale]))",
+            "VAR _i = \"Doubled\" RETURN CALCULATE([Customers], 'Scale'[Scale] = _i)",
+        ],
+    )
+    def test_every_way_to_name_an_existing_item_is_accepted(self, tmp_path, expression):
+        """Item names compare as DAX compares text, without case; a variable is not judged."""
+        assert "Customers Doubled" in _table(
+            self._artifacts(tmp_path, expression, "scale"), "dim_customer"
+        )
+
+    @pytest.mark.parametrize(
+        "expression",
+        [
+            "CALCULATE([Customers], 'Scale'[Scale] = \"Dubbled\")",
+            "CALCULATE([Customers], 'Scale'[Scale] IN { \"Dubbled\" })",
+            "CALCULATE([Customers], TREATAS({ \"Dubbled\" }, 'Scale'[Scale]))",
+        ],
+    )
+    def test_an_item_the_group_does_not_have_is_refused(self, tmp_path, expression):
+        error = _product_error(
+            tmp_path,
+            links=_SCALE_LINKS,
+            body=_SCALE.format(precedence=20) + _applying(expression, "scale"),
+        )
+        assert error.code == "measure.unknown-calculation-item"
+        assert "Dubbled" in str(error) and "As is" in str(error)
+
+    def test_an_unknown_group_is_refused_and_the_message_lists_the_groups(self, tmp_path):
+        error = _product_error(
+            tmp_path,
+            links=_SCALE_LINKS,
+            body=_SCALE.format(precedence=20) + _applying(self._APPLY, "scales"),
+        )
+        assert error.code == "measure.unknown-calculation-group-dependency"
+        assert "'scale'" in str(error)
+
+    def test_an_undeclared_group_is_refused_and_the_message_names_the_term(self, tmp_path):
+        error = _product_error(
+            tmp_path,
+            links=_SCALE_LINKS,
+            body=_SCALE.format(precedence=20) + _applying(self._APPLY),
+        )
+        assert error.code == "measure.unresolved-dax-reference"
+        assert "measureCalculationGroupDependency 'scale'" in str(error)
+
+    def test_a_group_alone_is_not_what_a_measure_measures(self, tmp_path):
+        body = _applying(self._APPLY, "scale").replace(
+            "  kairos-ext:measureDependency party:CustomerCount ;\n", ""
+        )
+        codes = _blocking_codes(
+            tmp_path, links=_SCALE_LINKS, body=_SCALE.format(precedence=20) + body
+        )
+        assert "measure.incomplete-governed-measure" in codes
+
+    def test_time_intelligence_can_be_applied_and_its_items_are_checked(self, tmp_path):
+        links = (
+            "  kairos-ext:measure party:CustomersDoubled ;\n"
+            "  kairos-ext:calendarProfile party:PartyCalendar ;\n"
+        )
+        apply = "CALCULATE([Customers], 'Time Intelligence'[Time Calculation] = \"{}\")"
+        plan = _plan(
+            tmp_path / "known",
+            links=links,
+            body=_CALENDAR + _applying(apply.format("YoY Δ"), "time-intelligence"),
+        )
+        assert not plan.blocked, [item.render() for item in plan.diagnostics.items]
+        assert "'Time Intelligence'[Time Calculation]" in _table(
+            generate_gold_from_compile_plan(plan), "dim_customer"
+        )
+        error = _product_error(
+            tmp_path / "unknown",
+            links=links,
+            body=_CALENDAR + _applying(apply.format("Last Year"), "time-intelligence"),
+        )
+        assert error.code == "measure.unknown-calculation-item"
+
+    def test_time_intelligence_needs_an_approved_calendar(self, tmp_path):
+        error = _product_error(
+            tmp_path,
+            links="  kairos-ext:measure party:CustomersDoubled ;\n",
+            body=_applying("[Customers]", "time-intelligence"),
+        )
+        assert error.code == "measure.unknown-calculation-group-dependency"
+        assert "no approved calendar" in str(error)
+
+    @pytest.mark.slow
+    def test_the_tom_serializer_accepts_an_applying_measure(self, tmp_path):
+        from kairos_ontology.core.projections.dbt.tmdl_validate import validate_tmdl_artifacts
+
+        results = validate_tmdl_artifacts(self._artifacts(tmp_path, self._APPLY, "scale"))
+        if all(item.status == "unavailable" for item in results):
+            pytest.skip("the .NET SDK is not available")
+        assert [item.status for item in results] == ["pass"], [item.message for item in results]
+
+
 class TestRenderAssertion:
     def test_a_calculated_table_that_is_not_a_parameter_is_refused(self):
         artifacts = {

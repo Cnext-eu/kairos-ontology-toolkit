@@ -63,6 +63,12 @@ from .specs import (
     SilverModelSpec,
     SilverRegistry,
 )
+from .time_intelligence import (
+    TIME_INTELLIGENCE_COLUMN,
+    TIME_INTELLIGENCE_ID,
+    TIME_INTELLIGENCE_ITEMS,
+    TIME_INTELLIGENCE_TABLE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -821,6 +827,143 @@ def _check_measure_names(
         seen[key] = measure.measure_id
 
 
+@dataclass(frozen=True, slots=True)
+class _ApplicableGroup:
+    """What a measure needs to apply an item of a calculation group (#1303, DD-273)."""
+
+    group_id: str
+    table_name: str
+    column_name: str
+    item_names: tuple[str, ...]
+
+
+def _applicable_groups(
+    members: tuple["GoldDomainInput", ...], *, time_intelligence: bool
+) -> dict[str, _ApplicableGroup]:
+    """The product's calculation groups by casefolded id, before their items resolve.
+
+    A first pass, like ``_product_parameters``, because the references run both ways: a
+    measure may apply an item, and an item's DAX may name a measure. Only authored names
+    are needed here; a duplicate id is refused when the groups themselves are shaped.
+    """
+    groups = [
+        _ApplicableGroup(
+            group.group_id,
+            group.display_name,
+            group.display_name,
+            tuple(item.name for item in group.items),
+        )
+        for member in members
+        for group in getattr(member.policy.gold, "calculation_groups", ()) or ()
+    ]
+    if time_intelligence:
+        groups.append(
+            _ApplicableGroup(
+                TIME_INTELLIGENCE_ID,
+                TIME_INTELLIGENCE_TABLE,
+                TIME_INTELLIGENCE_COLUMN,
+                tuple(name for name, _, _ in TIME_INTELLIGENCE_ITEMS),
+            )
+        )
+    return {group.group_id.casefold(): group for group in groups}
+
+
+_DAX_STRING = r'"(?:[^"]|"")*"'
+
+
+def _applied_item_names(expression: str, group: _ApplicableGroup) -> list[str]:
+    """The item names *expression* applies as literals, in the forms DAX is written in.
+
+    ``'G'[G] = "x"``, ``'G'[G] IN { "x" }`` and ``TREATAS({ "x" }, 'G'[G])``. A name
+    computed at query time is not a literal, so it is not judged.
+    """
+    table = re.escape(group.table_name)
+    column = rf"(?:'{table}'|\b{table})\s*\[\s*{re.escape(group.column_name)}\s*\]"
+    listed = rf"\{{((?:\s|,|{_DAX_STRING})*)\}}"
+    found: list[str] = []
+    for pattern in (
+        rf"{column}\s*={{1,2}}\s*({_DAX_STRING})",
+        rf"{column}\s*IN\s*{listed}",
+        rf"\bTREATAS\s*\(\s*{listed}\s*,\s*{column}",
+    ):
+        for match in re.finditer(pattern, expression, re.IGNORECASE):
+            found.extend(
+                literal[1:-1].replace('""', '"')
+                for literal in re.findall(_DAX_STRING, match.group(1))
+            )
+    return found
+
+
+def _measure_groups(source, groups: dict[str, _ApplicableGroup]) -> list[_ApplicableGroup]:
+    """Resolve a measure's ``measureCalculationGroupDependency`` values."""
+    resolved: list[_ApplicableGroup] = []
+    for group_id in getattr(source, "calculation_group_dependencies", ()):
+        group = groups.get(group_id.casefold())
+        if group is None:
+            reason = (
+                "but this data product has no approved calendar, so it has no Time "
+                "Intelligence group"
+                if group_id.casefold() == TIME_INTELLIGENCE_ID
+                else "which names no calculation group of this data product; it has "
+                f"{tuple(sorted(item.group_id for item in groups.values()))!r}"
+            )
+            _fail(
+                "measure.unknown-calculation-group-dependency",
+                (
+                    f"measure {source.measure_id.value!r} declares "
+                    f"measureCalculationGroupDependency {group_id!r}, {reason}"
+                ),
+                rule_id="DD-273-measure-calculation-group",
+                resource_uri=source.resource_uri,
+            )
+        resolved.append(group)
+    return resolved
+
+
+def _check_applied_items(source, scanned: str, groups: list[_ApplicableGroup]) -> None:
+    """An item a measure applies by name exists: the engine ignores an unknown one.
+
+    It would then return the plain measure under the name of a comparison.
+    """
+    for group in groups:
+        known = {name.casefold() for name in group.item_names}
+        for name in _applied_item_names(scanned, group):
+            if name.casefold() not in known:
+                _fail(
+                    "measure.unknown-calculation-item",
+                    (
+                        f"measure {source.measure_id.value!r} applies item {name!r} of "
+                        f"calculation group {group.group_id!r}, which has "
+                        f"{group.item_names!r}"
+                    ),
+                    rule_id="DD-273-measure-calculation-group",
+                    resource_uri=source.resource_uri,
+                )
+
+
+def _undeclared_group_hint(
+    scanned: str,
+    groups: dict[str, _ApplicableGroup],
+    declared: list[_ApplicableGroup],
+) -> str:
+    """What to declare when a measure's DAX names a group it does not depend on."""
+    tables = {
+        *_DAX_QUOTED_TABLE_REFERENCE.findall(scanned),
+        *_DAX_BARE_TABLE_REFERENCE.findall(scanned),
+    }
+    ids = sorted(
+        group.group_id
+        for group in groups.values()
+        if group.table_name in tables and group not in declared
+    )
+    if not ids:
+        return ""
+    return (
+        "; to apply a calculation item, declare kairos-ext:measureCalculationGroupDependency "
+        + ", ".join(repr(item) for item in ids)
+    )
+
+
 def _shape_measures(
     policy: MedallionPolicySpec,
     tables: tuple[GoldTableSpec, ...],
@@ -828,6 +971,7 @@ def _shape_measures(
     has_calendar: bool | None = None,
     parameters: dict[str, GoldParameterSpec] | None = None,
     relationships: tuple[GoldRelationshipSpec, ...] = (),
+    calculation_groups: dict[str, _ApplicableGroup] | None = None,
 ) -> tuple[GoldMeasureSpec, ...]:
     """Shape *policy*'s measures against the product's emitted tables.
 
@@ -841,10 +985,16 @@ def _shape_measures(
 
     *relationships* are the product's, active or not: a TREATAS over one of them names
     relationship endpoints, not values (#1205).
+
+    *calculation_groups* maps each casefolded group id of the product to its names
+    (#1303): a ``measureCalculationGroupDependency`` resolves there, and is what lets the
+    measure's DAX apply one of the group's items. It never decides the home table: a group
+    changes how a measure is evaluated, it holds nothing the measure reads.
     """
     if has_calendar is None:
         has_calendar = policy.gold.calendar is not None
     parameters = parameters or {}
+    calculation_groups = calculation_groups or {}
     modelled = modelled_edges(relationships)
     by_resource = {item.resource_uri: item for item in policy.gold.measures}
     shaped: dict[str, GoldMeasureSpec] = {}
@@ -899,6 +1049,7 @@ def _shape_measures(
                     resource_uri=source.resource_uri,
                 )
             parameter_dependencies.append(parameter)
+        group_dependencies = _measure_groups(source, calculation_groups)
         expression = source.expression.value if source.expression is not None else ""
         format_expression = getattr(source, "format_string_expression", "") or ""
         endpoints = _relationship_endpoints_only(expression, column_dependencies, modelled)
@@ -960,8 +1111,10 @@ def _shape_measures(
                 allowed.update(parameter.column_names)
                 if parameter.value_measure:
                     allowed.add(parameter.value_measure)
+            allowed.update(group.column_name for group in group_dependencies)
             # The dynamic format string is DAX too, and must name only what is declared.
             scanned = f"{expression}\n{format_expression}"
+            group_hint = _undeclared_group_hint(scanned, calculation_groups, group_dependencies)
             missing_dax = tuple(
                 sorted(
                     {
@@ -976,7 +1129,7 @@ def _shape_measures(
                     "measure.unresolved-dax-reference",
                     (
                         f"measure {source.measure_id.value!r} has undeclared DAX "
-                        f"references: {missing_dax!r}"
+                        f"references: {missing_dax!r}{group_hint}"
                     ),
                     rule_id="DD-113-measure-dependencies",
                     resource_uri=source.resource_uri,
@@ -992,6 +1145,7 @@ def _shape_measures(
                 {item.name for item in tables}
                 | ({"dim_date"} if has_calendar else set())
                 | {item.table_name for item in parameter_dependencies}
+                | {group.table_name for group in group_dependencies}
             )
             referenced_tables = {
                 *_DAX_QUOTED_TABLE_REFERENCE.findall(scanned),
@@ -1005,11 +1159,12 @@ def _shape_measures(
                         f"measure {source.measure_id.value!r} DAX references table(s) "
                         f"{unknown_tables!r} that are not emitted in this data product "
                         "(check for a stale prefix such as 'dim_' on an entity whose "
-                        "goldTableName does not use one)"
+                        f"goldTableName does not use one){group_hint}"
                     ),
                     rule_id="DD-113-measure-dependencies",
                     resource_uri=source.resource_uri,
                 )
+            _check_applied_items(source, scanned, group_dependencies)
         result = GoldMeasureSpec(
             resource_uri=source.resource_uri,
             measure_id=source.measure_id.value,
@@ -1029,6 +1184,7 @@ def _shape_measures(
             display_name=_display_name(source),
             parameter_dependencies=tuple(item.parameter_id for item in parameter_dependencies),
             format_string_expression=format_expression,
+            calculation_group_dependencies=tuple(item.group_id for item in group_dependencies),
         )
         visiting.remove(resource_uri)
         shaped[resource_uri] = result
@@ -3177,6 +3333,9 @@ def _shape_dimensional_product(
 
     base_parameters = _product_parameters(members)
     parameter_map = {item.parameter_id.casefold(): item for item in base_parameters}
+    applicable_groups = _applicable_groups(
+        members, time_intelligence=calendar is not None and calendar.approved
+    )
     measures: list[GoldMeasureSpec] = []
     measure_owner: dict[str, str] = {}
     for member in members:
@@ -3186,6 +3345,7 @@ def _shape_dimensional_product(
             has_calendar=calendar is not None,
             parameters=parameter_map,
             relationships=relationships,
+            calculation_groups=applicable_groups,
         ):
             owner = measure_owner.get(measure.measure_id.casefold())
             if owner is not None:

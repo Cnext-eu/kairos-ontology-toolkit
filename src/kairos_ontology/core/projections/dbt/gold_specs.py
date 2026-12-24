@@ -228,6 +228,8 @@ class GoldMeasureSpec:
     parameter_dependencies: tuple[str, ...] = ()
     #: DAX of a dynamic format string (#1113), emitted as ``formatStringDefinition``.
     format_string_expression: str = ""
+    #: Ids of the calculation groups whose items this measure applies (#1303, DD-273).
+    calculation_group_dependencies: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:

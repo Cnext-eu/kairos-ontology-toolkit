@@ -875,6 +875,8 @@ class MeasureFact:
     format_string_expression: AuthoredValuesFact | None = None
     #: ``kairos-ext:measureHomeTable`` (DD-267): the table an ambiguous measure lives on.
     home_table: AuthoredValuesFact | None = None
+    #: ``kairos-ext:measureCalculationGroupDependency`` values: group ids (#1303, DD-273).
+    calculation_group_dependencies: AuthoredValuesFact | None = None
 
 
 class ParameterKind(str, Enum):
@@ -1180,6 +1182,9 @@ class MeasureSpec:
     #: ``kairos-ext:measureHomeTable`` (DD-267): the table the author chose for a measure
     #: whose dependencies span several. Empty lets the dependencies decide.
     home_table: str = ""
+    #: ``kairos-ext:measureCalculationGroupDependency`` group ids (#1303, DD-273). Resolved
+    #: against the product's groups when the product is shaped.
+    calculation_group_dependencies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
