@@ -391,6 +391,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -->
 ## [Unreleased]
 
+## [5.41.0rc1] — 2026-12-24
+
+### Added
+- **A measure can apply an item of a calculation group (#1303, DD-273).** Declare the group
+  with `kairos-ext:measureCalculationGroupDependency`: its `calculationGroupId`, or
+  `time-intelligence` for the built-in group. The measure's DAX may then filter the group's
+  column, for example `CALCULATE([Volume], 'Time Intelligence'[Time Calculation] = "PY")`.
+  Conditional formatting needs a measure as its input, so a comparison used for a colour had to
+  be written out again by hand; now the rule stays in the group. The compile fails on an unknown
+  group and on an item name, written as text, that the group does not have. The measure keeps
+  its own format string: give one that applies a percentage item a percentage format. Do not
+  use such a measure on a page with a slicer on a date-basis group: it does not follow the
+  slicer and shows wrong numbers. A product that does not use the term gets identical output.
+- **The dates guide has a Year in View calculation group to copy (#1303).** Time Intelligence
+  compares correctly only when one complete period is in context. On a page with no year
+  selected, a range of years or the current year, its year-on-year figures mislead. The group
+  compares the highest year in view, up to the as-of date, with the same period a year earlier.
+  It was checked on Fabric. The data product skill and the product template point to it and
+  show how a measure applies an item. To use it, copy the group into the product file; no
+  generated output changes.
+- **One set of grant tables can serve several data products (#1305, DD-274).** When each
+  grant row names the data product it is for, declare that column on the grant table with
+  `kairos-ext:grantConditionColumn "data_product_code"` and the value on each product's policy
+  with `kairos-ext:grantConditionValue "sales-360"`. The product then reads only its own
+  rows: a grant written for another product, or a row with a blank, grants nothing. Before,
+  two products that linked the same table each read the other's grants. Several values are
+  allowed, for a product that also reads rows written for every product. The policies keep
+  sharing one `GrantTable`. A policy that links such a table and declares no value fails with
+  `security.invalid-grant-condition`. A grant table of the policy without the column is read
+  whole and gets the warning `security.grant-table-unscoped`. The generated dbt tests judge
+  the product's rows only, and the new `kairos_condition_value_present` test warns when the
+  table holds no row for the policy's values, which is usually a misspelled value. This is
+  scope per data product, not per report: scope per report is still not generated. A policy
+  that does not use the terms gets identical output. See "One set of grant tables for
+  several data products" in `secure-a-data-product.md`.
+
+### Documentation
+- **A guide to designing row-level security before writing a policy (#1305).**
+  `design-row-level-security.md` covers what comes first: the level security works at (the
+  data product, never a report), describing access as personas, choosing between one list
+  per dimension and a grant table, what to ask of the access application, what cannot be
+  offered, fact rows the filter does not reach, moving from a legacy security model, and
+  what no generated test checks.
+
 ## [5.40.0] — 2026-12-23
 
 General availability of the 5.40 line. Everything under `5.40.0rc1` to `5.40.0rc4` below is part
