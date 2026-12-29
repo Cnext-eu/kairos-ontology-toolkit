@@ -94,7 +94,9 @@ and `condition_column` only when the policy declares a value.
   still a model of its own to build, deploy and refresh. This decision does not propose
   that route.
 - The portal must write the value the policy reads. A misspelled value closes the product
-  for every user; `kairos_condition_value_present` reports it at `dbt build`.
+  for every user. `kairos_condition_value_present` reports it at `dbt build` only when no
+  row holds any of the policy's values: with several values, one misspelled value goes
+  unreported while another has rows.
 - `security.duplicate-grant-table` stays a check inside one policy. One product cannot read
   one warehouse table under two different column sets.
 
@@ -112,9 +114,20 @@ and `condition_column` only when the policy declares a value.
 - **Scope by `CUSTOMDATA()`.** Rejected in DD-265 and for the same reason: the client
   supplies the value.
 
-### Verification owed
+### Verification
 
-A Fabric workspace with two products on one grant table: a row written for one product has
-no effect in the other, a user with Build permission reads only their rows for this product
-in the hidden grant table, and the grant tables are still read in Direct Lake. The unit
-tests interpret the generated DAX against an independent oracle; they do not run the engine.
+Run on a dev Fabric workspace on 2026-12-29 (`product_grants_run.py`, #1305): two semantic
+models, `sales` and `finance`, over one warehouse grant table, built with dbt-fabric 1.12 on
+the generated code of 5.41.0rc1.
+
+- All seven personas passed in both models. A row written for one product had no effect in
+  the other, several values and case-insensitive matching worked, and a blank, null,
+  leading-space or unknown value granted nothing.
+- The hidden grant table showed each persona only their own rows for the model's product.
+- Every partition was Direct Lake, with fallback turned off.
+- `kairos_condition_value_present` passed in both builds. The warnings were the expected
+  ones for the synthetic blank, null and padded rows and the case collisions.
+
+The limits of the run: the maintainer impersonated the role over XMLA (`Roles=`, with
+`--object-id session`), so no separate restricted account was used, and a value with a
+trailing space was not among the rows.
