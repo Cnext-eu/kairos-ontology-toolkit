@@ -292,6 +292,19 @@ def collect_reference_list(graph: Graph, class_uri: str) -> ReferenceList:
     return ReferenceList(class_uri, tuple(members), lists, tuple(skipped), fact_columns)
 
 
+#: The ISO 4217 list the reference models ship (DD-258).
+ISO_CURRENCY_CLASS = "https://www.kairosflow.ai/ont/iso4217#CurrencyCode"
+
+
+def iso_currency_codes(graph: Graph) -> tuple[tuple[str, bool], ...]:
+    """``(code, withdrawn)`` of every ISO 4217 code in *graph*; empty without the list."""
+    try:
+        reference = collect_reference_list(graph, ISO_CURRENCY_CLASS)
+    except ReferenceListError:
+        return ()
+    return tuple((item.code, item.deprecated) for item in reference.members)
+
+
 def _fact_columns(graph: Graph, predicates: set[URIRef]) -> tuple[FactColumn, ...]:
     """One column per datatype property, named after its local name in snake_case.
 

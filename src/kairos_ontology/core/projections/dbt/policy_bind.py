@@ -10,6 +10,7 @@ from rdflib import BNode, Graph, Namespace, URIRef
 from rdflib.collection import Collection
 from rdflib.namespace import OWL, RDF, RDFS
 
+from ...reference_lists import iso_currency_codes
 from .policy_specs import (
     AdapterSupportFact,
     AsOfColumnFact,
@@ -442,6 +443,7 @@ def bind_policy_facts(
     gold_extension: str | None,
     dq_entity_uris: frozenset[str] | None = None,
     model_assets: bool = True,
+    currency_codes: tuple[tuple[str, bool], ...] = (),
 ) -> MedallionPolicyFacts:
     """Read retained extension authoring and emit graph-free immutable facts.
 
@@ -454,6 +456,9 @@ def bind_policy_facts(
     any found in the domain file are reported in ``gold.misplaced_model_assets`` so
     normalization refuses them. The default reads them, for the Python harness that shapes
     one extension as its own product.
+
+    *currency_codes* is the ISO 4217 list of the domain's closure (DD-275), which the
+    compiler passes because its *graph* is empty; otherwise it is read from *graph*.
     """
     policy_graph = Graph()
     policy_graph += graph
@@ -475,6 +480,7 @@ def bind_policy_facts(
     def product(predicate: URIRef) -> AuthoredValuesFact | None:
         return _product_values(policy_graph, subjects, predicate)
 
+    amount_currencies = product(EXT.goldAmountCurrency)
     gold = GoldProductFact(
         ontology_uri=ontology_uri,
         profile=product(EXT.goldProductProfile),
@@ -485,6 +491,10 @@ def bind_policy_facts(
         measures=_measures(policy_graph),
         calendars=_calendars(policy_graph),
         excluded_columns=product(EXT.goldExcludeColumn),
+        amount_currencies=amount_currencies,
+        currency_codes=(
+            (currency_codes or iso_currency_codes(graph)) if amount_currencies is not None else ()
+        ),
         hidden_columns=product(EXT.goldHideColumn),
         primary_relationships=product(EXT.goldPrimaryRelationship),
         excluded_relationships=product(EXT.goldExcludeRelationship),
@@ -559,6 +569,7 @@ DATA_PREDICATES: tuple[URIRef, ...] = (
     EXT.bridgeWeightColumn,
     EXT.bridgeAllocationSemantics,
     EXT.goldExcludeColumn,
+    EXT.goldAmountCurrency,
     EXT.calendarProfile,
     EXT.calendarStartDate,
     EXT.calendarEndDate,

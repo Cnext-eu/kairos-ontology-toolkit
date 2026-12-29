@@ -1639,6 +1639,51 @@ def _shape_calendar(
     )
 
 
+def _with_amount_currencies(policy, tables: list[GoldTableSpec]) -> list[GoldTableSpec]:
+    """Record each ``goldAmountCurrency`` on its amount column (#1310, DD-275).
+
+    Judged on the domain's own tables, before a product selects columns, so a product that
+    leaves an amount out does not fail on its declaration.
+    """
+    declared = tuple(getattr(policy.gold, "amount_currencies", ()) or ())
+    emitted = {
+        table.name.casefold(): {column.name.casefold(): column.name for column in table.columns}
+        for table in tables
+    }
+    found: dict[tuple[str, str], tuple[str, str]] = {}
+    for item in declared:
+        columns = emitted.get(item.table.casefold(), {})
+        for name in filter(None, (item.column, item.currency_column)):
+            if name.casefold() not in columns:
+                _fail(
+                    "gold.unknown-amount-currency-column",
+                    (
+                        f"goldAmountCurrency on {item.table}.{item.column} names "
+                        f"{item.table}.{name}, which this domain's Gold tables do not emit"
+                    ),
+                    rule_id="DD-275-amount-currency",
+                    resource_uri=policy.gold.ontology_uri,
+                )
+        found[(item.table.casefold(), item.column.casefold())] = (
+            columns.get(item.currency_column.casefold(), ""),
+            item.code,
+        )
+    if not found:
+        return tables
+    return [
+        replace(
+            table,
+            columns=tuple(
+                replace(column, currency_column=currency[0], currency_code=currency[1])
+                if (currency := found.get((table.name.casefold(), column.name.casefold())))
+                else column
+                for column in table.columns
+            ),
+        )
+        for table in tables
+    ]
+
+
 def _check_excluded_columns(policy, matched: frozenset[str]) -> None:
     """Reject a ``goldExcludeColumn`` value that names nothing (#703).
 
@@ -2673,6 +2718,7 @@ def _shape_tables(
     _check_excluded_columns(policy, frozenset(excluded_matched))
     _check_hidden_columns(policy, frozenset(hidden_matched))
     _check_as_of_tables(policy, {item.name.casefold() for item in tables})
+    tables = _with_amount_currencies(policy, tables)
     return tuple(sorted(tables, key=lambda item: (item.role.value, item.name)))
 
 
@@ -2899,6 +2945,25 @@ def _check_schema_names(tables) -> tuple[GoldAdvisory, ...]:
             )
         )
     return tuple(findings)
+
+
+def _check_withdrawn_currencies(members) -> tuple[GoldAdvisory, ...]:
+    """Warn on an amount declared in a currency ISO 4217 has withdrawn (DD-275).
+
+    Not blocking: historic amounts can be in one.
+    """
+    return tuple(
+        GoldAdvisory(
+            "gold.withdrawn-currency-code",
+            f"goldAmountCurrency declares {item.table}.{item.column} in {item.code}, a code "
+            "ISO 4217 has withdrawn; confirm that the amounts are historic, or name the "
+            "currency that replaced it",
+            member.policy.gold.ontology_uri,
+        )
+        for member in members
+        for item in getattr(member.policy.gold, "amount_currencies", ()) or ()
+        if item.withdrawn
+    )
 
 
 def _shape_bpa_ignores(
@@ -3446,6 +3511,7 @@ def _shape_dimensional_product(
     )
     advisories = check_product(ordered, ordered_measures, bpa_ignores)
     advisories += _check_schema_names(ordered)
+    advisories += _check_withdrawn_currencies(members)
     if calendar is not None:
         _check_dax_names_timestamp_roles(calendar, ordered_measures, calculation_groups)
     if not defer_bridges:

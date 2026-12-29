@@ -337,5 +337,6 @@ during cleanup.
 | [DD-272](decisions/dd-272-silver-and-gold-schemas-are-named-by-layer-and-domain.md) | Silver and Gold schemas are named by layer and domain | Accepted | 2026-12-23 |
 | [DD-273](decisions/dd-273-a-measure-applies-a-calculation-item-by-declaring-its-group.md) | A measure applies a calculation item by declaring its group | Accepted | 2026-12-24 |
 | [DD-274](decisions/dd-274-a-grant-table-is-read-per-data-product-by-a-condition-column.md) | A grant table is read per data product by a condition column | Accepted | 2026-12-24 |
+| [DD-275](decisions/dd-275-the-currency-of-an-amount-is-declared-in-gold-and-measures-that-mix-currencies-are.md) | The currency of an amount is declared in Gold, and measures that mix currencies are reported | Accepted | 2026-12-29 |
 
 ---

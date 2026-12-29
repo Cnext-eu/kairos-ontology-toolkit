@@ -246,6 +246,41 @@ rules:
     excusable: true
     objects: [measure]
 
+  - id: semantic-model.currency-safe-measure
+    statement: >
+      A measure does not aggregate an amount across currencies.
+    rationale: >
+      Amounts in different local currencies add up to a figure that looks plausible and is
+      wrong. The check reads the amounts declared with kairos-ext:goldAmountCurrency and
+      reports a measure whose own DAX aggregates one (SUM, AVERAGE, MIN, MAX and the like,
+      their X forms, TOTALYTD) without reading its currency column or the dimension that
+      column joins. Any such reference counts; whether the guard is right is not judged. A
+      measure that only reads other measures takes their status. Three designs need an
+      exception: a measure that converts row by row with a rate column, an unguarded base
+      measure that only guarded measures read, and a measure whose guard is in another
+      measure.
+    enforcement: advisory
+    stage: compile --check
+    check: gold.mixed-currency-sum
+    source: DD-275, #1310
+    excusable: true
+    objects: [measure]
+
+  - id: semantic-model.amount-currency-declared
+    statement: >
+      An amount that a currency measure aggregates has a declared currency.
+    rationale: >
+      Without kairos-ext:goldAmountCurrency nothing can tell whether a measure mixes
+      currencies. A measure with measureDataType "currency" that aggregates decimal columns
+      of which none is declared is reported. One declared amount is enough, because the
+      other columns may be a quantity or a rate.
+    enforcement: advisory
+    stage: compile --check
+    check: gold.amount-currency-undeclared
+    source: DD-275, #1310
+    excusable: true
+    objects: [measure]
+
   - id: semantic-model.measures-live-on-facts
     statement: >
       A measure that aggregates numbers lives on the fact whose grain it aggregates; a

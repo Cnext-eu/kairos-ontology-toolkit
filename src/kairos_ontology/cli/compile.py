@@ -1357,9 +1357,10 @@ def compile_cmd(
     ``gold.duplicate-dimension``, ``gold.unconnected-table``. Info (Kimball advice):
     ``gold.role-playing-dimension``, ``gold.star-schema``, ``gold.semi-additive-sum``,
     ``gold.measure-on-dimension``, ``gold.bridge-unweighted``,
-    ``gold.product-spans-processes``, ``gold.table-name-role``. They never block. A product
-    with a member domain missing from the run is named and skipped; use ``--all`` to check
-    every product.
+    ``gold.product-spans-processes``, ``gold.table-name-role``, and the currency checks
+    ``gold.mixed-currency-sum`` and ``gold.amount-currency-undeclared`` (DD-275). They never
+    block. A product with a member domain missing from the run is named and skipped; use
+    ``--all`` to check every product.
     """
     if emit_mode and (check_mode or explain_mode):
         raise click.UsageError("--emit cannot be combined with --check or --explain")

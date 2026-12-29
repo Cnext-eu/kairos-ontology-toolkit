@@ -238,6 +238,9 @@ class ResolutionContext:
     #: (DD-252). ``1`` is the only value that lets a value object's scalar be a field of
     #: the parent; ``None`` means OWL declares no bound.
     value_object_bounds: dict[tuple[str, str], int | None] = field(default_factory=dict)
+    #: ``(code, withdrawn)`` of the ISO 4217 list, when the import closure carries it
+    #: (DD-275). Graph-free for the same reason as the maps above.
+    currency_codes: tuple[tuple[str, bool], ...] = ()
 
     def relation(self, ref: str) -> ResolvedRelation | None:
         """Return the resolved relation for an author ``source.relation`` token."""

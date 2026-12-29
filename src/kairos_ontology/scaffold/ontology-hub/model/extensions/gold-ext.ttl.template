@@ -27,6 +27,14 @@
     kairos-ext:goldProductProfile "dimensional-powerbi-v1" ;
     kairos-ext:namingConvention "camel-to-snake" .
 
+# goldAmountCurrency: the currency of each amount column (DD-275), so that compile --check
+# can report a measure that sums across currencies. `column:` names the currency column of
+# the same table, `code:` one currency for every row.
+#
+# <{DOMAIN_ONTOLOGY_URI}>
+#     kairos-ext:goldAmountCurrency "fact_my_event.amount=column:fact_my_event.currency_code" ,
+#         "fact_my_event.amount_reporting=code:USD" .
+
 # ---------------------------------------------------------------------------
 # Explicit table and fact/dimension roles
 # ---------------------------------------------------------------------------

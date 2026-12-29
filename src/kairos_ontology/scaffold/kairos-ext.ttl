@@ -259,6 +259,12 @@ kairos-ext:goldExcludeColumn a owl:AnnotationProperty ;
     rdfs:domain owl:Ontology ;
     rdfs:range xsd:string .
 
+kairos-ext:goldAmountCurrency a owl:AnnotationProperty ;
+    rdfs:label "gold amount currency"@en ;
+    rdfs:comment "Declare which currency an amount column of a Gold table is in (#1310, DD-275), as \"Table.amount=column:Table.currency\" when a column of the same row holds the currency (a code, or the key to a currency dimension), or \"Table.amount=code:USD\" when every row is in one currency. Repeatable; set on the owl:Ontology resource of the domain's Gold extension. It changes no generated file: compile --check uses it to report a measure that aggregates the amount across currencies (gold.mixed-currency-sum). Fail-closed: a malformed value, a column the table does not emit, a currency column on another table, an amount declared twice, or a code ISO 4217 does not hold (checked when the domain's closure carries the list) is rejected; a withdrawn code warns. A currency that sits only on a parent table must first be brought onto the fact."@en ;
+    rdfs:domain owl:Ontology ;
+    rdfs:range xsd:string .
+
 kairos-ext:goldSelectTable a owl:AnnotationProperty ;
     rdfs:label "gold select table"@en ;
     rdfs:comment "Take one Gold table into this product's semantic model, by its Gold table name (DD-266). Authored in model/products/<product>.ttl only. When a product file names no table with goldSelectTable or goldSelectColumn, the model takes every table of the product's domains; once it names any, it takes only those, plus dim_date when it is named or a date role is authored. Selection changes the semantic model only: the Gold tables are built for every product, and a workspace Viewer still reads them over the SQL endpoint, so it is discoverability, not security. Repeatable; set on the product file's owl:Ontology resource. Fail-closed: a name that is no table of the product fails (gold.unknown-selected-table), and every domain the product lists must contribute a table (gold.product-domain-unused)."@en ;

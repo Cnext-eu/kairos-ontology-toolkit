@@ -337,6 +337,20 @@ confirm:
 - **Measures live on facts** (`semantic-model.measures-live-on-facts`), and a balance over a
   periodic snapshot takes one date's value over time instead of a `SUM`
   (`semantic-model.semi-additive-snapshot-measure`).
+- **A money measure stays in one currency** (`semantic-model.currency-safe-measure`). For each
+  one ask: which currency is the amount in, and what should the total show when the selection
+  holds several? Either show the figure for one currency only, `IF(HASONEVALUE(
+  dim_currency[code]), SUM(fact_sale[amount]))`, or aggregate an amount in one reporting
+  currency. The check reads the domain's `goldAmountCurrency` declarations;
+  `semantic-model.amount-currency-declared` names a currency measure whose amount has none.
+  - A blank currency is a value: rows without a currency pass `HASONEVALUE` on their own.
+  - A ratio of two local amounts mixes currencies as a sum does; guard both parts.
+  - A `SWITCH` on a reporting-currency selector does not guard its fallback: a fallback that
+    sums the local amount is reported.
+  - The format string must follow the currency shown (`measureFormatStringExpression`), or
+    carry no symbol.
+  - Record a `practiceException` for a row-by-row conversion with a rate column, for a base
+    measure that only guarded measures read, and for a guard kept in another measure.
 
 For each measure, confirm:
 

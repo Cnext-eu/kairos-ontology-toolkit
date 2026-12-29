@@ -23,7 +23,7 @@ import re
 from collections import deque
 
 from .bpa_profile import BpaIgnore
-from .gold_bpa_checks import GoldAdvisory, _scannable
+from .gold_bpa_checks import _DAX_BRACKET, GoldAdvisory, _scannable
 from .gold_specs import (
     GoldCalculationGroupSpec,
     GoldCalendarRoleSpec,
@@ -32,7 +32,7 @@ from .gold_specs import (
     GoldRelationshipSpec,
     GoldTableSpec,
 )
-from .policy_specs import BridgeCardinality, FactType, GoldTableRole
+from .policy_specs import BridgeCardinality, CanonicalTypeKind, FactType, GoldTableRole
 
 _RULE = "DD-240-practices"
 
@@ -54,6 +54,8 @@ NAME_ROLE = "semantic-model.table-name-matches-role"
 DIMENSION_KEY = "semantic-model.dimension-key-without-dimension"
 TIMESTAMP_DAY = "semantic-model.timestamp-role-is-the-stored-day"
 FISCAL_YEAR = "semantic-model.fiscal-year-not-applied"
+CURRENCY_SAFE = "semantic-model.currency-safe-measure"
+CURRENCY_DECLARED = "semantic-model.amount-currency-declared"
 
 #: Practice -> the diagnostic code that reports it.
 CODES = {
@@ -75,6 +77,8 @@ CODES = {
     DIMENSION_KEY: "gold.dimension-key-without-dimension",
     TIMESTAMP_DAY: "calendar.timestamp-day-is-stored-day",
     FISCAL_YEAR: "calendar.fiscal-year-not-applied",
+    CURRENCY_SAFE: "gold.mixed-currency-sum",
+    CURRENCY_DECLARED: "gold.amount-currency-undeclared",
 }
 
 #: ``USERELATIONSHIP(a[x], b[y])``, either argument order, table optionally quoted.
@@ -153,6 +157,16 @@ _SEMI_ADDITIVE = re.compile(
     r"MAX|MIN)\s*\(",
     re.IGNORECASE,
 )
+#: Every aggregation whose result mixes the currencies of the values it reads. Counts are
+#: left out: how many amounts there are does not depend on their currency.
+_AGGREGATION = re.compile(
+    r"\b(?:(?:SUM|AVERAGE|MIN|MAX|MEDIAN|PRODUCT|GEOMEAN)X?|AVERAGEA|MINA|MAXA|"
+    r"PERCENTILEX?\.(?:INC|EXC)|(?:STDEV|VAR)X?\.[SP]|TOTAL[YQM]TD|"
+    r"(?:CLOSING|OPENING)BALANCE(?:MONTH|QUARTER|YEAR))\s*\(",
+    re.IGNORECASE,
+)
+#: A parenthesis, or a quoted table or bracketed name whose parentheses are not calls.
+_CALL_TOKEN = re.compile(r"'(?:[^']|'')*'|\[[^\]]*\]|[()]")
 _COUNT = re.compile(r"\b(COUNTROWS|DISTINCTCOUNT\w*|COUNTX?|COUNTA|COUNTBLANK)\s*\(", re.IGNORECASE)
 _NAME_PREFIX = {
     GoldTableRole.FACT: ("fact_", "fct_"),
@@ -351,6 +365,77 @@ def _is_activated(item: GoldRelationshipSpec, activated) -> bool:
             }
         )
         in activated
+    )
+
+
+def _column_references(
+    scannable: str, measure: GoldMeasureSpec
+) -> list[tuple[int, tuple[str, str]]]:
+    """``(position, (table, column))``, casefolded, for each column *scannable* names.
+
+    A name without its table is a column only when the measure declares it as one.
+    """
+    declared = {column.casefold(): table for table, column in measure.column_dependencies}
+    found = []
+    for match in _DAX_BRACKET.finditer(scannable):
+        name = match.group("name").casefold()
+        table = (match.group("table") or "").strip("'").replace("''", "'")
+        table = table or declared.get(name, "")
+        if table:
+            found.append((match.start(), (table.casefold(), name)))
+    return found
+
+
+def aggregated_columns(measure: GoldMeasureSpec) -> set[tuple[str, str]]:
+    """The columns *measure*'s own DAX names inside an aggregation call, casefolded.
+
+    A column only read by a measure it references is not here: that measure is judged itself.
+    """
+    scannable = _scannable(measure.expression)
+    spans = []
+    for call in _AGGREGATION.finditer(scannable):
+        depth, end = 1, len(scannable)
+        for token in _CALL_TOKEN.finditer(scannable, call.end()):
+            depth += {"(": 1, ")": -1}.get(token.group(), 0)
+            if depth == 0:
+                end = token.start()
+                break
+        spans.append((call.end(), end))
+    return {
+        column
+        for position, column in _column_references(scannable, measure)
+        if any(start <= position < end for start, end in spans)
+    }
+
+
+def _currency_aware(
+    measure: GoldMeasureSpec,
+    table: str,
+    currency_column: str,
+    relationships: tuple[GoldRelationshipSpec, ...],
+) -> bool:
+    """Whether *measure*'s own DAX reads the currency column or the dimension it joins.
+
+    A call that only names a relationship reads neither. A dimension joined by an inactive
+    relationship counts when the measure applies that relationship.
+    """
+    scannable = _scannable(measure.expression)
+    applied: set[frozenset[tuple[str, str]]] = set()
+    for match, pair in relationship_references(scannable, modelled_edges(relationships)):
+        if not match.group().upper().startswith("CROSSFILTER"):
+            applied.add(pair)
+        blank = " " * (match.end() - match.start())
+        scannable = scannable[: match.start()] + blank + scannable[match.end() :]
+    currency = (table.casefold(), currency_column.casefold())
+    dimensions = {
+        item.target_table.casefold()
+        for item in relationships
+        if (item.source_table.casefold(), item.source_column.casefold()) == currency
+        and (item.is_active or _is_activated(item, applied))
+    }
+    return any(
+        column == currency or column[0] in dimensions
+        for _, column in _column_references(scannable, measure)
     )
 
 
@@ -632,10 +717,64 @@ def check_model_shape(
         for table in tables
         if table.role is GoldTableRole.FACT and table.fact_type is FactType.PERIODIC_SNAPSHOT
     }
+    columns = {
+        (table.name.casefold(), column.name.casefold()): (table.name, column)
+        for table in tables
+        for column in table.columns
+    }
     for measure in measures:
         if not measure.emitted:
             continue
         expression = _scannable(measure.expression)
+        # --- Currencies (#1310, DD-275) ---
+        aggregated = [columns[key] for key in sorted(aggregated_columns(measure)) if key in columns]
+        mixed = [
+            (table, column)
+            for table, column in aggregated
+            if column.currency_column
+            and not _currency_aware(measure, table, column.currency_column, relationships)
+        ]
+        if mixed:
+            report(
+                CURRENCY_SAFE,
+                "measure",
+                measure.measure_id,
+                measure.resource_uri,
+                (
+                    f"measure {measure.measure_id!r} aggregates "
+                    + ", ".join(
+                        f"{table}[{column.name}] (currency in {table}[{column.currency_column}])"
+                        for table, column in mixed
+                    )
+                    + " and reads neither that currency nor its dimension, so rows in "
+                    "different currencies add up to one wrong figure. Show it for one currency "
+                    "only (HASONEVALUE), or aggregate an amount in one reporting currency,"
+                ),
+            )
+        numbers = [
+            (table, column)
+            for table, column in aggregated
+            if column.canonical_type.kind in (CanonicalTypeKind.DECIMAL, CanonicalTypeKind.FLOAT64)
+        ]
+        # One declared amount is enough: the others may be a quantity or a rate.
+        if (
+            measure.data_type == "currency"
+            and numbers
+            and not any(column.currency_column or column.currency_code for _, column in aggregated)
+        ):
+            report(
+                CURRENCY_DECLARED,
+                "measure",
+                measure.measure_id,
+                measure.resource_uri,
+                (
+                    f"measure {measure.measure_id!r} is typed currency and aggregates "
+                    + ", ".join(f"{table}[{column.name}]" for table, column in numbers)
+                    + ", with no declared currency, so nothing can tell whether it mixes "
+                    "currencies. Declare the amount with kairos-ext:goldAmountCurrency in the "
+                    "domain's Gold extension,"
+                ),
+            )
         reads = {table for table, _ in measure.column_dependencies} | {measure.home_table}
         if reads & snapshots and _SUM.search(expression) and not _SEMI_ADDITIVE.search(expression):
             report(

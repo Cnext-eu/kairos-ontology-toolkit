@@ -111,6 +111,11 @@ class GoldColumnSpec:
     #: The timestamp whose stored day an as-of days column counts from (DD-269, #1278).
     #: Not rendered: it lets the product check warn when the calendar is not in UTC.
     stored_day_of: str = ""
+    #: The currency of an amount column (``goldAmountCurrency``, DD-275): the column of the
+    #: same table that holds it, or the one code of every row. Not rendered: the product
+    #: check reads it to report a measure that mixes currencies.
+    currency_column: str = ""
+    currency_code: str = ""
 
 
 #: Provenance of the date key a business timestamp gets (DD-268): the derivation names the

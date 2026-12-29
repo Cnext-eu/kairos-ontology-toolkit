@@ -1063,6 +1063,10 @@ class GoldProductFact:
     calendars: tuple[CalendarFact, ...]
     #: ``kairos-ext:goldExcludeColumn`` values, each ``"Table.column"`` (#703).
     excluded_columns: AuthoredValuesFact | None = None
+    #: ``kairos-ext:goldAmountCurrency`` values (DD-275), and the ISO 4217 list they are
+    #: checked against: ``(code, withdrawn)``, empty when the closure does not carry it.
+    amount_currencies: AuthoredValuesFact | None = None
+    currency_codes: tuple[tuple[str, bool], ...] = ()
     #: ``kairos-ext:goldHideColumn`` values, each ``"Table.column"`` (#744).
     hidden_columns: AuthoredValuesFact | None = None
     #: ``kairos-ext:goldPrimaryRelationship`` values, each
@@ -1414,6 +1418,20 @@ class GoldProductProfileRegistry:
 
 
 @dataclass(frozen=True, slots=True)
+class AmountCurrencySpec:
+    """The currency of one Gold amount column (``goldAmountCurrency``, #1310, DD-275)."""
+
+    table: str
+    column: str
+    #: The column of the same table holding each row's currency, or empty.
+    currency_column: str = ""
+    #: The one currency of every row, or empty.
+    code: str = ""
+    #: True when ISO 4217 has withdrawn ``code``.
+    withdrawn: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class GoldProductSpec:
     profile: EffectiveValue[GoldProfileName] | None
     schema: EffectiveValue[str] | None
@@ -1457,6 +1475,9 @@ class GoldProductSpec:
     selected_columns: tuple[str, ...] = ()
     #: Columns the domain's Gold SQL computes relative to the as-of date (DD-269).
     as_of_columns: tuple[AsOfColumnSpec, ...] = ()
+    #: The declared currency of each amount column (DD-275). The columns are checked when
+    #: the tables are shaped.
+    amount_currencies: tuple[AmountCurrencySpec, ...] = ()
 
 
 class AdapterCapability(str, Enum):

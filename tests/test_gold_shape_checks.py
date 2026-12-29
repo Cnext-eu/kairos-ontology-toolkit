@@ -55,6 +55,7 @@ def _table(name, role, **extra):
         "bridge_weight_column": "",
         "bridge_cardinality": None,
         "bridge_allocation": "",
+        "columns": (),
     }
     fields.update(extra)
     return SimpleNamespace(**fields)
