@@ -5,10 +5,10 @@ All notable changes to the Kairos Ontology Toolkit are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-> **Release status.** **5.40.0** is the latest GA release (2026-12-23). Its entry below has the
+> **Release status.** **5.41.0** is the latest GA release (2026-12-29). Its entry below has the
 > main changes and the upgrade notes. **Upgrading from an older release?** Read the upgrade
-> notes of every minor release in between as well: 5.37.0, 5.38.0 and 5.39.0 below, and the
-> notes for 5.36.0 and earlier here.
+> notes of every minor release in between as well: 5.37.0, 5.38.0, 5.39.0 and 5.40.0 below, and
+> the notes for 5.36.0 and earlier here.
 >
 > **5.36.0** fixed the security coverage check so that it can no longer pass silently (#1188),
 > let a lookup target test several columns (#1189), and made the hub MCP server opt-in (DD-264).
@@ -390,6 +390,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CHANGELOG.md edit in a PR that does not bump __version__.
 -->
 ## [Unreleased]
+
+## [5.41.0] — 2026-12-29
+
+General availability of the 5.41 line. Everything under `5.41.0rc1` below is part of this
+release. The amount-currency check (#1310) under "Added" landed after rc1 and was in no
+release candidate. The main changes:
+
+- **One set of grant tables can serve several data products (#1305).** Each product reads only
+  the rows written for it. Checked on a Fabric workspace with two products over one table.
+- **A measure can apply an item of a calculation group (#1303)**, and the dates guide has a
+  Year in View group to copy.
+- **A measure that adds up amounts in different currencies is reported (#1310)** by
+  `compile --check`, once the hub declares each amount's currency.
+- **A guide to designing row-level security** before writing a policy.
+
+### Upgrade notes
+- Run `update --upgrade`, then the regeneration commands it prints, and commit the output.
+  `macros/kairos_security_tests.sql` gains a test, and the drift gate fails until the result
+  is committed.
+- Nothing needs authoring. A hub that uses none of the new terms gets the same semantic models.
+- `compile --check` may report new advisories, `gold.amount-currency-undeclared`, on measures
+  typed `currency`.
+
+### Added
+- **`compile --check` reports a measure that adds up amounts in different currencies (#1310,
+  DD-275).** Declare the currency of each amount column in the domain's Gold extension with
+  `kairos-ext:goldAmountCurrency "fact_invoice.amount=column:fact_invoice.currency_code"`, or
+  `"...=code:USD"` when every row is in one currency. A measure that aggregates a `column:`
+  amount without reading its currency gets the advisory `gold.mixed-currency-sum` (practice
+  `semantic-model.currency-safe-measure`). A measure that only reads other measures is not
+  reported itself.
+- **A declaration is checked and fails closed.** A currency column must be on the amount's own
+  table, so a currency held only by a parent is first brought onto the fact. A code is checked
+  against ISO 4217 when the domain imports the list: an unknown code fails, a withdrawn one
+  warns with `gold.withdrawn-currency-code`.
+
+### Documentation
+- **Reading a grant table per data product is verified on Fabric (#1305, DD-274).** Two semantic
+  models over one grant table each read only their own product's rows, in Direct Lake. DD-274
+  records the run, and says that `kairos_condition_value_present` reports a misspelled value
+  only when none of the policy's values has a row.
+
+### Notes
+- **Hubs without declarations can see new advisories.** `gold.amount-currency-undeclared`
+  (practice `semantic-model.amount-currency-declared`) names each measure typed `currency`
+  whose amount has no declared currency. Generated files do not change.
 
 ## [5.41.0rc1] — 2026-12-24
 
