@@ -148,6 +148,26 @@ A measure over a periodic snapshot does not sum a balance across snapshot dates.
 - **Source:** Kimball
 - **Excusable:** yes, on a measure
 
+### `semantic-model.currency-safe-measure`
+
+A measure does not aggregate an amount across currencies.
+
+- **Why:** Amounts in different local currencies add up to a figure that looks plausible and is wrong. The check reads the amounts declared with kairos-ext:goldAmountCurrency and reports a measure whose own DAX aggregates one (SUM, AVERAGE, MIN, MAX and the like, their X forms, TOTALYTD) without reading its currency column or the dimension that column joins. Any such reference counts; whether the guard is right is not judged. A measure that only reads other measures takes their status. Three designs need an exception: a measure that converts row by row with a rate column, an unguarded base measure that only guarded measures read, and a measure whose guard is in another measure.
+- **Enforcement:** advisory, at `compile --check`
+- **Check:** `gold.mixed-currency-sum`
+- **Source:** DD-275,
+- **Excusable:** yes, on a measure
+
+### `semantic-model.amount-currency-declared`
+
+An amount that a currency measure aggregates has a declared currency.
+
+- **Why:** Without kairos-ext:goldAmountCurrency nothing can tell whether a measure mixes currencies. A measure with measureDataType "currency" that aggregates decimal columns of which none is declared is reported. One declared amount is enough, because the other columns may be a quantity or a rate.
+- **Enforcement:** advisory, at `compile --check`
+- **Check:** `gold.amount-currency-undeclared`
+- **Source:** DD-275,
+- **Excusable:** yes, on a measure
+
 ### `semantic-model.measures-live-on-facts`
 
 A measure that aggregates numbers lives on the fact whose grain it aggregates; a dimension carries descriptions and counts of its own rows.

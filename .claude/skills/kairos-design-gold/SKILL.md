@@ -60,6 +60,13 @@ semantics.
   itself, and so from every data product. It is fail-closed: a value naming no emitted column
   blocks the compile. To keep a column out of one product's model only, select it out in that
   product's file (`kairos-design-data-product`).
+- **Declare the currency of each amount column** (DD-275), so `compile --check` can report a
+  measure that sums across currencies: `kairos-ext:goldAmountCurrency
+  "fact_invoice.amount=column:fact_invoice.currency_code"`, or `...=code:USD` when every row
+  is in one currency. The column holds a code or the key to a currency dimension, and must be
+  on the amount's own table. When the currency sits only on a parent (a company's local
+  currency reached through the job), bring it onto the fact first; the compile refuses a
+  column of another table.
 - Surrogate keys, generated foreign keys, source-identity, entity-IRI, audit and SCD history
   columns are hidden automatically by their Silver role (DD-221); nothing is authored for that.
 - **The calendar.** Author the calendar profile (`calendarProfile` and its `CalendarProfile`

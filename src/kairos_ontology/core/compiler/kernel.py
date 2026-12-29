@@ -23,6 +23,7 @@ from ..adapters import UnsupportedAdapterError, resolve_adapter
 from ..dbt_contracts import NOT_NULL_COLUMNS_TEST
 from ..hub_config import HubConfigError, load_hub_config
 from ..ontology_loader import SemanticProfile, load_ontology
+from ..reference_lists import iso_currency_codes
 from ..ontology_ops import PropertyInfo, list_classes
 from ..projections.uri_utils import camel_to_snake, dbt_source_name
 from ..projections.dbt import (
@@ -1437,6 +1438,7 @@ def resolve_scope(hub_root: Path, domain: str) -> tuple[BuildScope, ResolutionCo
         prefix_alternatives=prefix_alternatives,
         closure_property_owners=closure_property_owners,
         deprecated_classes=_deprecated_classes(graph, classes),
+        currency_codes=iso_currency_codes(graph),
         relationship_bounds=_relationship_bounds(
             graph,
             properties,
@@ -2009,6 +2011,7 @@ def merge_bound_sources(
             gold_extension=str(gold_extension),
             # DD-266: the semantic model is authored per product, never in the domain.
             model_assets=False,
+            currency_codes=context.currency_codes,
         )
         # A retired security extension alone is still bound, so it is refused.
         if gold_extension.is_file() or security_extension.is_file()

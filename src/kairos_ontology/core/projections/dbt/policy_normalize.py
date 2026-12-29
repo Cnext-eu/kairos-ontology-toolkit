@@ -32,6 +32,7 @@ from .policy_specs import (
     ApprovedDeviationSpec,
     AsOfBucketSpec,
     AsOfColumnFact,
+    AmountCurrencySpec,
     AsOfColumnSpec,
     AuditPolicySpec,
     AuthoredValuesFact,
@@ -3883,6 +3884,7 @@ def _normalize_gold(
                 perspectives.setdefault(name, []).append(table.resource_uri)
     return GoldProductSpec(
         as_of_columns=_normalize_as_of_columns(fact.as_of_columns),
+        amount_currencies=_normalize_amount_currencies(fact),
         excluded_columns=(
             tuple(fact.excluded_columns.values) if fact.excluded_columns is not None else ()
         ),
@@ -3929,6 +3931,70 @@ def _normalize_gold(
     )
 
 
+_AMOUNT_CURRENCY = re.compile(
+    r"(?P<table>[^.=\s]+)\.(?P<column>[^.=\s]+)\s*=\s*"
+    r"(?:column:(?P<currency_table>[^.=\s]+)\.(?P<currency_column>[^.=\s]+)"
+    r"|code:(?P<code>[A-Z]{3}))"
+)
+
+
+def _normalize_amount_currencies(fact: GoldProductFact) -> tuple[AmountCurrencySpec, ...]:
+    """Read every ``goldAmountCurrency`` value (#1310, DD-275); fail closed.
+
+    Whether the columns exist is checked when the tables are shaped.
+    """
+
+    def error(code: str, message: str) -> PolicyNormalizationError:
+        return PolicyNormalizationError(
+            code, message, rule_id="DD-275-amount-currency", resource_uri=fact.ontology_uri
+        )
+
+    iso = dict(fact.currency_codes)
+    found: dict[tuple[str, str], AmountCurrencySpec] = {}
+    for value in sorted(fact.amount_currencies.values) if fact.amount_currencies else ():
+        match = _AMOUNT_CURRENCY.fullmatch(value.strip())
+        if match is None:
+            raise error(
+                "gold.invalid-amount-currency",
+                f"goldAmountCurrency {value!r} must read \"Table.amount=column:Table.currency\" "
+                'or "Table.amount=code:XXX", with a code of three uppercase letters',
+            )
+        table, column = match["table"], match["column"]
+        if match["currency_table"] and match["currency_table"].casefold() != table.casefold():
+            raise error(
+                "gold.amount-currency-other-table",
+                f"goldAmountCurrency {value!r} names a currency column on another table than "
+                f"the amount. A row's currency must be on the row: bring it onto {table} (its "
+                "code, or the key to a currency dimension) and name that column",
+            )
+        if (match["currency_column"] or "").casefold() == column.casefold():
+            raise error(
+                "gold.invalid-amount-currency",
+                f"goldAmountCurrency {value!r} names the amount as its own currency column",
+            )
+        code = match["code"] or ""
+        if code and iso and code not in iso:
+            raise error(
+                "gold.unknown-currency-code",
+                f"goldAmountCurrency {value!r} names {code!r}, which is not an ISO 4217 code",
+            )
+        key = (table.casefold(), column.casefold())
+        if key in found:
+            raise error(
+                "gold.duplicate-amount-currency",
+                f"goldAmountCurrency declares {table}.{column} twice; an amount column has "
+                "one currency declaration",
+            )
+        found[key] = AmountCurrencySpec(
+            table=table,
+            column=column,
+            currency_column=match["currency_column"] or "",
+            code=code,
+            withdrawn=iso.get(code, False),
+        )
+    return tuple(found[key] for key in sorted(found))
+
+
 #: The how-to every DD-266 refusal names.
 MIGRATION_GUIDE = "docs/toolkit/how-to/migrate-semantic-model-assets-to-products.md"
 
@@ -3968,8 +4034,8 @@ def normalize_product_model(fact: ProductModelFact) -> ProductModelSpec:
             (
                 f"{fact.source_path} authors Gold data terms "
                 f"({', '.join(fact.misplaced_data_terms)}); tables, the schema, the profile, "
-                "goldExcludeColumn and the calendar profile stay in the domain's "
-                f"model/extensions/<domain>-gold-ext.ttl (DD-266); see {MIGRATION_GUIDE}"
+                "goldExcludeColumn, goldAmountCurrency and the calendar profile stay in the "
+                f"domain's model/extensions/<domain>-gold-ext.ttl (DD-266); see {MIGRATION_GUIDE}"
             ),
             rule_id="DD-266-product-model",
             resource_uri=gold.ontology_uri,

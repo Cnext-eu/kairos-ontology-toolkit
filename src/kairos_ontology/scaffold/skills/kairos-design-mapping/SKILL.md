@@ -589,6 +589,11 @@ Write the source column in `join[].local` and let the technical field carry it.
 Use `quality:` only for focused evidence-backed dbt tests. It is not execution
 authority and does not replace compiler safety.
 
+For each amount, test that a non-zero amount has a currency: a row without one passes every
+"one currency only" guard in the semantic model. `quality:` has no conditional kind, so write
+it as a dbt test beside the contracted model (**kairos-develop-dbt-transformation**), or use
+`not-null` on the currency column when every row must have one.
+
 ### 7. Review and persist the YAML patch
 
 Before writing anything, snapshot the workspace scope:
